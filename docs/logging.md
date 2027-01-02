@@ -220,8 +220,12 @@ enabled, structured events flow through `kb.logging`:
   `*_gate`. Counts are bounded by the candidate search limits; no word or
   candidate text is added beyond the existing debug events. The external typo
   eval enables debug logging for one bounded case at a time, drains the buffer
-  immediately and emits only aggregate gate and stage counts. Silent when
-  logging is off.
+  immediately and emits only aggregate gate and stage counts. For kept
+  spelling rows whose expected target exists in the public dictionary the same
+  eval also emits counts-only `ext_typo_candidate_probe` lines for bounded
+  report-only cap/scope probes (`stage`, `probe`, `state`, `reason`, `gate`,
+  `count`) without changing defaults or emitting text. Silent when logging is
+  off.
 - `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
   dictionary neighbor fallback used when tier 1, deep scan and split found
   nothing: `lang`, `typed`, `hits`, `cand` (the accepted or rejected attempted

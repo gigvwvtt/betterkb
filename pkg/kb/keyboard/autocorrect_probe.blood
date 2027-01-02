@@ -1,0 +1,329 @@
+namespace kb.keyboard
+
+// Report-only candidate-generation probe for external eval. It replays
+// bounded candidate scans and neighbor/split/tier-2 generation around a known
+// target word so eval output can separate search caps, stage gating and
+// policy rejection. No production default is changed and this module never
+// logs or returns raw text to the caller.
+
+pub const AUTOCORRECT_PROBE_SCAN_LIMIT: u64 = 32000
+pub const AUTOCORRECT_PROBE_CANDIDATE_LIMIT: u64 = 64
+
+pub struct AutocorrectTargetProbe {
+    pub in_dict: bool
+    pub rare_only: bool
+    pub entry_count: u64
+    pub bucket_found: bool
+    pub bucket_pos: u64
+    pub plain_edits: u64
+    pub typed_len: u64
+    pub target_len: u64
+    pub typed_known: bool
+    pub in_tier1_shallow: bool
+    pub in_tier1_deep: bool
+    pub in_tier1_extended: bool
+    pub in_neighbor: bool
+    pub in_neighbor_extended: bool
+    pub in_split: bool
+    pub in_tier2: bool
+    pub in_tier2_extended: bool
+    pub candidate_found: bool
+    pub candidate_cost: u64
+    pub candidate_neighbor: bool
+    pub candidate_split: bool
+    pub rank_score: f64
+    pub log_freq: f64
+    pub decision_reason: str
+}
+
+fn probe_target_matches(c: CorrectCandidate, target_lc: str, display_lc: str) -> bool {
+    c.lc == target_lc || c.lc == display_lc || c.word == target_lc || c.word == display_lc
+}
+
+fn probe_find_target(candidates: Vec<CorrectCandidate>, target_lc: str, display_lc: str) -> Option<CorrectCandidate> {
+    for c in candidates {
+        if probe_target_matches(c, target_lc.clone(), display_lc.clone()) {
+            return .Some(c.clone())
+        }
+    }
+    .None
+}
+
+fn probe_tier1_scan(mut k: Keyboard, lc: str, scan_limit: u64, max_results: u64) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = elongation_candidates(mut k, lc)
+    let len = kb.text.char_count(lc)
+    collect_spatial(mut k, lc, max_results, autocorrect_max_dist(len), scan_limit, 0, mut out)
+    out
+}
+
+fn probe_tier2_scan(mut k: Keyboard, lc: str, scan_limit: u64, max_results: u64) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    let len = kb.text.char_count(lc)
+    if len < AUTOCORRECT_WIDE_MIN_LEN {
+        return out
+    }
+    collect_spatial(mut k, lc, max_results, 3, scan_limit, 0, mut out)
+    out
+}
+
+fn probe_neighbors_with_limit(mut k: Keyboard, lc: str, max_results: u64) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    let len = kb.text.char_count(lc)
+    if len < AUTOCORRECT_NEIGHBOR_MIN_LEN || has_triple_run(lc) {
+        return out
+    }
+    for pair in spatial_neighbors_cached(mut k, lc, max_results) {
+        let pair_lc = kb.text.lower(pair.0)
+        if pair_lc == lc {
+            continue
+        }
+        match candidate_for(k, pair.0, pair_lc, pair.1, false) {
+            .Some(c) => {
+                c.neighbor = true
+                add_candidate(mut out, c)
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) -> AutocorrectTargetProbe {
+    let probe = AutocorrectTargetProbe {
+        in_dict: false,
+        rare_only: false,
+        entry_count: 0,
+        bucket_found: false,
+        bucket_pos: 0,
+        plain_edits: 0,
+        typed_len: 0,
+        target_len: 0,
+        typed_known: false,
+        in_tier1_shallow: false,
+        in_tier1_deep: false,
+        in_tier1_extended: false,
+        in_neighbor: false,
+        in_neighbor_extended: false,
+        in_split: false,
+        in_tier2: false,
+        in_tier2_extended: false,
+        candidate_found: false,
+        candidate_cost: 0,
+        candidate_neighbor: false,
+        candidate_split: false,
+        rank_score: 0.0,
+        log_freq: 0.0,
+        decision_reason: "no_dict",
+    }
+    let d = match k.lang {
+        .Ru => k.ru_dict,
+        .En => k.en_dict,
+    }
+    let id = match d.lookup(target_lc.clone()) {
+        .Some(v) => v,
+        .None => {
+            probe.decision_reason = "no_dict"
+            return probe
+        }
+    }
+    probe.in_dict = true
+    probe.rare_only = d.entry_rare_only(id)
+    probe.entry_count = d.entry_count(id)
+    probe.rank_score = d.entry_rank_score(id)
+    probe.log_freq = d.entry_log_freq(id)
+    probe.typed_len = kb.text.char_count(typed_lc.clone())
+    probe.target_len = kb.text.char_count(target_lc.clone())
+    probe.plain_edits = plain_edit_count(typed_lc.clone(), target_lc.clone())
+    let typed_info = typed_word(k, typed_lc.clone())
+    probe.typed_known = typed_info.known
+    let display_lc = kb.text.lower(d.display_of_id(id))
+
+    let bucket_total: u64 = if probe.target_len < d.by_len_count() {
+        d.by_len_len(probe.target_len)
+    } else {
+        0u64
+    }
+    let pos: u64 = 0
+    while pos < bucket_total {
+        if d.by_len_at(probe.target_len, pos).to_u64() == id {
+            probe.bucket_found = true
+            probe.bucket_pos = pos
+            break
+        }
+        pos += 1
+    }
+
+    let eligible = !probe.rare_only && probe.entry_count > 0
+    let delta = if probe.target_len > probe.typed_len {
+        probe.target_len - probe.typed_len
+    } else {
+        probe.typed_len - probe.target_len
+    }
+    let maxd = autocorrect_max_dist(probe.typed_len)
+    let tier1_base = eligible && probe.bucket_found && delta <= maxd
+    let tier1_shallow_scope = tier1_base && probe.bucket_pos < SPATIAL_SCAN_LIMIT
+    let tier1_deep_scope = tier1_base && probe.bucket_pos < AUTOCORRECT_DEEP_SCAN_LIMIT
+    let tier1_ext_scope = tier1_base && probe.bucket_pos < AUTOCORRECT_PROBE_SCAN_LIMIT
+    let tier2_base = eligible && probe.bucket_found && probe.typed_len >= AUTOCORRECT_WIDE_MIN_LEN && delta <= 3
+    let tier2_scope = tier2_base && probe.bucket_pos < AUTOCORRECT_TIER2_SCAN_LIMIT
+    let tier2_ext_scope = tier2_base && probe.bucket_pos < AUTOCORRECT_PROBE_SCAN_LIMIT
+
+    let mut_candidate_found = false
+    let mut_candidate_cost: u64 = 0
+    let mut_candidate_neighbor = false
+    let mut_candidate_split = false
+
+    if tier1_shallow_scope {
+        let found = probe_find_target(autocorrect_tier1(mut k, typed_lc.clone()), target_lc.clone(), display_lc.clone())
+        match found {
+            .Some(c) => {
+                probe.in_tier1_shallow = true
+                if !mut_candidate_found {
+                    mut_candidate_found = true
+                    mut_candidate_cost = c.cost
+                    mut_candidate_neighbor = c.neighbor
+                    mut_candidate_split = c.split
+                }
+            }
+            .None => {}
+        }
+    }
+    if tier1_deep_scope {
+        let found = probe_find_target(autocorrect_tier1_deep(mut k, typed_lc.clone()), target_lc.clone(), display_lc.clone())
+        match found {
+            .Some(c) => {
+                probe.in_tier1_deep = true
+                if !mut_candidate_found {
+                    mut_candidate_found = true
+                    mut_candidate_cost = c.cost
+                    mut_candidate_neighbor = c.neighbor
+                    mut_candidate_split = c.split
+                }
+            }
+            .None => {}
+        }
+    }
+    if tier1_ext_scope {
+        let list = probe_tier1_scan(mut k, typed_lc.clone(), AUTOCORRECT_PROBE_SCAN_LIMIT, AUTOCORRECT_PROBE_CANDIDATE_LIMIT)
+        let found = probe_find_target(list, target_lc.clone(), display_lc.clone())
+        match found {
+            .Some(c) => {
+                probe.in_tier1_extended = true
+                if !mut_candidate_found {
+                    mut_candidate_found = true
+                    mut_candidate_cost = c.cost
+                    mut_candidate_neighbor = c.neighbor
+                    mut_candidate_split = c.split
+                }
+            }
+            .None => {}
+        }
+    }
+
+    let neighbor_list = autocorrect_neighbor_candidates(mut k, typed_lc.clone())
+    let found_neighbor = probe_find_target(neighbor_list, target_lc.clone(), display_lc.clone())
+    match found_neighbor {
+        .Some(c) => {
+            probe.in_neighbor = true
+            if !mut_candidate_found {
+                mut_candidate_found = true
+                mut_candidate_cost = c.cost
+                mut_candidate_neighbor = true
+                mut_candidate_split = c.split
+            }
+        }
+        .None => {}
+    }
+    let neighbor_ext = probe_neighbors_with_limit(mut k, typed_lc.clone(), AUTOCORRECT_PROBE_CANDIDATE_LIMIT)
+    let found_neighbor_ext = probe_find_target(neighbor_ext, target_lc.clone(), display_lc.clone())
+    match found_neighbor_ext {
+        .Some(c) => {
+            probe.in_neighbor_extended = true
+            if !mut_candidate_found {
+                mut_candidate_found = true
+                mut_candidate_cost = c.cost
+                mut_candidate_neighbor = true
+                mut_candidate_split = c.split
+            }
+        }
+        .None => {}
+    }
+
+    let splits = autocorrect_split_candidates(k, typed_lc.clone())
+    let found_split = probe_find_target(splits, target_lc.clone(), display_lc.clone())
+    match found_split {
+        .Some(c) => {
+            probe.in_split = true
+            if !mut_candidate_found {
+                mut_candidate_found = true
+                mut_candidate_cost = c.cost
+                mut_candidate_neighbor = c.neighbor
+                mut_candidate_split = true
+            }
+        }
+        .None => {}
+    }
+
+    if tier2_scope {
+        let found = probe_find_target(autocorrect_tier2(mut k, typed_lc.clone()), target_lc.clone(), display_lc.clone())
+        match found {
+            .Some(c) => {
+                probe.in_tier2 = true
+                if !mut_candidate_found {
+                    mut_candidate_found = true
+                    mut_candidate_cost = c.cost
+                    mut_candidate_neighbor = c.neighbor
+                    mut_candidate_split = c.split
+                }
+            }
+            .None => {}
+        }
+    }
+    if tier2_ext_scope {
+        let list = probe_tier2_scan(mut k, typed_lc.clone(), AUTOCORRECT_PROBE_SCAN_LIMIT, AUTOCORRECT_PROBE_CANDIDATE_LIMIT)
+        let found = probe_find_target(list, target_lc.clone(), display_lc.clone())
+        match found {
+            .Some(c) => {
+                probe.in_tier2_extended = true
+                if !mut_candidate_found {
+                    mut_candidate_found = true
+                    mut_candidate_cost = c.cost
+                    mut_candidate_neighbor = c.neighbor
+                    mut_candidate_split = c.split
+                }
+            }
+            .None => {}
+        }
+    }
+
+    probe.candidate_found = mut_candidate_found
+    probe.candidate_cost = mut_candidate_cost
+    probe.candidate_neighbor = mut_candidate_neighbor
+    probe.candidate_split = mut_candidate_split
+    if probe.rare_only || probe.entry_count == 0 {
+        probe.decision_reason = "rare_or_zero"
+    } else if probe.candidate_found {
+        let cand = CandidateWord {
+            word: target_lc.clone(),
+            lc: target_lc.clone(),
+            len: probe.target_len,
+            cost: probe.candidate_cost,
+            count: probe.entry_count,
+            rank_score: probe.rank_score,
+            log_freq: probe.log_freq,
+            user: false,
+            elongation: false,
+            neighbor: probe.candidate_neighbor,
+            split: probe.candidate_split,
+        }
+        let dec = if probe.typed_known {
+            evaluate_known_candidate_for(typed_info, cand, k.lang)
+        } else {
+            evaluate_unknown_candidate_for(typed_info, cand, k.lang)
+        }
+        probe.decision_reason = keep_reason_name(dec.reason)
+    } else {
+        probe.decision_reason = "not_generated"
+    }
+    probe
+}

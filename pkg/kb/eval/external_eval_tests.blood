@@ -198,6 +198,28 @@ test "external typo gate attribution is counts-only and reports kept stages" {
     }
 }
 
+test "external typo candidate probe counts target scope without text" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "привет", expected: "приветик" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "фывапролджа" })
+        let report = evaluate_ext_typo(mut k, ext_test_typo_fixture(cases))
+        assert report.probe_counts.len() > 0
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_candidate_probe lang=ru group=kind:spelling outcome=kept gate=known_common stage=all probe=target_in_dict state=present reason=all count=1")
+        assert lines.contains("ext_typo_candidate_probe lang=ru group=kind:spelling outcome=kept gate=known_common stage=target probe=typed_state state=known")
+        assert lines.contains("ext_typo_candidate_probe lang=ru group=kind:spelling outcome=kept gate=known_common stage=bucket probe=position state=")
+        assert lines.contains("stage=deep probe=runtime_attempt state=not_reached")
+        assert lines.contains("stage=policy probe=cost_bucket state=")
+        assert !lines.contains("привет") && !lines.contains("приветик")
+        assert !lines.contains("фывапролдж") && !lines.contains("фывапролджа")
+        assert !lines.contains("typed=") && !lines.contains("expected=") && !lines.contains("cand=")
+    }
+}
+
 fn ext_test_model() -> kb.context_lm.BkLmModel {
     let meta: Vec<kb.context_lm.MetaEntry> = []
     meta.push(kb.context_lm.MetaEntry { key: "format", value: "BKLM1" })
