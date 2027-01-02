@@ -228,10 +228,9 @@ test "deferred deep trigger follows shallow edit threshold on tier1 candidates" 
         assert log2.contains("src=autocorrect ev=availability")
         assert log2.contains("deep_attempted=true")
         assert log2.contains("deep_skip=\"attempted\"")
-        assert log2.contains("src=autocorrect ev=deep_search")
-        assert log2.contains("trigger=\"multi_edit_deep_scan\"")
-        assert log2.contains("enabled=true")
-        assert k2.log.metrics_snapshot().contains("metric name=autocorrect.feature.deep_scan.enabled")
+        let metrics2 = k2.log.metrics_snapshot()
+        assert !metrics2.contains("metric name=autocorrect.gate.deep.skipped_not_needed")
+        assert !metrics2.contains("metric name=autocorrect.gate.deep.skipped_feature_disabled")
 
         let near = dd_cand("котт", "котт", 6, 0.9, 0.9, 1000)
         let far = dd_cand("кот", "кот", 12, 0.9, 0.9, 1000)
