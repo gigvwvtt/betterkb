@@ -276,7 +276,7 @@ fn probe_variant_decision(cfg: CalibrationConfig, cand: CandidateWord, typed: Ty
 fn probe_variant_results(cfg: CalibrationConfig, cand: CandidateWord, typed: TypedWord, lang: kb.lang.Lang) -> Vec<AutocorrectProbeVariant> {
     let out: Vec<AutocorrectProbeVariant> = []
     for variant in autocorrect_probe_variants() {
-        let dec = probe_variant_decision(cfg.clone(), cand.clone(), typed.clone(), lang, variant.clone())
+        let dec = probe_variant_decision(cfg, cand, typed, lang, variant)
         out.push(AutocorrectProbeVariant {
             variant: variant.name.clone()
             reason: keep_reason_name(dec.reason)
@@ -376,35 +376,35 @@ pub fn autocorrect_risk_variants(mut k: Keyboard, typed_orig: str, typed_lc: str
             continue
         }
         let cand = candidate_word(raw.clone())
-        if candidate_guard(guard_ctx.clone(), typed_lc.clone(), cand.lc.clone(), cand.count) != .Acceptable {
+        if candidate_guard(guard_ctx, typed_lc, cand.lc.clone(), cand.count) != .Acceptable {
             continue
         }
-        if prefix_loss_guard(k.lang, typed_lc.clone(), cand.lc.clone()) != .Acceptable {
+        if prefix_loss_guard(k.lang, typed_lc, cand.lc.clone()) != .Acceptable {
             continue
         }
-        if phrase_candidate_guard(k, typed_lc.clone(), cand.lc.clone(), "") != .Acceptable {
+        if phrase_candidate_guard(k, typed_lc, cand.lc.clone(), "") != .Acceptable {
             continue
         }
-        if typed.known && known_morph_keep(k, typed_morph.clone(), cand.lc.clone()) {
+        if typed.known && known_morph_keep(k, typed_morph, cand.lc.clone()) {
             continue
         }
-        if !typed.known && morph.protected && !morphology_allows_correction(k, typed_lc.clone(), cand.lc.clone(), morph.clone()) {
+        if !typed.known && morph.protected && !morphology_allows_correction(k, typed_lc, cand.lc.clone(), morph) {
             continue
         }
-        let base = probe_variant_decision(cfg.clone(), cand.clone(), typed.clone(), k.lang, base_variant.clone())
+        let base = probe_variant_decision(cfg, cand, typed, k.lang, base_variant)
         if base.reason == .Acceptable {
             continue
         }
-        if !typed.known && proper_like_oov_guard(typed_lc.clone(), cand.lc.clone(), cand.cost) != .Acceptable {
+        if !typed.known && proper_like_oov_guard(typed_lc, cand.lc.clone(), cand.cost) != .Acceptable {
             continue
         }
-        if !typed.known && short_length_edit_guard(typed_lc.clone(), cand.lc.clone(), cand.elongation) != .Acceptable {
+        if !typed.known && short_length_edit_guard(typed_lc, cand.lc.clone(), cand.elongation) != .Acceptable {
             continue
         }
         let is_target = !expected_lc.is_empty() && (cand.lc == expected_lc || kb.text.lower(cand.word.clone()) == expected_lc)
         let vi: u64 = 1
         while vi < variants.len() {
-            let dec = probe_variant_decision(cfg.clone(), cand.clone(), typed.clone(), k.lang, variants[vi].clone())
+            let dec = probe_variant_decision(cfg, cand, typed, k.lang, variants[vi].clone())
             if dec.reason == .Acceptable {
                 if is_target {
                     flags[vi].target_new = true

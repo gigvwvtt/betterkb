@@ -1464,15 +1464,15 @@ fn ext_build_policy_sensitivity(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoC
     }
     for variant in variant_names.clone() {
         if variant == "base" {
-            ext_sens_add(mut counts, "target_kept", "kept", variant.clone(), "all", "all", "all", "accepted", 0)
+            ext_sens_add(mut counts, "target_kept", "kept", variant, "all", "all", "all", "accepted", 0)
         }
-        ext_sens_add(mut counts, "target_kept", "kept", variant.clone(), "all", "all", "all", "new_accept", 0)
-        ext_sens_add(mut counts, "target_kept", "kept", variant.clone(), "all", "all", "all", "new_calibration_blocked", 0)
+        ext_sens_add(mut counts, "target_kept", "kept", variant, "all", "all", "all", "new_accept", 0)
+        ext_sens_add(mut counts, "target_kept", "kept", variant, "all", "all", "all", "new_calibration_blocked", 0)
         for outcome in ["kept", "corrected", "wrong"] {
-            ext_sens_add(mut counts, "ext_spelling_risk", outcome.clone(), variant.clone(), "all", "all", "all", "new_target_rows", 0)
-            ext_sens_add(mut counts, "ext_spelling_risk", outcome.clone(), variant.clone(), "all", "all", "all", "new_other_rows", 0)
+            ext_sens_add(mut counts, "ext_spelling_risk", outcome, variant, "all", "all", "all", "new_target_rows", 0)
+            ext_sens_add(mut counts, "ext_spelling_risk", outcome, variant, "all", "all", "all", "new_other_rows", 0)
         }
-        ext_sens_add(mut counts, "local_negative_ru", "kept", variant.clone(), "all", "all", "all", "new_other_rows", 0)
+        ext_sens_add(mut counts, "local_negative_ru", "kept", variant, "all", "all", "all", "new_other_rows", 0)
     }
     for attr in attrs.clone() {
         if attr.kind != "spelling" {
@@ -1505,8 +1505,8 @@ fn ext_build_policy_sensitivity(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoC
             if mut_metric.is_empty() {
                 continue
             }
-            ext_sens_add(mut counts, "target_kept", "kept", v.variant.clone(), "all", "all", "all", mut_metric.clone(), 1)
-            ext_sens_add(mut counts, "target_kept", "kept", v.variant.clone(), gate_class.clone(), p.decision_reason.clone(), reach.clone(), mut_metric.clone(), 1)
+            ext_sens_add(mut counts, "target_kept", "kept", v.variant, "all", "all", "all", mut_metric, 1)
+            ext_sens_add(mut counts, "target_kept", "kept", v.variant, gate_class, p.decision_reason, reach, mut_metric, 1)
         }
     }
     let mut_case_i: u64 = 0
@@ -1531,10 +1531,10 @@ fn ext_build_policy_sensitivity(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoC
         let expected_lc = kb.text.lower(c.expected.clone())
         for flag in kb.keyboard.autocorrect_risk_variants(mut k, c.typed.clone(), typed_lc.clone(), expected_lc.clone()) {
             if flag.target_new {
-                ext_sens_add(mut counts, "ext_spelling_risk", outcome.clone(), flag.variant.clone(), "all", "all", "all", "new_target_rows", 1)
+                ext_sens_add(mut counts, "ext_spelling_risk", outcome, flag.variant, "all", "all", "all", "new_target_rows", 1)
             }
             if flag.other_new {
-                ext_sens_add(mut counts, "ext_spelling_risk", outcome.clone(), flag.variant.clone(), "all", "all", "all", "new_other_rows", 1)
+                ext_sens_add(mut counts, "ext_spelling_risk", outcome, flag.variant, "all", "all", "all", "new_other_rows", 1)
             }
         }
     }
@@ -1554,7 +1554,7 @@ fn ext_build_policy_sensitivity(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoC
         let typed_lc = kb.text.lower(c.typed.clone())
         for flag in kb.keyboard.autocorrect_risk_variants(mut k, c.typed.clone(), typed_lc.clone(), typed_lc.clone()) {
             if flag.other_new || flag.target_new {
-                ext_sens_add(mut counts, "local_negative_ru", "kept", flag.variant.clone(), "all", "all", "all", "new_other_rows", 1)
+                ext_sens_add(mut counts, "local_negative_ru", "kept", flag.variant, "all", "all", "all", "new_other_rows", 1)
             }
         }
     }
