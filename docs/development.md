@@ -163,6 +163,7 @@ blood lint
 |---|---|---|
 | `gen_morphology_data.py` | Генерирует или проверяет `data/open_morphology/` из pinned AOSP LatinIME, Hunspell ru_RU и SCOWL | `python3 tools/gen_morphology_data.py --verify` |
 | `fetch_tatoeba.sh` | Скачивает pinned Tatoeba экспорт, проверяет размер и SHA-256 и запускает `prepare-corpus` | `tools/fetch_tatoeba.sh --lang ru --out ...` |
+| `fetch_newsru_slice.sh` | Скачивает sitemap NEWSru.com и выбранные статьи с задержкой, пишет manifest и SHA-256 | `tools/fetch_newsru_slice.sh --out-dir ... --betterkb ./build/betterkb` |
 | `gen_themes.py` | Генерирует открытые темы и chameleon-таблицу | `python3 tools/gen_themes.py` |
 | `gen_icons.py` | Конвертирует SVG Material Icons в Android vector drawables | `python3 tools/gen_icons.py` |
 | `smoke_cli.py` | Дымовые проверки CLI: словари, подсказки, автокоррекция, свайп, эмодзи, раскладки, ошибки, `eval golden`, `eval report --json`, логирование | `python3 tools/smoke_cli.py ./build/betterkb` |

@@ -383,3 +383,26 @@ runs the Blood checks, tests and lints plus the synthetic fixture tests in
 `pkg/kb/corpus_prep/corpus_prep_tests.blood` and
 `pkg/kb/context_lm/context_lm_tests.blood`; it does not run this workflow or
 the generator on real corpora.
+
+## NEWSru.com slice feasibility experiment
+
+`q6-data.yml` also accepts `experiment=newsru-slice` (or dispatch with
+`experiment=newsru-slice`) to measure a small permissively licensed Russian
+news corpus without changing the committed Tatoeba pack. The job reads the
+yearly sitemaps at `https://www.newsru.com/sitemap/sitemapYYYY.xml` through
+`tools/fetch_newsru_slice.sh`, selects a deterministic salted-hash article
+sample per year, and fetches articles sequentially with a polite delay. The
+`select-newsru` and `prep-newsru` CLI commands parse sitemaps, extract the
+`.article-text` body, require the CC BY 4.0 footer/title/canonical/published
+markers, split by article hash into train and held-out sets, and emit
+attribution and rejection TSV files.
+
+Only reports, metadata, URLs, attribution, and timing files are uploaded in the
+`q6-newsru-slice` artifact. Raw HTML, extracted sentences, and the generated
+model are not uploaded or committed. The model is trained on the train split
+only, then evaluated on the held-out split against the committed
+`data/public/q6/q6_ru.bin` baseline. Dispatch inputs `slice_years`,
+`slice_per_year`, `slice_sleep`, and `slice_holdout_mod` control the sample;
+`experiment_sample_mod` and `experiment_limit` control evaluation. Expected
+runtime is dominated by the polite fetch delay, so scale `slice_per_year`
+within the workflow timeout.
