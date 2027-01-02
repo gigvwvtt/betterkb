@@ -180,6 +180,47 @@ The run used the staged public profile with `data/open_morphology/`; the
 correction, and none of the 122 `yo` pairs were changed to the exact `ё`
 spelling in this baseline. No metric gates CI.
 
+### Report-only gate attribution baseline
+
+The kept-row gate attribution snapshot comes from CI run
+[`53271139864`](https://github.com/gigvwvtt/betterkb/actions/runs/53271139864)
+on `2027-01-02`, commit `c976aa0` (check job `164971810631`). It uses the same
+staged public CLI data and produces the same typo totals as the baseline above.
+
+| Kept gate | `all` (269) | `kind:spelling` (153) | `kind:yo` (116) |
+|---|---:|---:|---:|
+| `cost_limit` | 21 | 18 | 3 |
+| `distant_edits` | 14 | 12 | 2 |
+| `known_common` | 82 | 7 | 75 |
+| `known_weak_kept` | 1 | 0 | 1 |
+| `length_diff` | 20 | 19 | 1 |
+| `morph_known_keep` | 3 | 1 | 2 |
+| `morphology_guard` | 45 | 41 | 4 |
+| `multiword_guard` | 1 | 1 | 0 |
+| `no_candidate` | 57 | 32 | 25 |
+| `phrase_guard` | 2 | 1 | 1 |
+| `proper_like_oov` | 1 | 1 | 0 |
+| `rank_gate` | 14 | 13 | 1 |
+| `rival_margin` | 6 | 6 | 0 |
+| `short_length_edit` | 2 | 1 | 1 |
+
+The `kind:spelling` kept stage rows sum to 134 of 153 because 19 rows stop at
+the early known-common or morphology guard before candidate search:
+
+| Stage | `absent` | `present` (top stage gates) |
+|---|---:|---|
+| `tier1` | 74 | 60 (`distant_edits` 40, `rank_gate` 8, `rival_margin` 6, `length_diff` 2, one each for `multiword_guard`, `prefix_guard`, `proper_like_oov`, `short_length_edit`) |
+| `deep` | 0 | 2 (`distant_edits` 1, `rank_gate` 1) |
+| `split` | 91 | 11 (`phrase_guard` 10, `rank_gate` 1) |
+| `neighbor` | 83 | 21 (`rank_gate` 18, `no_candidate` 1, `proper_like_oov` 1, `rival_margin` 1) |
+| `tier2` | 23 | 53 (`length_diff` 22, `cost_limit` 19, `rank_gate` 7, `distant_edits` 3, `multiword_guard` 1, `rival_margin` 1) |
+
+Of the 153 kept spelling rows, 46 stop on morphology, known-morphology,
+proper-like, short-length, phrase or multiword guards, 62 on the pre-calibration
+length, cost, rank or distant-edit filters, 7 on `known_common`, 32 on
+`no_candidate`, and 6 on `rival_margin`. These are report-only counts, not a
+quality floor, and no production default changes with this measurement.
+
 ## Benchmarks
 
 Benchmark scripts use only the Python standard library and need a built CLI,
@@ -222,9 +263,11 @@ third-party corpus data for normal PR checks.
   check job.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
-- External eval: `eval external` prints `ext_typo_eval` and `ext_nextword_eval`
-  lines with fixture bytes/SHA-256, input/skip counters, metric counts/rates and
-  bootstrap CI fields; CI writes them to the job summary and `external-eval.log`.
+- External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
+  `ext_typo_stage_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256,
+  input/skip counters, metric counts/rates, bootstrap CI fields and counts-only
+  kept-row gate attribution; CI writes them to the job summary and
+  `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events
