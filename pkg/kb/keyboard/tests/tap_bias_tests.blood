@@ -1,0 +1,202 @@
+namespace kb.keyboard
+
+// Regression tests for the bounded per-user tap-bias estimator, spatial gate
+// math parity, privacy clearing and debug-only observability.
+
+fn tb_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+fn tb_state(bx: f64, by: f64) -> TapBiasState {
+    let s = new_tap_bias()
+    let i: u64 = 0
+    while i < TAP_BIAS_MIN_SAMPLES {
+        let _ = tap_bias_observe(mut s, bx, by)
+        i += 1
+    }
+    s
+}
+
+fn tb_close(actual: f64, expected: f64) -> bool {
+    actual > expected - 0.000001 && actual < expected + 0.000001
+}
+
+fn tb_type_offsets(mut k: Keyboard, word: str, dx: f64, dy: f64) {
+    for ch in word.chars() {
+        let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), dx, dy)
+    }
+}
+
+test "tap bias estimator bounds clamp and sample window stay bounded" {
+    let empty = new_tap_bias()
+    assert !tap_bias_active(empty)
+    let zero = tap_bias_offsets(empty)
+    assert zero.0 == 0.0 && zero.1 == 0.0
+    let _ = tap_bias_observe(mut empty, 0.2, 0.0)
+    assert empty.samples == 1
+    assert !tap_bias_active(empty)
+
+    let s = new_tap_bias()
+    let i: u64 = 0
+    while i < TAP_BIAS_MIN_SAMPLES {
+        assert tap_bias_observe(mut s, 0.2, -0.2)
+        i += 1
+    }
+    assert tap_bias_active(s)
+    assert s.samples == TAP_BIAS_MIN_SAMPLES
+    let off = tap_bias_offsets(s)
+    assert tb_close(off.0, 0.2) && tb_close(off.1, -0.2)
+    assert !tap_bias_observe(mut s, 1.01, 0.0)
+    assert !tap_bias_observe(mut s, 0.0, 1.01)
+    assert s.samples == TAP_BIAS_MIN_SAMPLES
+    let after_outlier = tap_bias_offsets(s)
+    assert tb_close(after_outlier.0, 0.2) && tb_close(after_outlier.1, -0.2)
+
+    let clamped = new_tap_bias()
+    let j: u64 = 0
+    while j < TAP_BIAS_MIN_SAMPLES {
+        assert tap_bias_observe(mut clamped, 0.9, -0.9)
+        j += 1
+    }
+    let c = tap_bias_offsets(clamped)
+    assert c.0 == TAP_BIAS_MAX_MAG && c.1 == 0.0 - TAP_BIAS_MAX_MAG
+
+    let windowed = new_tap_bias()
+    let w: u64 = 0
+    while w < TAP_BIAS_MAX_SAMPLES {
+        assert tap_bias_observe(mut windowed, 0.1, 0.0)
+        w += 1
+    }
+    assert windowed.samples == TAP_BIAS_MAX_SAMPLES
+    assert tap_bias_observe(mut windowed, 0.1, 0.0)
+    assert windowed.samples == TAP_BIAS_MAX_SAMPLES / 2 + 1
+    let woff = tap_bias_offsets(windowed)
+    assert tb_close(woff.0, 0.1) && tb_close(woff.1, 0.0)
+}
+
+test "tap bias gate keeps raw parity and saves a biased noisy correction" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", tb_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+
+        // Raw baseline: 0.60^2 = 0.36 exceeds the unchanged 0.35 threshold.
+        tb_type_offsets(mut k, "helllo", 0.60, 0.0)
+        let raw = kb.keyboard.spatial_gate_eval(k, "helllo")
+        assert !raw.active && raw.samples == 0
+        assert raw.raw_dist2 > 0.35 && !raw.raw_allowed && !raw.allowed
+        assert raw.raw_dist2 == raw.dist2
+        assert !kb.keyboard.spatial_gate_allows(k, "helllo")
+
+        // An active zero-bias state stays byte-identical to the raw gate.
+        k.editor.set_text("")
+        k.word_tap_x.clear()
+        k.word_tap_y.clear()
+        k.tap_bias = tb_state(0.0, 0.0)
+        tb_type_offsets(mut k, "helllo", 0.60, 0.0)
+        let zero = kb.keyboard.spatial_gate_eval(k, "helllo")
+        assert zero.active && zero.samples == TAP_BIAS_MIN_SAMPLES
+        assert zero.bias_x == 0.0 && zero.bias_y == 0.0
+        assert zero.raw_dist2 == zero.dist2
+        assert zero.raw_allowed == zero.allowed && !zero.allowed
+
+        // A 0.25 right bias subtracts from a 0.60 tap: calibrated 0.35^2 = 0.1225.
+        k.editor.set_text("")
+        k.word_tap_x.clear()
+        k.word_tap_y.clear()
+        k.tap_bias = tb_state(0.25, 0.0)
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+        tb_type_offsets(mut k, "helllo", 0.60, 0.0)
+        let saved = kb.keyboard.spatial_gate_eval(k, "helllo")
+        assert saved.active && saved.raw_dist2 > 0.35 && saved.dist2 < 0.35
+        assert !saved.raw_allowed && saved.allowed
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.has_autocorrect
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=tap_bias_gate")
+        assert log.contains("gate=\"spatial_gate\"")
+        assert log.contains("raw_allowed=false")
+        assert log.contains("allowed=true")
+        assert log.contains("saved=true")
+        assert log.contains("blocked=false")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.tap_bias_gate.saved count=1")
+    }
+}
+
+test "tap bias observation honors learning policy and logs bounded diagnostics" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", tb_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+        tb_type_offsets(mut k, "hello", 0.25, 0.0)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert k.tap_bias.samples == 5
+        assert !tap_bias_active(k.tap_bias)
+        let observed = tap_bias_offsets(k.tap_bias)
+        assert tb_close(observed.0, 0.25) && observed.1 == 0.0
+        let log = k.log.drain_text()
+        assert log.contains("src=state ev=tap_bias.observe")
+        assert log.contains("gate=\"tap_bias\"")
+        assert log.contains("accepted=5")
+        assert log.contains("samples=5")
+        assert log.contains("active=false")
+        assert log.contains("lang=\"en\"")
+        assert k.log.metrics_snapshot().contains("metric name=tap_bias.observe count=1")
+
+        // Incognito blocks observation and clears any accumulated evidence.
+        let secret = kb.keyboard.load("fixtures/mini", tb_settings())?
+        kb.keyboard.set_language(mut secret, .En)
+        kb.keyboard.set_incognito(mut secret, true)
+        kb.keyboard.enable_log(mut secret, .Debug, 1024)
+        tb_type_offsets(mut secret, "hello", 0.25, 0.0)
+        let _ = kb.keyboard.tap_key(mut secret, "space")
+        assert secret.tap_bias.samples == 0
+        let secret_log = secret.log.drain_text()
+        assert !secret_log.contains("ev=tap_bias.observe")
+        assert !secret.log.metrics_snapshot().contains("metric name=tap_bias.observe")
+
+        let cleared = kb.keyboard.load("fixtures/mini", tb_settings())?
+        kb.keyboard.set_language(mut cleared, .En)
+        kb.keyboard.enable_log(mut cleared, .Debug, 1024)
+        tb_type_offsets(mut cleared, "hello", 0.25, 0.0)
+        let _ = kb.keyboard.tap_key(mut cleared, "space")
+        assert cleared.tap_bias.samples == 5
+        let _ = cleared.log.drain_text()
+        kb.keyboard.set_incognito(mut cleared, true)
+        assert cleared.tap_bias.samples == 0
+        let clear_log = cleared.log.drain_text()
+        assert clear_log.contains("src=state ev=tap_bias.clear")
+        assert clear_log.contains("reason=\"incognito\"")
+        assert clear_log.contains("samples_before=5")
+        assert clear_log.contains("samples=0")
+        assert cleared.log.metrics_snapshot().contains("metric name=tap_bias.clear count=1")
+
+        // A non-learning input field clears evidence and blocks new samples.
+        let policy = kb.keyboard.load("fixtures/mini", tb_settings())?
+        kb.keyboard.set_language(mut policy, .En)
+        kb.keyboard.enable_log(mut policy, .Debug, 1024)
+        tb_type_offsets(mut policy, "hello", 0.25, 0.0)
+        let _ = kb.keyboard.tap_key(mut policy, "space")
+        assert policy.tap_bias.samples == 5
+        kb.keyboard.set_input(mut policy, 1 | 16777216, 0, 0)
+        assert !policy.allows_learning
+        assert policy.tap_bias.samples == 0
+        let policy_log = policy.log.drain_text()
+        assert policy_log.contains("src=state ev=tap_bias.clear")
+        assert policy_log.contains("reason=\"input_policy\"")
+        assert policy_log.metrics_snapshot().contains("metric name=tap_bias.clear count=1")
+
+        // Debug-off typing stays silent with no metrics or log lines.
+        let quiet = kb.keyboard.load("fixtures/mini", tb_settings())?
+        kb.keyboard.set_language(mut quiet, .En)
+        tb_type_offsets(mut quiet, "hello", 0.25, 0.0)
+        let _ = kb.keyboard.tap_key(mut quiet, "space")
+        assert quiet.log.pending() == 0
+        assert quiet.log.metrics_snapshot().is_empty()
+    }
+}

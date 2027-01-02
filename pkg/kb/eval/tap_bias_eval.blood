@@ -1,0 +1,79 @@
+namespace kb.eval
+
+// Deterministic synthetic tap-biased evaluation for the per-user tap-bias
+// gate calibration. Training uses authored local words and a deterministic
+// rotating noise pattern plus a fixed bias vector; evaluation runs tap typing
+// over the local curated or held-out corpus with the same bias vector. All
+// data is authored in this repository; no external or raw device logs are used.
+
+pub const TAP_BIAS_EVAL_X: f64 = 0.25
+pub const TAP_BIAS_EVAL_Y: f64 = 0.0
+pub const TAP_BIAS_EVAL_TRAIN_RADIUS: f64 = 0.13
+pub const TAP_BIAS_EVAL_RADIUS: f64 = 0.55
+
+pub fn tap_bias_eval_levels() -> Vec<NoiseLevel> {
+    [
+        NoiseLevel { label: "0.31", radius: 0.31 },
+        NoiseLevel { label: "0.55", radius: 0.55 },
+        NoiseLevel { label: "0.60", radius: 0.60 },
+    ]
+}
+
+fn tap_bias_training_words(lang: str) -> Vec<str> {
+    if lang == "en" {
+        ["hello", "keyboard", "world", "the", "and", "will", "friend", "receive"]
+    } else {
+        ["привет", "вечером", "слово", "собака", "молоко", "мир", "да", "на", "веером"]
+    }
+}
+
+/// Train the bounded aggregate bias estimator by committing authored known
+/// words with deterministic biased taps and rotating noise. Returns the
+/// trained state; the keyboard is left with the same state and empty word.
+pub fn train_tap_bias_eval(mut k: kb.keyboard.Keyboard, lang: str, bias_x: f64, bias_y: f64, train_radius: f64) -> kb.keyboard.TapBiasState {
+    k.tap_bias = kb.keyboard.new_tap_bias()
+    let tap_index: u64 = 0
+    for word in tap_bias_training_words(lang) {
+        reset_for_sweep(mut k)
+        for ch in word.chars() {
+            let off = noise_offset(train_radius, tap_index)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), bias_x + off.0, bias_y + off.1)
+            tap_index += 1
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+    }
+    reset_for_sweep(mut k)
+    let trained = k.tap_bias
+    trained
+}
+
+/// Run the tap-biased sweep with either raw (bias-inactive) or calibrated
+/// gate geometry. Learning is frozen during evaluation so held-out cases
+/// cannot train the estimator.
+pub fn run_tap_bias_sweep(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>, radius: f64, bias_x: f64, bias_y: f64, calibrated: bool, trained: kb.keyboard.TapBiasState) -> Scorecard {
+    k.spatial_gate_enabled = true
+    k.allows_learning = false
+    k.tap_bias = if calibrated { trained } else { kb.keyboard.new_tap_bias() }
+    let actuals: Vec<str> = []
+    let ci: u64 = 0
+    while ci < cases.len() {
+        let c = cases[ci]
+        reset_for_sweep(mut k)
+        let i: u64 = 0
+        for ch in c.typed.chars() {
+            let off = noise_offset(radius, i)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), bias_x + off.0, bias_y + off.1)
+            i += 1
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let txt = kb.keyboard.text_of(k)
+        let n = kb.text.char_count(txt)
+        if n > 0 {
+            actuals.push(kb.text.char_slice(txt, 0, n - 1))
+        } else {
+            actuals.push("")
+        }
+        ci += 1
+    }
+    score_cases(cases, actuals)
+}

@@ -296,6 +296,7 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
         tap_dy: 0.0,
         word_tap_x: [],
         word_tap_y: [],
+        tap_bias: kb.keyboard.new_tap_bias(),
         spatial_cache: .None,
         proximity_cache: .None,
         spatial_gate_enabled: true,

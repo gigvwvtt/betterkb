@@ -123,6 +123,7 @@ pub struct Keyboard {
     pub tap_dy: f64,
     pub word_tap_x: Vec<f64>,
     pub word_tap_y: Vec<f64>,
+    pub tap_bias: TapBiasState,
     pub spatial_cache: Option<SpatialCache>,
     pub proximity_cache: Option<ProximityGridCache>,
     pub spatial_gate_enabled: bool,
@@ -390,6 +391,7 @@ pub fn set_incognito(mut k: Keyboard, on: bool) {
         history_clear(mut k)
         if on {
             kb.keyboard.clear_tuner_window(mut k)
+            kb.keyboard.clear_tap_bias(mut k, "incognito")
         }
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "incognito.change", [kb.logging.flag("on", on)])
