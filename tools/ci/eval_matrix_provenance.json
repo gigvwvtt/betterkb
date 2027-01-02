@@ -2,6 +2,7 @@
   "schema": "betterkb-eval-matrix-provenance-v1",
   "base": "f2984fcfde9bffe555c62aa40f8d9caa2cf48a45",
   "policy": "No arm is deleted for a negative or null result. Every arm stays default-off or diagnostic-only, while production Legacy defaults remain locked on.",
+  "tap_profile_contract": "Top-level spec tap_profile selects Blood --tap-sim (none|off|center|noise:<radius>|bias:<dx>:<dy>:<radius>). The experiment-state tap_profile knob stays none until Blood exposes more descriptor levels; synthetic tap rows are not real-user proof.",
   "patches": [
     {
       "id": "patch.re_j_shape_integration",

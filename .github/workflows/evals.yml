@@ -329,6 +329,13 @@ jobs:
           PY
           ./build/betterkb eval knobs --text > eval-matrix-registry.txt
 
+      - name: Check committed matrix registry drift against CLI dump
+        run: |
+          set -euo pipefail
+          python3 tools/ci/eval_matrix.py \
+            --check-registry eval-matrix-registry.json \
+            --registry tools/ci/eval_matrix_registry.json
+
       - name: Run combinatorial experiment matrix (report-only)
         run: |
           set -euo pipefail

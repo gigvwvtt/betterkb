@@ -34,6 +34,22 @@ TOOL_DIR = Path(__file__).resolve().parent
 DEFAULT_REGISTRY = TOOL_DIR / "eval_matrix_registry.json"
 DEFAULT_PROVENANCE = TOOL_DIR / "eval_matrix_provenance.json"
 
+TAP_SIM_MAX_RADIUS = 2.0
+TAP_SIM_MAX_BIAS = 2.0
+REGISTRY_DRIFT_FIELDS = (
+    "name",
+    "id",
+    "kind",
+    "default",
+    "min",
+    "max",
+    "step",
+    "levels",
+    "description",
+    "status",
+    "provenance",
+)
+
 DERIVED_METRICS = [
     "target_delivered",
     "wrong_rewrite",
@@ -146,6 +162,121 @@ def enumerate_arms(registry: Dict[str, Dict[str, Any]], provenance: Dict[str, An
                 "disposition": retired.get("disposition", ""),
             })
     return arms
+
+
+def _parse_tap_sim_f64(raw: str, lo: float, hi: float) -> Optional[float]:
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(value) or math.isinf(value) or value < lo or value > hi:
+        return None
+    return value
+
+
+def normalize_tap_profile(raw: Any) -> str:
+    s = str("none" if raw is None else raw).strip().lower()
+    if s in ("", "none", "off"):
+        return "none"
+    if s == "center":
+        return "center"
+    parts = s.split(":")
+    if len(parts) == 2 and parts[0] == "noise":
+        radius = _parse_tap_sim_f64(parts[1], 0.0, TAP_SIM_MAX_RADIUS)
+        if radius is None:
+            raise SpecError(f"invalid tap_profile radius: {raw!r}")
+        return f"noise:{format_number(radius)}"
+    if len(parts) == 4 and parts[0] == "bias":
+        bx = _parse_tap_sim_f64(parts[1], 0.0 - TAP_SIM_MAX_BIAS, TAP_SIM_MAX_BIAS)
+        by = _parse_tap_sim_f64(parts[2], 0.0 - TAP_SIM_MAX_BIAS, TAP_SIM_MAX_BIAS)
+        radius = _parse_tap_sim_f64(parts[3], 0.0, TAP_SIM_MAX_RADIUS)
+        if bx is None or by is None or radius is None:
+            raise SpecError(f"invalid tap_profile bias values: {raw!r}")
+        return f"bias:{format_number(bx)}:{format_number(by)}:{format_number(radius)}"
+    raise SpecError(
+        f"unsupported tap_profile: {raw!r}; expected none|off|center|noise:<radius>|bias:<dx>:<dy>:<radius>"
+    )
+
+
+def tap_profile_is_on(profile: Any) -> bool:
+    return normalize_tap_profile(profile) != "none"
+
+
+def resolve_tap_profile(spec_profile: Any, assignments: Dict[str, str]) -> str:
+    resolved = normalize_tap_profile(spec_profile)
+    assignment_profile = normalize_tap_profile(assignments.get("tap_profile", "none"))
+    if assignment_profile != "none":
+        raise SpecError(
+            "tap_profile experiment-state knob is supported only as none; use top-level spec tap_profile for --tap-sim"
+        )
+    return resolved
+
+
+def build_eval_command(binary: str, data_dir: str, spec_str: str, tap_profile: Any = "none") -> List[str]:
+    cmd = [binary, "eval", "external", "--data-dir", data_dir, "--experiment-state", spec_str]
+    resolved = normalize_tap_profile(tap_profile)
+    if resolved != "none":
+        cmd.extend(["--tap-sim", resolved])
+    return cmd
+
+
+def _registry_doc_knobs(data: Any, label: str) -> Dict[str, Dict[str, Any]]:
+    if not isinstance(data, dict) or not isinstance(data.get("knobs"), list):
+        raise SpecError(f"{label} registry document must contain a knobs list")
+    out: Dict[str, Dict[str, Any]] = {}
+    for item in data["knobs"]:
+        if not isinstance(item, dict) or not item.get("name"):
+            raise SpecError(f"{label} registry has an invalid knob entry")
+        name = str(item["name"])
+        if name in out:
+            raise SpecError(f"{label} registry has duplicate knob: {name}")
+        out[name] = item
+    if not out:
+        raise SpecError(f"{label} registry has no knobs")
+    return out
+
+
+def check_registry_drift(committed_data: Any, blood_data: Any) -> List[Dict[str, str]]:
+    committed = _registry_doc_knobs(committed_data, "committed")
+    blood = _registry_doc_knobs(blood_data, "blood")
+    drift: List[Dict[str, str]] = []
+    for name in sorted(set(committed.keys()) | set(blood.keys())):
+        if name not in blood:
+            drift.append({"knob": name, "field": "missing_in_blood"})
+            continue
+        if name not in committed:
+            drift.append({"knob": name, "field": "missing_in_committed"})
+            continue
+        for field in REGISTRY_DRIFT_FIELDS:
+            if str(committed[name].get(field, "")) != str(blood[name].get(field, "")):
+                drift.append({"knob": name, "field": field})
+    return drift
+
+
+def run_registry_check(blood_path: Path, committed_path: Path) -> int:
+    try:
+        with open(blood_path, "r", encoding="utf-8") as handle:
+            blood_data = json.load(handle)
+        with open(committed_path, "r", encoding="utf-8") as handle:
+            committed_data = json.load(handle)
+        drift = check_registry_drift(committed_data, blood_data)
+    except (OSError, json.JSONDecodeError, SpecError) as exc:
+        print(f"eval_matrix_registry_check error={exc}", file=sys.stderr)
+        return 1
+    knobs = len(_registry_doc_knobs(committed_data, "committed"))
+    if drift:
+        print(
+            f"eval_matrix_registry_check status=DRIFT knobs={knobs} drift_fields={len(drift)} "
+            f"blood={blood_path} committed={committed_path}",
+            file=sys.stderr,
+        )
+        for entry in drift[:40]:
+            print(f"registry_drift knob={entry['knob']} field={entry['field']}", file=sys.stderr)
+        if len(drift) > 40:
+            print(f"registry_drift truncated remaining={len(drift) - 40}", file=sys.stderr)
+        return 1
+    print(f"eval_matrix_registry_check status=OK knobs={knobs} drift_fields=0")
+    return 0
 
 
 def canonical_value(knob: str, meta: Dict[str, Any], value: Any) -> str:
@@ -359,6 +490,8 @@ def generate_states(
     chains: List[Dict[str, Any]] = []
     total_requested = 0
     invalid_skipped = 0
+    budget_denied = 0
+    plan_cap_denied = 0
 
     # Always register baseline states first as explicit matrix points.
     for bname in baselines:
@@ -370,9 +503,10 @@ def generate_states(
         return len(states) < max_states
 
     def push(plan_name: str, state: Dict[str, Any]) -> bool:
-        nonlocal total_requested
+        nonlocal total_requested, budget_denied
         total_requested += 1
         if not budget_ok():
+            budget_denied += 1
             skipped.append({
                 "reason": "budget",
                 "baseline": state["baseline"],
@@ -527,11 +661,19 @@ def generate_states(
                         if level != base_value(knob):
                             ov[knob] = level
                     st = make_state(bname, base, ov, registry, plan_name, {"label": f"{label_prefix}:" + ",".join(f"{k}={v}" for k, v in ov.items())})
-                    if emitted >= plan_cap or not budget_ok():
+                    if emitted >= plan_cap:
+                        plan_cap_denied += 1
                         skipped_budget += 1
                         total_requested += 1
                         if len(skipped) < 200:
-                            skipped.append({"reason": "budget", "baseline": bname, "plan": plan_name, "spec": spec_string(st["assignments"], registry)})
+                            skipped.append({"reason": "budget", "baseline": bname, "plan": plan_name, "spec": spec_string(st["assignments"], registry), "cause": "plan_max_states"})
+                        continue
+                    if not budget_ok():
+                        budget_denied += 1
+                        skipped_budget += 1
+                        total_requested += 1
+                        if len(skipped) < 200:
+                            skipped.append({"reason": "budget", "baseline": bname, "plan": plan_name, "spec": spec_string(st["assignments"], registry), "cause": "max_states"})
                         continue
                     if push(plan_name, st):
                         emitted += 1
@@ -699,12 +841,26 @@ def generate_states(
             "chain_id": chain["chain_id"],
             "steps": steps,
         })
+    partial_reasons: List[str] = []
+    if plan_cap_denied > 0:
+        partial_reasons.append("plan_max_states_truncated")
+    if budget_denied > 0:
+        partial_reasons.append("max_states_budget_truncated")
+    partial = bool(partial_reasons)
     gen_summary = {
         "requested": total_requested,
         "generated": len(states),
         "skipped_budget_or_invalid": len([s for s in skipped if s.get("reason") in ("budget",)]),
+        "budget_denied": budget_denied,
+        "plan_cap_denied": plan_cap_denied,
         "invalid_skipped": invalid_skipped,
         "max_states": max_states,
+        "partial": partial,
+        "partial_reason": ",".join(partial_reasons),
+        "status": "PARTIAL_BUDGET_TRUNCATED" if partial else "COMPLETE_REQUESTED_PLANS",
+        "plan_coverage": "partial_budget_truncated" if partial else "requested_plans_complete",
+        "exhaustive_over_knob_space": False,
+        "global_optimum_claim": False,
         "skipped": skipped[:200],
         "skipped_total_entries": len(skipped),
         "deduped": max(0, total_requested - len(states) - len(skipped)),
@@ -852,8 +1008,11 @@ def _binary_tag(binary: str) -> str:
         return binary
 
 
-def _cache_key(binary: str, data_dir: str, spec: str) -> str:
-    payload = json.dumps({"bin": _binary_tag(binary), "data": data_dir, "spec": spec}, sort_keys=True)
+def _cache_key(binary: str, data_dir: str, spec: str, tap_profile: str = "none") -> str:
+    payload = json.dumps(
+        {"bin": _binary_tag(binary), "data": data_dir, "spec": spec, "tap": normalize_tap_profile(tap_profile)},
+        sort_keys=True,
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -865,9 +1024,11 @@ def run_state(
     timeout_s: int,
     retries: int,
     cache_dir: Optional[Path],
+    tap_profile: str = "none",
 ) -> Dict[str, Any]:
     spec_str = spec_string(assignments, registry)
-    key = _cache_key(binary, data_dir, spec_str) if cache_dir else None
+    resolved_tap = normalize_tap_profile(tap_profile)
+    key = _cache_key(binary, data_dir, spec_str, resolved_tap) if cache_dir else None
     if cache_dir and key:
         cache_file = cache_dir / f"{key}.json"
         if cache_file.exists():
@@ -880,12 +1041,7 @@ def run_state(
                     return cached
             except (OSError, json.JSONDecodeError):
                 pass
-    cmd = [binary, "eval", "external", "--data-dir", data_dir, "--experiment-state", spec_str]
-    tap_profile = assignments.get("tap_profile", "none")
-    if tap_profile != "none":
-        # Adapter seam for the tap-aware eval simulation lane: when it lands,
-        # this flag is the coordination point; unsupported values fail loudly.
-        cmd.extend(["--tap-profile", tap_profile])
+    cmd = build_eval_command(binary, data_dir, spec_str, resolved_tap)
     last_error = ""
     for attempt in range(max(0, retries) + 1):
         started = _now_ms()
@@ -1035,7 +1191,7 @@ def evaluate_activation(state: Dict[str, Any], tap_profile: str) -> List[Dict[st
 
     spatial_on = tristate_from_effective(eff, "spatial_gate", "on")
     if spatial_on:
-        if tap_profile == "none":
+        if not tap_profile_is_on(tap_profile):
             add("spatial_gate", True, 0, "MECHANISM_NOT_ACTIVE", "tap_profile_none")
         else:
             active = activation_count(state, "spatial_gate", "active")
@@ -1050,7 +1206,7 @@ def evaluate_activation(state: Dict[str, Any], tap_profile: str) -> List[Dict[st
     for knob, mechanism in (("tap_bias", "tap_bias"), ("tap_geometry", "tap_geometry"), ("noise_habits", "noise_habits")):
         if tristate_from_effective(eff, knob, "off"):
             count = activation_count(state, mechanism, "active")
-            if tap_profile == "none":
+            if not tap_profile_is_on(tap_profile):
                 add(mechanism, True, 0, "MECHANISM_NOT_ACTIVE", "tap_profile_none")
             elif count > 0:
                 add(mechanism, True, count, "ACTIVE", "ok")
@@ -1250,15 +1406,15 @@ def classify_compatibility(state: Dict[str, Any], registry: Dict[str, Dict[str, 
             status = "incompatible"
     eff = state.get("effective_state") or {}
     shape_w = _num(eff, "shape_weight", 0.0)
-    if scoring == "unified" and shape_w > 0.0 and tap_profile == "none":
+    if scoring == "unified" and shape_w > 0.0 and not tap_profile_is_on(tap_profile):
         reasons.append("shape_weight_requires_tap_source_text_only_inactive")
         if status == "compatible":
             status = "activation_not_active"
-    if scoring == "unified" and tristate_from_effective(eff, "tap_geometry", "off") and tap_profile == "none":
+    if scoring == "unified" and tristate_from_effective(eff, "tap_geometry", "off") and not tap_profile_is_on(tap_profile):
         reasons.append("tap_geometry_requires_tap_source")
         if status == "compatible":
             status = "activation_not_active"
-    if scoring == "unified" and tristate_from_effective(eff, "noise_habits", "off") and tap_profile == "none":
+    if scoring == "unified" and tristate_from_effective(eff, "noise_habits", "off") and not tap_profile_is_on(tap_profile):
         reasons.append("noise_habits_requires_tap_source")
         if status == "compatible":
             status = "activation_not_active"
@@ -1267,8 +1423,12 @@ def classify_compatibility(state: Dict[str, Any], registry: Dict[str, Dict[str, 
 
 def state_replay_commands(state: Dict[str, Any], data_dir: str = "build/data") -> Tuple[str, str]:
     spec = state.get("spec_string", "")
-    replay = f'./build/betterkb eval external --data-dir {data_dir} --experiment-state "{spec}"'
-    debug = f'./build/betterkb --log debug --log-file /tmp/betterkb-arm-{state.get("id", "state")}.log eval external --data-dir {data_dir} --experiment-state "{spec}"'
+    tap_profile = state.get("tap_profile", "none")
+    tap_arg = ""
+    if tap_profile_is_on(tap_profile):
+        tap_arg = f' --tap-sim "{normalize_tap_profile(tap_profile)}"'
+    replay = f'./build/betterkb eval external --data-dir {data_dir} --experiment-state "{spec}"{tap_arg}'
+    debug = f'./build/betterkb --log debug --log-file /tmp/betterkb-arm-{state.get("id", "state")}.log eval external --data-dir {data_dir} --experiment-state "{spec}"{tap_arg}'
     return replay, debug
 
 
@@ -2279,6 +2439,17 @@ def render_summary_md(
     lines.append(f"- baselines: {', '.join(baselines.keys())}")
     lines.append(f"- states generated: {gen_summary['generated']} / requested {gen_summary['requested']} (budget={gen_summary['max_states']})")
     lines.append(f"- budget/invalid skipped: {gen_summary['skipped_budget_or_invalid']} (total skipped entries {gen_summary['skipped_total_entries']})")
+    lines.append(f"- tap_sim profile: {gen_summary.get('tap_profile', 'none')} (synthetic tap rows only; not real-user proof)")
+    if gen_summary.get("partial"):
+        lines.append(
+            f"- coverage status: {gen_summary.get('status')} partial=true reason={gen_summary.get('partial_reason')}; "
+            "results cover generated states only and are not exhaustive or a global optimum"
+        )
+    else:
+        lines.append(
+            f"- coverage status: {gen_summary.get('status')} partial=false; declared plans are complete, "
+            "but the run is not exhaustive over the full knob space and is not a global optimum"
+        )
     for skip in gen_summary.get("skipped", [])[:12]:
         lines.append(f"  - skipped reason={skip.get('reason')} baseline={skip.get('baseline')} spec={skip.get('spec', '')}")
     lines.append("")
@@ -2416,6 +2587,7 @@ def render_summary_md(
     lines.append("## Pareto frontier and tradeoff profiles (devval summed)")
     lines.append("")
     lines.append("No single winner is selected. Rows retain rejected and losing arms as default-off matrix data.")
+    lines.append("Frontier/tradeoff rows are computed only over the generated states above; partial runs are not exhaustive or a global optimum.")
     lines.append("")
     lines.append("| baseline | state | profile | frontier | dominates_base | target | wrong | false | neg_preserved | ms | active_mech | better | worse |")
     lines.append("|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---|---|")
@@ -2552,11 +2724,14 @@ def run_matrix(
     timeout_s: int,
     retries: int,
 ) -> Dict[str, Any]:
+    tap_profile = normalize_tap_profile(spec.get("tap_profile", "none"))
     states, gen_summary = generate_states(spec, registry)
+    gen_summary["tap_profile"] = tap_profile
     baselines, default_baseline = build_baselines(spec, registry)
-    tap_profile = str(spec.get("tap_profile", "none"))
     for st in states:
-        st["compatibility"] = classify_compatibility(st, registry, tap_profile)
+        state_tap = resolve_tap_profile(tap_profile, st["assignments"])
+        st["tap_profile"] = state_tap
+        st["compatibility"] = classify_compatibility(st, registry, state_tap)
         for key, default in (("status", ""), ("wall_ms", 0), ("error", ""), ("cached", False), ("effective_state", {}), ("outcomes", {}), ("derived", {}), ("activation", {}), ("gates", {}), ("crosses", {}), ("activation_status", [])):
             st.setdefault(key, default)
         if st["compatibility"].get("status") == "incompatible":
@@ -2587,7 +2762,8 @@ def run_matrix(
         for st in states:
             if st.get("status") == "incompatible":
                 continue
-            result = run_state(binary, data_dir, st["assignments"], registry, timeout_s, retries, cache_dir)
+            state_tap = st.get("tap_profile", tap_profile)
+            result = run_state(binary, data_dir, st["assignments"], registry, timeout_s, retries, cache_dir, tap_profile=state_tap)
             for key in ("status", "error", "wall_ms", "attempts", "cached", "effective_state", "outcomes", "derived", "activation", "gates", "crosses", "spec_string"):
                 if key in result:
                     st[key] = result[key]
@@ -2599,8 +2775,8 @@ def run_matrix(
                 eff["scoring"] = eff.get("scoring_mode", "legacy")
                 eff["scoring_variant"] = eff.get("scoring_variant", "default")
                 st["effective_state"] = eff
-            st["compatibility"] = classify_compatibility(st, registry, tap_profile)
-            st["activation_status"] = evaluate_activation(st, tap_profile) if st.get("status") == "ok" else []
+            st["compatibility"] = classify_compatibility(st, registry, state_tap)
+            st["activation_status"] = evaluate_activation(st, state_tap) if st.get("status") == "ok" else []
     effects, interactions, stepwise, winners, invariants = compute_effects(states, registry, baselines)
     pareto_rows = compute_pareto(states, baselines)
     conflict_rows = compute_conflicts(states, interactions, baselines)
@@ -2636,6 +2812,12 @@ def run_matrix(
         "arms": arms_rows,
         "provenance": provenance,
         "generation": gen_summary,
+        "tap_profile": tap_profile,
+        "run_status": gen_summary.get("status", ""),
+        "partial": gen_summary.get("partial", False),
+        "partial_reason": gen_summary.get("partial_reason", ""),
+        "exhaustive_over_knob_space": False,
+        "global_optimum_claim": False,
         "states": [
             {k: v for k, v in st.items() if k not in ("effective_state",)}
             for st in states
@@ -2793,6 +2975,70 @@ def _run_self_test() -> int:
         raise AssertionError("unknown dimension accepted")
     except SpecError:
         pass
+    # tap profile seam: only Blood --tap-sim grammar is accepted
+    assert normalize_tap_profile("none") == "none"
+    assert normalize_tap_profile("off") == "none"
+    assert normalize_tap_profile("center") == "center"
+    assert normalize_tap_profile("noise:0.5") == "noise:0.5"
+    assert normalize_tap_profile("bias:0.2:-0.1:1.5") == "bias:0.2:-0.1:1.5"
+    for bad_profile in ("noise:2.5", "noise:nan", "noise:-0.1", "bias:0.2:0.1", "bias:3.0:0.0:0.1", "tap-profile", "unknown"):
+        try:
+            normalize_tap_profile(bad_profile)
+            raise AssertionError(f"bad tap profile accepted: {bad_profile}")
+        except SpecError:
+            pass
+    tap_cmd = build_eval_command("./build/betterkb", "build/data", "scoring_mode=legacy", "center")
+    assert "--tap-profile" not in tap_cmd
+    assert "--tap-sim" in tap_cmd and tap_cmd[tap_cmd.index("--tap-sim") + 1] == "center"
+    plain_cmd = build_eval_command("./build/betterkb", "build/data", "scoring_mode=legacy", "none")
+    assert "--tap-sim" not in plain_cmd and "--tap-profile" not in plain_cmd
+    assert resolve_tap_profile("center", {"scoring_mode": "legacy"}) == "center"
+    try:
+        resolve_tap_profile("none", {"scoring_mode": "legacy", "tap_profile": "center"})
+        raise AssertionError("experiment-state tap_profile non-none accepted")
+    except SpecError:
+        pass
+    assert _cache_key("./bin", "data", "spec", "none") != _cache_key("./bin", "data", "spec", "center")
+    # partial budget semantics are explicit and never claim global optimum
+    assert gen["partial"] is True
+    assert gen["status"] == "PARTIAL_BUDGET_TRUNCATED"
+    assert "truncated" in gen["partial_reason"]
+    assert (gen["plan_cap_denied"] + gen["budget_denied"]) >= 1
+    assert gen["exhaustive_over_knob_space"] is False and gen["global_optimum_claim"] is False
+    budget_spec = {
+        "name": "selftest-budget",
+        "baselines": {"legacy": {"scoring_mode": "legacy"}},
+        "max_states": 2,
+        "plans": [{"name": "ofat", "mode": "ofat", "baseline": "legacy", "dimensions": {"ctx_weight": [0.75, 0.35], "threshold_oov": [0.24, 0.32]}}],
+    }
+    _, budget_gen = generate_states(budget_spec, registry)
+    assert budget_gen["partial"] is True
+    assert budget_gen["budget_denied"] >= 1
+    assert "max_states_budget_truncated" in budget_gen["partial_reason"]
+    assert budget_gen["status"] == "PARTIAL_BUDGET_TRUNCATED"
+    assert budget_gen["exhaustive_over_knob_space"] is False and budget_gen["global_optimum_claim"] is False
+    complete_spec = {
+        "name": "selftest-complete",
+        "baselines": {"legacy": {"scoring_mode": "legacy"}},
+        "max_states": 4,
+        "plans": [{"name": "sel", "mode": "selected", "baseline": "legacy", "states": [{"ctx_weight": 0.5}]}],
+    }
+    _, complete_gen = generate_states(complete_spec, registry)
+    assert complete_gen["partial"] is False
+    assert complete_gen["status"] == "COMPLETE_REQUESTED_PLANS"
+    assert complete_gen["partial_reason"] == ""
+    assert complete_gen["exhaustive_over_knob_space"] is False and complete_gen["global_optimum_claim"] is False
+    # registry drift check against a Blood-shaped dump
+    with open(DEFAULT_REGISTRY, "r", encoding="utf-8") as handle:
+        committed_doc = json.load(handle)
+    blood_doc = json.loads(json.dumps(committed_doc))
+    assert check_registry_drift(committed_doc, blood_doc) == []
+    blood_doc["knobs"][0]["levels"] = str(blood_doc["knobs"][0].get("levels", "")) + ",drift_level"
+    drift = check_registry_drift(committed_doc, blood_doc)
+    assert {"knob": blood_doc["knobs"][0]["name"], "field": "levels"} in drift
+    blood_missing = json.loads(json.dumps(committed_doc))
+    blood_missing["knobs"].append({"name": "selftest_new_knob", "kind": "bool", "default": "off"})
+    assert {"knob": "selftest_new_knob", "field": "missing_in_committed"} in check_registry_drift(committed_doc, blood_missing)
     print("eval_matrix self-test ok")
     return 0
 
@@ -2808,9 +3054,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--timeout", type=int, default=180, help="per-state timeout seconds")
     parser.add_argument("--retries", type=int, default=1, help="retries after first attempt")
     parser.add_argument("--self-test", action="store_true", help="run built-in self-test")
+    parser.add_argument("--check-registry", default=None, help="compare a Blood registry JSON dump against --registry")
     args = parser.parse_args(argv)
     if args.self_test:
         return _run_self_test()
+    if args.check_registry:
+        return run_registry_check(Path(args.check_registry), Path(args.registry))
     try:
         registry = load_registry(Path(args.registry))
         if not args.spec:
@@ -2832,6 +3081,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         ok = sum(1 for st in states if st.get("status") == "ok")
         failed = sum(1 for st in states if st.get("status") == "error")
         print(f"eval_matrix states={len(states)} ok={ok} error={failed} out_dir={args.out_dir}")
+        print(
+            f"eval_matrix status={matrix.get('run_status', '')} partial={matrix.get('partial', False)} "
+            f"partial_reason={matrix.get('partial_reason', '')} tap_profile={matrix.get('tap_profile', 'none')}"
+        )
         print(f"eval_matrix artifacts=dashboard.html,summary.md,matrix.json,states.csv,outcomes.csv,activation.csv,gating.csv,crosses.csv,effects.csv,interactions.csv,stepwise.csv,invariants.csv,pareto.csv,conflicts.csv,arms.csv")
         return 0 if failed == 0 else 1
     except SpecError as exc:
