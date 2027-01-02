@@ -261,6 +261,20 @@ public final class DictionaryListSection extends SettingsSection {
         transferLp.topMargin = dp(8f);
         body.addView(transfer, transferLp);
 
+        MaterialButton privatePack = ui.button(
+                getString(R.string.variant_final_private_pack_open),
+                SettingsUiKit.BUTTON_OUTLINED);
+        privatePack.setMinimumHeight(dp(46f));
+        privatePack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        privatePack.setOnClickListener(v -> {
+            trace("dictionary.open_private_pack", "");
+            navigate(Screen.PRIVATE_PACK, null);
+        });
+        LinearLayout.LayoutParams privatePackLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46f));
+        privatePackLp.topMargin = dp(8f);
+        body.addView(privatePack, privatePackLp);
+
         tabs.refreshDictionaryTabs();
         if (dictTabs != null) {
             tabs.tabsGuard++;

@@ -19,7 +19,7 @@
     <string name="variant_final_search_alias_sound">звук вибрация громкость тики отклик щелчок тест проверка</string>
     <string name="variant_final_search_alias_language">язык раскладка русский английский ru en фонетика одна рука</string>
     <string name="variant_final_search_alias_gestures">жесты свайп удаление удалить слово свайп-набор свайп набор модификаторы shift удержание</string>
-    <string name="variant_final_search_alias_dictionary">словарь слова мои слова блокировка выученные экспорт импорт поиск забыть</string>
+    <string name="variant_final_search_alias_dictionary">словарь слова мои слова блокировка выученные экспорт импорт поиск забыть частотный список локальный файл свой приватный</string>
     <string name="variant_final_search_alias_quick">быстрые действия кнопки буфер редактор приложения темы скрытые</string>
     <string name="variant_final_search_alias_help">справка помощь как включить вопросы</string>
     <string name="variant_final_search_alias_about">о приложении версия лицензии данные исходники</string>
@@ -365,6 +365,49 @@
     <string name="variant_final_dict_clear_done">Выученные слова очищены</string>
     <string name="variant_final_dict_open_full">Импорт и экспорт словаря…</string>
     <string name="variant_final_dict_open_full_sub">Полный список, выгрузка JSON/TXT и импорт</string>
+
+    <!-- Private local frequency pack -->
+    <string name="variant_final_private_pack_title">Локальный частотный список</string>
+    <string name="variant_final_private_pack_sub">Файл пользователя, вне поддержки</string>
+    <string name="variant_final_private_pack_open">Локальный частотный список…</string>
+    <string name="variant_final_private_pack_about_section">Свой файл</string>
+    <string name="variant_final_private_pack_about">Функция не входит в поддержку. Файл вы предоставляете сами; клавиатура ничего не скачивает и не отправляет. Файл хранится только в приватном хранилище приложения на этом устройстве и заменяет встроенный словарь только для активного языка. Удалите его в любой момент, чтобы вернуть встроенный список.</string>
+    <string name="variant_final_private_pack_status_section">Состояние</string>
+    <string name="variant_final_private_pack_lang_status">Активный язык: %1$s</string>
+    <string name="variant_final_private_pack_installed_title">Свой список установлен</string>
+    <string name="variant_final_private_pack_installed_detail">Слов: %1$d · %2$s · хранится только на этом устройстве</string>
+    <string name="variant_final_private_pack_installed_detail_unknown">%1$s · хранится только на этом устройстве</string>
+    <string name="variant_final_private_pack_not_installed_title">Встроенный словарь</string>
+    <string name="variant_final_private_pack_not_installed_detail">Своего списка для языка %1$s нет. Используется встроенный словарь.</string>
+    <string name="variant_final_private_pack_private_profile">Недоступно, пока включён отладочный приватный профиль данных.</string>
+    <string name="variant_final_private_pack_busy">Выполняется…</string>
+    <string name="variant_final_private_pack_import_button">Выбрать текстовый файл…</string>
+    <string name="variant_final_private_pack_replace_button">Заменить другим файлом…</string>
+    <string name="variant_final_private_pack_remove_button">Удалить свой список</string>
+    <string name="variant_final_private_pack_feedback_section">Результат</string>
+    <string name="variant_final_private_pack_format_section">Допустимый формат</string>
+    <string name="variant_final_private_pack_format">Обычный текст UTF-8 до 8 МБ. По одной записи в строке: слово и число (через пробел или табуляцию). Пустые строки и строки с # игнорируются. Для RU нужны кириллические слова (дефис внутри слова разрешён), для EN — латинские; до 32 символов. ZIP- и бинарные пакеты (omakey, lm.bin, BKD) не поддерживаются и отклоняются.</string>
+    <string name="variant_final_private_pack_success_import">Свой список применён для %1$s: слов — %2$d.</string>
+    <string name="variant_final_private_pack_success_remove">Свой список удалён. Снова используется встроенный словарь.</string>
+    <string name="variant_final_private_pack_failed_apply">Не удалось применить список. Предыдущий словарь сохранён.</string>
+    <string name="variant_final_private_pack_failed_rollback">Не удалось применить список и вернуть предыдущий файл. Проверьте свободное место.</string>
+    <string name="variant_final_private_pack_failed_remove">Не удалось удалить список. Предыдущий файл сохранён.</string>
+    <string name="variant_final_private_pack_failed_restore_after_remove">Не удалось удалить список и вернуть предыдущий файл. Проверьте свободное место.</string>
+    <string name="variant_final_private_pack_pick_failed">Не удалось открыть выбор файла.</string>
+    <string name="variant_final_private_pack_confirm_remove_title">Удалить свой список?</string>
+    <string name="variant_final_private_pack_confirm_remove_message">Снова будет использоваться встроенный словарь. Файл будет удалён из приватного хранилища приложения.</string>
+    <string name="variant_final_private_pack_confirm_remove_ok">Удалить</string>
+    <string name="variant_final_private_pack_error_empty">Файл пустой.</string>
+    <string name="variant_final_private_pack_error_too_large">Файл слишком большой. Ограничение — 8 МБ.</string>
+    <string name="variant_final_private_pack_error_not_text">Файл не является корректным текстом UTF-8.</string>
+    <string name="variant_final_private_pack_error_zip">ZIP- и omakey-пакеты не поддерживаются. Выберите обычный текстовый частотный список.</string>
+    <string name="variant_final_private_pack_error_binary">Бинарные пакеты (BKD/lm.bin) не поддерживаются. Выберите обычный текстовый частотный список.</string>
+    <string name="variant_final_private_pack_error_format">Ошибка формата в строке %1$d. Проверьте слово и целое число.</string>
+    <string name="variant_final_private_pack_error_wrong_language">Список для другого языка. Ожидались слова языка %1$s.</string>
+    <string name="variant_final_private_pack_error_no_words">Слов не найдено. Добавьте хотя бы одну строку «слово число».</string>
+    <string name="variant_final_private_pack_error_read">Не удалось прочитать файл.</string>
+    <string name="variant_final_private_pack_error_storage">Не удалось сохранить список в хранилище приложения.</string>
+    <string name="variant_final_private_pack_error_engine">Не удалось перезагрузить словарь клавиатуры.</string>
 
     <!-- Quick actions -->
     <string name="variant_final_quick_title">Быстрые действия</string>
