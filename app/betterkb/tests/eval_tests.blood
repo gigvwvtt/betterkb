@@ -49,3 +49,12 @@ test "eval feedback usage documents report-only replay options" {
     assert usage.contains("Report-only")
     assert usage.contains("legacy|unified")
 }
+
+test "eval noise-habits usage documents report-only replay options" {
+    let usage = eval_noise_habits_usage()
+    assert usage.contains("betterkb eval noise-habits")
+    assert usage.contains("--data-dir")
+    assert usage.contains("--autocorrect-scoring")
+    assert usage.contains("Report-only")
+    assert usage.contains("legacy|unified")
+}

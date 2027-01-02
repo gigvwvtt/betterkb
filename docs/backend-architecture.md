@@ -73,7 +73,7 @@ pkg/kb/
   editor/      editor, editor_ops, clipboard
   keyboard/    state, input_policy, loading, candidates, spatial, fuzzy_prefix,
                prediction, context_fix, previous_word, typing, autocorrect,
-               tap_bias, tap_geometry, autocorrect_scoring,
+               tap_bias, tap_geometry, noise_habits, autocorrect_scoring,
                autocorrect_policy, autocorrect_costs, autocorrect_guards,
                autocorrect_prefix, autocorrect_morphology, autocorrect_phrases,
                autocorrect_search,
@@ -83,7 +83,7 @@ pkg/kb/
   logging/     logging, metrics, observability, file_sink, std_log
   eval/        autocorrect_corpus, autocorrect_scorecard, swipe_corpus,
                swipe_scorecard, spatial_noise_eval, noise_sweep, tap_bias_eval,
-               tap_geometry_eval,
+               tap_geometry_eval, noise_habits_eval,
                heldout_corpus, nextword_eval, morphology_cases,
                unified_scorecard, timing, golden, golden_snapshots,
                fixtures/
@@ -201,7 +201,13 @@ shared-хэндлом на время операции; `std.Log` не хран�
   слова из learned-пар, per-locale n-gram стора и pending-очереди n-граммов
   при блокировке, загрузке состояния и undo/redo. `learning` ведёт очередь
   отложенного автозаучивания; `autolearn_store` добавляет opt-in буфер
-  повторного свидетельства и повышение слов в user-словарь. `clipboard` и
+  повторного свидетельства и повышение слов в user-словарь.
+  `pkg/kb/keyboard/noise_habits.blood` и `noise_habits_tests.blood` добавляют
+  opt-in адаптивные привычки шума касаний: агрегатные моменты осей X/Y и
+  затухающие счётчики принятых/отменённых исправлений, консервативное
+  усиление пространственного gate без ослабления холодного пути, очистка
+  приватности/смены раскладки/trim/state load, undo/redo откат снимка и
+  debug-логи/метрики. `clipboard` и
   `preferences` изолируют историю буфера и настройки, темы и расширения.
 
 `pkg/kb/dictionary` разделён на типы и операции (`dictionary`), компактное

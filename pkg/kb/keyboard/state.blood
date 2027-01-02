@@ -131,6 +131,7 @@ pub struct Keyboard {
     pub word_tap_y: Vec<f64>,
     pub tap_bias: TapBiasState,
     pub tap_geometry: TapGeometryState,
+    pub noise_habits: kb.keyboard.NoiseHabitsState,
     pub spatial_cache: Option<SpatialCache>,
     pub proximity_cache: Option<ProximityGridCache>,
     pub spatial_gate_enabled: bool,
@@ -258,6 +259,7 @@ pub fn trim_memory(mut k: Keyboard) {
     clear_user_fixed(mut k)
     clear_tap_geometry(mut k, "trim_memory")
     clear_correction_feedback(mut k)
+    kb.keyboard.clear_noise_habits(mut k, "trim_memory")
     kb.keyboard.clear_autolearn_store(mut k, "trim_memory")
     k.spatial_cache = .None
     k.proximity_cache = .None
@@ -328,6 +330,7 @@ pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
     k.lang = lang
     k.shift = .Off
     clear_correction_feedback(mut k)
+    kb.keyboard.clear_noise_habits(mut k, "language")
     kb.keyboard.clear_autolearn_store(mut k, "language")
     clear_edit_tracking(mut k)
     history_clear(mut k)
@@ -348,6 +351,7 @@ pub fn set_mode(mut k: Keyboard, mode: LayoutMode) {
     k.mode = mode
     if old != mode {
         clear_tap_geometry(mut k, "mode")
+        clear_noise_habits(mut k, "mode")
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "mode.change", [
                 kb.logging.text("from", mode_name(old)),
@@ -367,6 +371,7 @@ pub fn set_phonetic(mut k: Keyboard, on: bool) {
     k.phonetic = on
     if old != on {
         clear_tap_geometry(mut k, "phonetic")
+        clear_noise_habits(mut k, "phonetic")
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "phonetic.change", [
                 kb.logging.flag("on", on),
@@ -381,6 +386,7 @@ pub fn set_variant(mut k: Keyboard, variant: str) {
     k.variant = variant.clone()
     if old != variant {
         clear_tap_geometry(mut k, "layout_variant")
+        clear_noise_habits(mut k, "layout_variant")
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "layout.variant", [
                 kb.logging.text("from", old),
@@ -411,6 +417,7 @@ pub fn set_incognito(mut k: Keyboard, on: bool) {
         if on {
             kb.keyboard.clear_tuner_window(mut k)
             kb.keyboard.clear_tap_bias(mut k, "incognito")
+            clear_noise_habits(mut k, "incognito")
         }
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "incognito.change", [kb.logging.flag("on", on)])

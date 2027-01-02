@@ -42,6 +42,7 @@ pub struct CommitReceipt {
     pub ngram_pending: Vec<kb.nextword.PendingEvidence>,
     pub ngram_undo: kb.nextword.NgramUndo,
     pub autolearn_undo: Option<kb.keyboard.AutoLearnUndo>,
+    pub noise_habits_undo: Option<kb.keyboard.NoiseHabitsUndo>,
     pub ru_last_ctx_before: str,
     pub ru_last_ctx_after: str,
     pub en_last_ctx_before: str,
@@ -59,6 +60,7 @@ pub struct CommitCapture {
     pub ngram_mark: u64,
     pub autolearn_before: Option<kb.keyboard.AutoLearnSnapshot>,
     pub autolearn_promoted: Vec<kb.keyboard.AutoLearnPromotion>,
+    pub noise_habits_before: Option<kb.keyboard.NoiseHabitsState>,
 }
 
 pub struct HistoryRedo {
@@ -143,6 +145,7 @@ pub fn history_begin_commit(mut k: Keyboard) {
         ngram_mark: k.ngram_pending.next_id,
         autolearn_before: kb.keyboard.autolearn_capture(k),
         autolearn_promoted: [],
+        noise_habits_before: kb.keyboard.noise_habits_capture(k),
     })
 }
 
@@ -222,6 +225,7 @@ pub fn history_finish_autocorrect(mut k: Keyboard) {
         ngram_pending: ngram_pending,
         ngram_undo: kb.nextword.empty_ngram_undo(),
         autolearn_undo: kb.keyboard.autolearn_make_undo(k, p.autolearn_before.clone(), p.autolearn_promoted.clone()),
+        noise_habits_undo: kb.keyboard.noise_habits_make_undo(k, p.noise_habits_before),
         ru_last_ctx_before: p.ru_last_ctx_before.clone(),
         ru_last_ctx_after: k.ru_next.last_learned_context.clone(),
         en_last_ctx_before: p.en_last_ctx_before.clone(),
@@ -277,6 +281,7 @@ pub fn history_finish_swipe(mut k: Keyboard, start: u64, end: u64, lead: str, co
         ngram_pending: ngram_pending,
         ngram_undo: kb.nextword.empty_ngram_undo(),
         autolearn_undo: kb.keyboard.autolearn_make_undo(k, p.autolearn_before.clone(), p.autolearn_promoted.clone()),
+        noise_habits_undo: kb.keyboard.noise_habits_make_undo(k, p.noise_habits_before),
         ru_last_ctx_before: p.ru_last_ctx_before.clone(),
         ru_last_ctx_after: k.ru_next.last_learned_context.clone(),
         en_last_ctx_before: p.en_last_ctx_before.clone(),
@@ -329,6 +334,12 @@ fn apply_learned_undo(mut k: Keyboard, r: CommitReceipt) {
         }
         .None => {}
     }
+    match r.noise_habits_undo.clone() {
+        .Some(u) => {
+            kb.keyboard.noise_habits_apply_undo(mut k, u, "history_undo")
+        }
+        .None => {}
+    }
     if r.ngram_undo.captured {
         kb.nextword.ngram_apply_undo(mut k.ngrams, r.ngram_undo)
     } else {
@@ -349,6 +360,12 @@ fn apply_learned_redo(mut k: Keyboard, r: CommitReceipt) {
     match r.autolearn_undo.clone() {
         .Some(u) => {
             kb.keyboard.autolearn_apply_redo(mut k, u.after, u.promoted, "history_redo")
+        }
+        .None => {}
+    }
+    match r.noise_habits_undo.clone() {
+        .Some(u) => {
+            kb.keyboard.noise_habits_apply_redo(mut k, u, "history_redo")
         }
         .None => {}
     }
@@ -423,10 +440,10 @@ pub fn history_backspace_undo(mut k: Keyboard) -> bool {
     }
     let keep_sep = cursor == r.end && r.sep_end > r.end
     let _ = remember_user_fixed(mut k, r.typed.clone())
+    apply_learned_undo(mut k, r)
     if r.learnable && !r.incognito {
         let _ = record_correction_feedback_negative(mut k, r.typed.clone(), r.committed.clone(), "backspace")
     }
-    apply_learned_undo(mut k, r)
     if can_learn(k) {
         let _ = kb.swipe_rank.record_revert(mut k.choices, r.committed)
     }
@@ -452,11 +469,11 @@ pub fn history_undo_commit(mut k: Keyboard) -> bool {
     let was_autocorrect = r.kind == COMMIT_KIND_AUTOCORRECT
     if was_autocorrect {
         let _ = remember_user_fixed(mut k, r.typed.clone())
-        if r.learnable && !r.incognito {
-            let _ = record_correction_feedback_negative(mut k, r.typed.clone(), r.committed.clone(), "undo")
-        }
     }
     apply_learned_undo(mut k, r)
+    if was_autocorrect && r.learnable && !r.incognito {
+        let _ = record_correction_feedback_negative(mut k, r.typed.clone(), r.committed.clone(), "undo")
+    }
     if r.kind == COMMIT_KIND_SWIPE {
         k.editor.replace_range(r.start, r.end, "")
         restore_suggestions(mut k, r.before)
@@ -502,10 +519,10 @@ pub fn history_revert_autocorrect(mut k: Keyboard, set_kept_typed: bool) -> bool
     let old_cursor = k.editor.sel_end
     let sep_len = r.sep_end - r.end
     let _ = remember_user_fixed(mut k, r.typed.clone())
+    apply_learned_undo(mut k, r)
     if r.learnable && !r.incognito {
         let _ = record_correction_feedback_negative(mut k, r.typed.clone(), r.committed.clone(), "revert")
     }
-    apply_learned_undo(mut k, r)
     k.editor.replace_range(r.start, r.end, r.typed)
     let new_end = r.start + kb.text.char_count(r.typed)
     if old_cursor >= r.sep_end && sep_len > 0 {

@@ -18,6 +18,7 @@ pub struct Settings {
     pub hold_swipe_delete: bool,
     pub auto_learn: bool,
     pub autolearn_store: bool,
+    pub noise_habits: bool,
     pub swipe_typing: bool,
     pub slide_modifiers: bool,
     pub double_space_period: bool,
@@ -54,6 +55,7 @@ pub fn defaults() -> Settings {
         hold_swipe_delete: true,
         auto_learn: true,
         autolearn_store: false,
+        noise_habits: false,
         swipe_typing: true,
         slide_modifiers: true,
         double_space_period: true,
@@ -114,6 +116,8 @@ fn canonical_bool_key(key: str) -> str {
         "context_model"
     } else if key == "autolearn_store" || key == "autoLearnStore" {
         "autolearn_store"
+    } else if key == "noise_habits" || key == "noiseHabits" {
+        "noise_habits"
     } else if key == "next_word_predictions" || key == "emoji_suggestions"
             || key == "clipboard_suggestions" || key == "auto_yo" || key == "typo_guard"
             || key == "record_gestures" || key == "auto_learn" || key == "swipe_typing"
@@ -156,6 +160,8 @@ pub fn Settings.on(s: Settings, key: str) -> bool {
         s.auto_learn
     } else if canonical == "autolearn_store" {
         s.autolearn_store
+    } else if canonical == "noise_habits" {
+        s.noise_habits
     } else if canonical == "swipe_typing" {
         s.swipe_typing
     } else if canonical == "slide_modifiers" {
@@ -225,6 +231,8 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
         s.auto_learn = value
     } else if canonical == "autolearn_store" {
         s.autolearn_store = value
+    } else if canonical == "noise_habits" {
+        s.noise_habits = value
     } else if canonical == "swipe_typing" {
         s.swipe_typing = value
     } else if canonical == "slide_modifiers" {
@@ -263,7 +271,7 @@ pub fn Settings.set_bool(mut s: Settings, key: str, value: bool) -> bool {
     true
 }
 
-pub const BOOL_KEYS: [str; 28] = [
+pub const BOOL_KEYS: [str; 29] = [
     "next_word_predictions",
     "context_model",
     "emoji_suggestions",
@@ -277,6 +285,7 @@ pub const BOOL_KEYS: [str; 28] = [
     "holdSwipeDelete",
     "auto_learn",
     "autolearn_store",
+    "noise_habits",
     "swipe_typing",
     "slide_modifiers",
     "doubleSpaceTapAddsPunctuation",
@@ -295,7 +304,7 @@ pub const BOOL_KEYS: [str; 28] = [
 ]
 
 pub fn bool_keys() -> Vec<str> {
-    let out: Vec<str> = Vec.with_capacity(28)
+    let out: Vec<str> = Vec.with_capacity(29)
     for key in BOOL_KEYS {
         out.push(key.clone())
     }
@@ -339,6 +348,7 @@ test "defaults match settings catalog" {
         hold_swipe_delete: false,
         auto_learn: true,
         autolearn_store: false,
+        noise_habits: false,
         swipe_typing: true,
         slide_modifiers: true,
         double_space_period: true,
@@ -374,12 +384,17 @@ test "set_bool and on" {
     assert s.set_bool("auto_yo", false)
     assert !s.on("auto_yo")
     assert !s.set_bool("nonexistent", true)
-    assert kb.settings.bool_keys().len() == 28
+    assert kb.settings.bool_keys().len() == 29
     assert !s.on("autolearn_store")
     assert s.set_bool("autolearn_store", true)
     assert s.on("autolearn_store")
     assert s.set_bool("autoLearnStore", false)
     assert !s.on("autolearn_store")
+    assert !s.on("noise_habits")
+    assert s.set_bool("noise_habits", true)
+    assert s.on("noise_habits")
+    assert s.set_bool("noiseHabits", false)
+    assert !s.on("noise_habits")
     assert kb.settings.flag_keys().len() == 7
     assert s.on("multipleSpaceTapAddsPunctuation")
     assert s.on("multiple_space_punct")

@@ -107,6 +107,7 @@ pub fn observe_word_tap_bias(mut k: Keyboard, word: str) -> u64 {
         return 0
     }
     let _ = observe_word_tap_geometry(mut k, word)
+    let _ = observe_word_noise_habits(mut k, word)
     let id = spatial_gate_layout_id(k)
     let accepted: u64 = 0
     let i: u64 = 0

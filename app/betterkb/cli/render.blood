@@ -39,6 +39,7 @@ fn help_text() -> str {
     s.push("  eval timing                  in-process cold/warm load timing approximation\n")
     s.push("  eval q6 --lang ru|en [--probes|--corpus FILE]  Q6 next-word eval (top1/top5/MRR/perplexity)\n")
     s.push("  eval feedback [--data-dir DIR]  report-only autocorrect correction-feedback replay\n")
+    s.push("  eval noise-habits [--data-dir DIR]  report-only adaptive tap noise habits replay\n")
     s.push("  features                     ported feature summary\n")
     s.push("  gen-ngrams --input F --lang ru|en --out F  build BKLM v1/v2/v3 context LM (host CLI)\n")
     s.push("  select-newsru --sitemap-dir D --years Y1,Y2 --per-year N [--skip-per-year N] --out F  select NEWSru slice URLs\n")

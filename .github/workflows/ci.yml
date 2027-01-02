@@ -241,6 +241,16 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-feedback-replay.log
 
+      - name: Autocorrect noise habits replay (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Autocorrect noise habits replay (report-only)"
+            echo '```'
+            ./build/betterkb eval noise-habits --data-dir fixtures/mini
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" noise-habits-eval.log
+
       - name: Autocorrect row disposition funnel (report-only)
         run: |
           set -euo pipefail

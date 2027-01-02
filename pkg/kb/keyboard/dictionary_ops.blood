@@ -103,6 +103,7 @@ pub fn remove_learned_word(mut k: Keyboard, word: str) -> bool {
 /// Clear auto-learned words and their automatic dictionary entries.
 pub fn clear_learned_words(mut k: Keyboard) -> bool {
     clear_correction_feedback(mut k)
+    kb.keyboard.clear_noise_habits(mut k, "learned_clear")
     kb.keyboard.clear_autolearn_store(mut k, "learned_clear")
     let words: Vec<str> = []
     for w in k.learned_words.items_view() {

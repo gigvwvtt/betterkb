@@ -258,6 +258,34 @@ enabled, structured events flow through `kb.logging`:
   tap coordinates or history are stored. Events and metrics check debug
   level first, so logging off and release builds stay silent. The store and
   privacy clearing rules are documented in [tuning.md](tuning.md).
+- `src=autocorrect ev=noise_habits` (debug only, release-silent, opt-in
+  setting `noise_habits`) - bounded aggregate axis and habit events:
+  `action` (`enable`, `observe`, `reject`, `evict`, `cap`, `habit`, `decay`,
+  `decision`, `clear`, `rollback`, `redo`), `via`, `gate`, `reason`, `lang`,
+  `accepted`, `rejected`, `samples`, `samples_before`, `accepts`, `reverts`,
+  `accepts_before`, `tick`, `halvings`, `outliers`, `caps`, `mean_x/y`,
+  `var_x/y`, `scale_x/y`, `habit_scale`, `active`, `enabled`, `evicted`
+  (true on window-halving eviction and history rollback/redo) and `capped`
+  (true on saturation events). `evict` carries `gate="window"`,
+  `reason="window_halve"`; `reject` carries `gate="tap_axis"`,
+  `reason="outlier"`; `cap` carries `gate="counter"` and
+  `reason="accept_cap|revert_cap|tick_cap"`; `clear` carries the policy
+  `gate` and `samples_before`/`samples`; `rollback`/`redo` carry
+  `via="history"` and `gate="history_undo|history_redo"`. Metrics are
+  `noise_habits.observe`, `.reject`, `.evict`, `.cap`, `.habit`,
+  `.habit.accept`, `.habit.revert`, `.decay`, `.clear`, `.rollback`, `.redo`
+  and `.enable`. No raw coordinates, words or pair text are stored.
+- `src=autocorrect ev=noise_habits_apply` (debug only, opt-in setting
+  `noise_habits`) - spatial gate decision fields: `gate="spatial_gate"`,
+  `reason` (`applied`/`cold`), typed word, `samples`, `accepts`, `reverts`,
+  `scale_x/y`, `habit_scale`, `base_dist2`, `dist2`, `threshold=0.35`,
+  `raw_allowed`, `base_allowed`, `allowed`, `blocked`, `active` and `lang`;
+  metrics `autocorrect.noise_habits_apply`,
+  `autocorrect.noise_habits_apply.applied|cold|blocked`. A paired
+  `ev=noise_habits` `action="decision"` line carries the same aggregate
+  transition. Cold state and low-noise input keep the legacy distance and
+  `reason="cold"`. Events and metrics check debug level first, so logging off
+  and release builds stay silent.
 - `src=autolearn ev=store` (debug only, release-silent, opt-in setting
   `autolearn_store`) — bounded temporary user auto-learn buffer and promotion
   decisions: `action="enable|disable"` (`enabled`, `gate="setting"`,

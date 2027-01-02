@@ -177,6 +177,7 @@ or non-permissive fixtures are copied.
 | `production_nextword_eval.blood` | Full production next-word pipeline metrics, source mix, fallback/OOV rates and authored personalization replay. |
 | `unified_scorecard.blood` | One-page text table and `betterkb.eval.unified.v1` JSON with per-language/per-family pass and protection rates. |
 | `autocorrect_feedback_eval.blood` | Report-only deterministic correction-feedback replay over `feedback_replay.tsv` for revert suppression, accepted boost, incognito/no-learning write isolation, decay/LRU bounds and empty-feedback parity in legacy and unified modes (`autocorrect_feedback_eval key=value`). |
+| `noise_habits_eval.blood` | Report-only deterministic synthetic replay for opt-in adaptive tap noise habits: noisy gate tightening, low-noise/protected-negative safety, privacy and reset clearing, bounds/decay, history rollback and debug-only silence (`noise_habits_eval key=value`). |
 | `autolearn_tests.blood` | Deterministic bounded opt-in user auto-learn store tests: default-off legacy parity, repeated evidence/acceptance promotion, decay/LRU caps, privacy/block/forget/reset clearing, history rollback, persistence of setting and promoted word, and debug-only logs/metrics. |
 | `timing.blood` | In-process `kb.keyboard.load`/`load_lazy` cold-first/warm-median samples, clearly labelled as load approximations, not IME-window or device numbers. |
 | `golden.blood`, `golden_snapshots.blood` | Snapshot builders for autocorrect, candidate rows, swipe top-3, next-word and spatial gate outputs over `fixtures/mini/`, plus check/update plumbing. |
@@ -254,6 +255,13 @@ Regression checks in Blood:
   parity, per-key gate and cost application, layout/mode/language/trim/state
   load resets, incognito/non-learning silence and debug-only observe/apply/
   clear logs and metrics.
+- `noise_habits_eval_tests.blood` checks the deterministic noise habits replay
+  in legacy and unified modes plus default-off settings. `pkg/kb/keyboard/tests/noise_habits_tests.blood`
+  pins default-off parity and persistence, estimator bounds/outliers/window
+  halving/counter caps/decay, conservative gate tightening with low-noise
+  parity, privacy/layout/trim/state-load/learned-clear/disable resets, feedback
+  habit ingestion without pair duplication, history rollback, and debug-only
+  log fields/metrics with release/info silence.
 - `golden_tests.blood` asserts check-vs-update behavior on an in-memory
   filesystem and checks all five golden fixtures against production builders.
 - `unified_scorecard_tests.blood` checks rate/text/JSON formatting and builds a

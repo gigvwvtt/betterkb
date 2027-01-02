@@ -4,7 +4,11 @@ namespace kb.keyboard
 
 pub fn set_setting(mut k: Keyboard, key: str, value: bool) -> bool {
     let autolearn_key = key == "autolearn_store" || key == "autoLearnStore"
-    let ok = if autolearn_key {
+    let noise_habits_key = key == "noise_habits" || key == "noiseHabits"
+    let ok = if noise_habits_key {
+        kb.keyboard.set_noise_habits_enabled(mut k, value)
+        k.settings.noise_habits == value
+    } else if autolearn_key {
         kb.keyboard.set_autolearn_store_enabled(mut k, value)
         k.settings.autolearn_store == value
     } else {
