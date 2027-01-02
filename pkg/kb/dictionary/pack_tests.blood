@@ -810,3 +810,295 @@ test "bkd2 rejects corrupted truncated and malformed columns" {
     let bad_codes = pack_reseal_bytes(bad_codes)
     assert load_pack_bytes_checked(move bad_codes, .Ru).status == "malformed"
 }
+
+fn pack_flipped_copy(src: [u8], at: u64, bit: u64) -> Vec<u8> {
+    let out = src.to_vec()
+    out[at] = out[at] ^ (1u8 << bit.to_u8())
+    out
+}
+
+fn pack_assert_checked_roundtrip(bytes: Vec<u8>, ref_d: Dict, version: u64, ids: str, codes: str) {
+    let checked = load_pack_bytes_checked(move bytes, .Ru)
+    assert checked.status == "loaded" && checked.checksum_ok
+    assert checked.version == version
+    assert checked.ids_encoding == ids
+    assert checked.codes_encoding == codes
+    let d = match checked.dict {
+        .Some(v) => v,
+        .None => {
+            assert false
+            return
+        },
+    }
+    pack_assert_entry_parity(d, ref_d)
+    pack_assert_index_parity(d, ref_d)
+    d.pack_cleanup()
+}
+
+test "seeded bkd2 id columns and six bit codes roundtrip and mutations stay safe" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let sizes: [u64; 9] = [0u64, 1u64, 2u64, 127u64, 128u64, 129u64, 256u64, 257u64, 300u64]
+    for n in sizes {
+        let ids: Vec<u32> = Vec.with_capacity(n)
+        let i: u64 = 0
+        while i < n {
+            ids.push(t.uint_span(0u64, 511u64).to_u32())
+            i += 1u64
+        }
+        let enc = pack_encode_id_column(ids.view_of())
+        let sec: [u8] = enc.view_of()
+        assert pack_validate_id_column(sec, n, 512u64)
+        let k: u64 = 0
+        while k < n {
+            match pack_id_column_at(sec, k) {
+                .Some(v) => assert v == ids[k],
+                .None => assert false,
+            }
+            k += 1u64
+        }
+        assert pack_id_column_at(sec, n) is .None
+        let buf = [0u32; 128]
+        let blocks = if n == 0u64 { 0u64 } else { (n + 127u64) / 128u64 }
+        let b: u64 = 0
+        while b < blocks {
+            let count = pack_decode_id_block_into(sec, b, mut buf[0u64..128u64])
+            let start = b * 128u64
+            let remain = n - start
+            let expected = if remain < 128u64 { remain } else { 128u64 }
+            assert count == expected
+            let j: u64 = 0
+            while j < expected {
+                assert buf[j] == ids[start + j]
+                j += 1u64
+            }
+            b += 1u64
+        }
+        if blocks > 0u64 {
+            let zero_buf = [0u32; 128]
+            assert pack_decode_id_block_into(sec, blocks, mut zero_buf[0u64..128u64]) == 0u64
+        }
+        let bad_table = pack_flipped_copy(sec, PACK_ID_COL_HEADER, 0u64)
+        let bad_table_sec: [u8] = bad_table.view_of()
+        assert !pack_validate_id_column(bad_table_sec, n, 512u64)
+        let short = sec[0u64..sec.len() - 1u64]
+        assert !pack_validate_id_column(short, n, 512u64)
+        let m: u64 = 0
+        while m < 8u64 {
+            let at = t.pick(sec.len())
+            let bit = t.pick(8u64)
+            let mutated = pack_flipped_copy(sec, at, bit)
+            let ms: [u8] = mutated.view_of()
+            if pack_validate_id_column(ms, n, 512u64) {
+                let first = pack_id_column_at(ms, 0u64)
+                if n == 0u64 {
+                    assert first is .None
+                } else {
+                    assert first is .Some(_)
+                }
+                let mbuf = [0u32; 128]
+                let mb: u64 = 0
+                while mb < blocks {
+                    let mc = pack_decode_id_block_into(ms, mb, mut mbuf[0u64..128u64])
+                    assert mc > 0u64 && mc <= 128u64
+                    let mj: u64 = 0
+                    while mj < mc {
+                        assert mbuf[mj].to_u64() < 512u64
+                        mj += 1u64
+                    }
+                    mb += 1u64
+                }
+            }
+            m += 1u64
+        }
+    }
+
+    let extreme: Vec<u32> = []
+    extreme.push(0u32)
+    extreme.push(0xFFFF_FFFFu32)
+    extreme.push(0u32)
+    extreme.push(0xFFFF_FFFFu32)
+    let extreme_enc = pack_encode_id_column(extreme.view_of())
+    let extreme_sec: [u8] = extreme_enc.view_of()
+    assert pack_validate_id_column(extreme_sec, 4u64, 4_294_967_296u64)
+    let e: u64 = 0
+    while e < 4u64 {
+        match pack_id_column_at(extreme_sec, e) {
+            .Some(v) => assert v == extreme[e],
+            .None => assert false,
+        }
+        e += 1u64
+    }
+
+    let code_sizes: [u64; 8] = [0u64, 1u64, 2u64, 7u64, 8u64, 9u64, 127u64, 129u64]
+    for n in code_sizes {
+        let n_alpha = t.uint_span(1u64, 63u64)
+        let codes: Vec<u8> = Vec.with_capacity(n)
+        let i: u64 = 0
+        while i < n {
+            if t.pick(7u64) == 0u64 {
+                codes.push(255u8)
+            } else {
+                codes.push(t.pick(n_alpha).to_u8())
+            }
+            i += 1u64
+        }
+        let encoded = match pack_encode_codes_6bit(codes.view_of(), n_alpha) {
+            .Some(v) => v,
+            .None => {
+                assert false
+                return
+            },
+        }
+        let sec: [u8] = encoded.view_of()
+        assert pack_validate_codes_6bit(sec, n, n_alpha)
+        let k: u64 = 0
+        while k < n {
+            let slow = match pack_decode_code_6bit(sec, k) {
+                .Some(v) => v,
+                .None => {
+                    assert false
+                    0u8
+                },
+            }
+            assert slow == codes[k]
+            assert pack_decode_code_6bit_fast(sec, n, k) == slow
+            k += 1u64
+        }
+        let out_buf = [0u8; 16]
+        let start: u64 = 0
+        while start < n {
+            let chunk = if n - start < 16u64 { n - start } else { 16u64 }
+            let got = pack_decode_codes_6bit_into(sec, start, chunk, mut out_buf[0u64..chunk])
+            assert got == chunk
+            let j: u64 = 0
+            while j < chunk {
+                assert out_buf[j] == codes[start + j]
+                j += 1u64
+            }
+            start += chunk
+        }
+        if n == 0u64 {
+            assert pack_decode_code_6bit(sec, 0u64) is .None
+            let out_buf = [0u8; 16]
+            assert pack_decode_codes_6bit_into(sec, 0u64, 1u64, mut out_buf[0u64..1u64]) == 0u64
+        }
+        assert pack_encode_codes_6bit(codes.view_of(), 64u64) is .None
+        let m: u64 = 0
+        while m < 8u64 {
+            let at = t.pick(sec.len())
+            let bit = t.pick(8u64)
+            let mutated = pack_flipped_copy(sec, at, bit)
+            let ms: [u8] = mutated.view_of()
+            if pack_validate_codes_6bit(ms, n, n_alpha) {
+                let mut_count = std.bytes.load_u32_le(ms, 0u64).to_u64()
+                assert mut_count <= n
+                let mi: u64 = 0
+                while mi < mut_count {
+                    let slow = match pack_decode_code_6bit(ms, mi) {
+                        .Some(v) => v,
+                        .None => {
+                            assert false
+                            0u8
+                        },
+                    }
+                    assert slow == 255u8 || slow.to_u64() < n_alpha
+                    assert pack_decode_code_6bit_fast(ms, mut_count, mi) == slow
+                    mi += 1u64
+                }
+            }
+            m += 1u64
+        }
+    }
+}
+
+test "seeded bkd2 packs roundtrip and reject corrupted truncated and resealed mutations" (seed: u64, mut t: std.Tape) {
+    let rows = 140u64 + t.pick(40u64)
+    let text = pack_generated_text(rows, (seed % 100_000u64) + t.pick(97u64))
+    let ref_d = load_text(.Ru, text.clone())
+    let b1 = generate_pack_bytes(.Ru, text.clone())?
+    let b2_u8 = generate_pack_bytes_format(.Ru, text.clone(), PACK_FORMAT_BKD2, false)?
+    let b2 = generate_pack_bytes_v2(.Ru, text.clone())?
+    let b2_again = generate_pack_bytes_v2(.Ru, text.clone())?
+    assert std.bytes.eq(b2.view_of(), b2_again.view_of())
+    let flags_u8 = std.bytes.load_u16_le(b2_u8.view_of(), PACK_HDR_FLAGS)
+    assert (flags_u8 & PACK_FLAG_IDS_DELTA) != 0u16
+    assert (flags_u8 & PACK_FLAG_CODES_6BIT) == 0u16
+    let flags6 = std.bytes.load_u16_le(b2.view_of(), PACK_HDR_FLAGS)
+    assert (flags6 & PACK_FLAG_IDS_DELTA) != 0u16
+    assert (flags6 & PACK_FLAG_CODES_6BIT) != 0u16
+    pack_assert_checked_roundtrip(b1.clone(), ref_d, 1u64, "u32", "u8")
+    pack_assert_checked_roundtrip(b2_u8.clone(), ref_d, 2u64, "delta128", "u8")
+    pack_assert_checked_roundtrip(b2.clone(), ref_d, 2u64, "delta128", "u6")
+
+    let hdr_len = std.bytes.load_u32_le(b2.view_of(), PACK_HDR_HEADER_LEN).to_u64()
+    let hp: u64 = 0
+    while hp < 16u64 {
+        let at = t.pick(hdr_len)
+        let bit = t.pick(8u64)
+        let mutated = pack_flipped_copy(b2.view_of(), at, bit)
+        let out = load_pack_bytes_checked(move mutated, .Ru)
+        assert out.status != "loaded" && out.dict is .None
+        hp += 1u64
+    }
+    let pp: u64 = 0
+    while pp < 16u64 {
+        let at = hdr_len + t.pick(b2.len() - hdr_len)
+        let bit = t.pick(8u64)
+        let mutated = pack_flipped_copy(b2.view_of(), at, bit)
+        let out = load_pack_bytes_checked(move mutated, .Ru)
+        assert out.status != "loaded" && out.dict is .None
+        pp += 1u64
+    }
+    let cuts: [u64; 8] = [0u64, 1u64, 4u64, 16u64, 71u64, 72u64, 73u64, b2.len() - 1u64]
+    for cut in cuts {
+        if cut < b2.len() {
+            let short = b2[0u64..cut].to_vec()
+            let out = load_pack_bytes_checked(move short, .Ru)
+            assert out.status != "loaded" && out.dict is .None
+        }
+    }
+    let cut_probe: u64 = 0
+    while cut_probe < 6u64 {
+        let cut = t.pick(b2.len())
+        let short = b2[0u64..cut].to_vec()
+        let out = load_pack_bytes_checked(move short, .Ru)
+        assert out.status != "loaded" && out.dict is .None
+        cut_probe += 1u64
+    }
+
+    let dp: u64 = 0
+    while dp < 8u64 {
+        let at = PACK_HEADER_FIXED + t.pick(PACK_SECTION_COUNT * PACK_SECTION_DIR_BYTES)
+        let bit = t.pick(8u64)
+        let mutated = pack_flipped_copy(b2.view_of(), at, bit)
+        let sealed = pack_reseal_bytes(mutated)
+        let out = load_pack_bytes_checked(move sealed, .Ru)
+        assert out.status != "loaded" && out.dict is .None
+        dp += 1u64
+    }
+    let id_sections: [u64; 4] = [PK_PREFIX2_IDS, PK_SPATIAL_IDS, PK_BY_FIRST_IDS, PK_BY_LEN_IDS]
+    let ip: u64 = 0
+    while ip < 8u64 {
+        let sec = id_sections[t.pick(4u64)]
+        let bounds = pack_section_bounds(b2.clone(), sec)
+        let blocks = std.bytes.load_u32_le(b2.view_of(), bounds.0 + 4u64).to_u64()
+        let entry = t.pick(blocks + 1u64)
+        let at = bounds.0 + PACK_ID_COL_HEADER + entry * 4u64 + t.pick(4u64)
+        let bit = t.pick(8u64)
+        let mutated = pack_flipped_copy(b2.view_of(), at, bit)
+        let sealed = pack_reseal_bytes(mutated)
+        let out = load_pack_bytes_checked(move sealed, .Ru)
+        assert out.status != "loaded" && out.dict is .None
+        ip += 1u64
+    }
+    let reserved_at = PACK_HDR_RESERVED + t.pick(4u64)
+    let reserved_mut = pack_flipped_copy(b2.view_of(), reserved_at, t.pick(8u64))
+    let reserved_sealed = pack_reseal_bytes(reserved_mut)
+    let reserved_out = load_pack_bytes_checked(move reserved_sealed, .Ru)
+    assert reserved_out.status == "unsupported_language" && reserved_out.dict is .None
+    let code_bounds = pack_section_bounds(b2.clone(), PK_CODES)
+    let code_mut = pack_flipped_copy(b2.view_of(), code_bounds.0 + 3u64, t.pick(8u64))
+    let code_sealed = pack_reseal_bytes(code_mut)
+    let code_out = load_pack_bytes_checked(move code_sealed, .Ru)
+    assert code_out.status == "malformed" && code_out.dict is .None
+}
