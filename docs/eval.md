@@ -31,6 +31,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
 | `autocorrect_feedback_eval.blood` | Report-only deterministic replay for opt-in correction feedback: revert suppresses a repeat, accepted evidence boosts the next use, incognito and no-learning fields write nothing, decay/LRU bounds, and empty-feedback legacy/unified parity. Reads `pkg/kb/eval/fixtures/feedback_replay.tsv` and prints stable `autocorrect_feedback_eval key=value` lines. |
+| `noise_habits_eval.blood` | Report-only deterministic synthetic replay for opt-in adaptive tap noise habits: high-noise training tightens noisy gate decisions, revert counters tighten conservatively and accepted-only counters stay neutral, low-noise parity and protected negatives are preserved, privacy/incognito/no-learning/language/trim/state-load/learned-clear/disable clearing, window/counter bounds and decay, history undo/redo rollback, and debug-only/release-silent logging. Prints stable `noise_habits_eval key=value` lines for legacy and unified modes. |
 | `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences, clean-room protected negatives and expanded context/hard-negative fixtures: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval plus committed v2 context typo fixture parser/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`, `ext_context_v2_split`, `ext_context_v2_tuning`, `ext_negative_eval`, `ext_negative_summary`, `ext_hard_negative_eval`, `ext_hard_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total`, `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`, `ext_scoring_diag` and `ext_nextword_eval key=value` lines. |
 | `scoring_diag.blood` | Bounded counts-only aggregation of debug-only unified scoring events for report-only evaluation: parses `src=autocorrect ev=scoring_decision` and the matching final `ev=decision` gate, then emits `ext_scoring_diag` lines grouped by scope, language, family, deterministic split and outcome. Fields cover candidate counts, accepted gates, context terms and floor/OOV counts, margin and rival pass counts, means and fixed-bucket histograms. No raw word text. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
@@ -505,6 +506,42 @@ writes the summary to `autocorrect-feedback-replay.log`. The replay is
 report-only for quality baselines, while `pkg/kb/keyboard/tests/autocorrect_feedback_tests.blood`
 and `pkg/kb/eval/autocorrect_feedback_eval_tests.blood` assert all deterministic
 scenarios pass.
+
+### Noise habits replay (opt-in, report-only)
+
+`pkg/kb/keyboard/noise_habits.blood` keeps bounded session-only aggregate
+per-axis tap noise statistics and decaying accepted/reverted correction habit
+counters behind the default-off `Settings.noise_habits` setting. It observes
+the same committed-word tap offsets as tap bias/geometry and receives only
+aggregate lifecycle signals from the correction feedback hooks; it does not
+store a second correction-pair table. Learned per-axis scales and revert
+pressure only raise the spatial distance (`max(legacy or geometry, ax *
+scale_x + ay * scale_y)`), bounded by `NOISE_HABITS_MAX_SCALE`, so cold state
+and ordinary low-noise input keep the legacy gate result. Incognito,
+non-learning fields, language/layout/mode/trim/state-load changes, learned-word
+clearing and disabling the setting drop the evidence; history commit receipts
+restore the pre-commit snapshot on undo and the post-commit snapshot on redo.
+
+`pkg/kb/eval/noise_habits_eval.blood` runs synthetic training at 0.55 key
+spacing and low-noise parity at 0.13 through the real keyboard APIs and prints
+one stable line per mode:
+
+```bash
+./build/betterkb eval noise-habits --data-dir fixtures/mini
+./build/betterkb eval noise-habits --data-dir fixtures/mini --autocorrect-scoring unified
+```
+
+The line format is
+`noise_habits_eval mode=<legacy|unified> cases=N passed=N effect=p/t safety=p/t privacy=p/t bounds=p/t rollback=p/t silent=p/t`.
+The scenarios cover high-noise gate tightening and habit counter pressure,
+monotonic safety (no new allows) and protected known words, privacy and reset
+clearing, window/counter bounds and decay, history rollback, and silence when
+debug logging is off or only info is enabled. CI runs both modes in the
+report-only `Autocorrect noise habits replay` step and writes the summary to
+`noise-habits-eval.log`. Tests in
+`pkg/kb/keyboard/tests/noise_habits_tests.blood` and
+`pkg/kb/eval/noise_habits_eval_tests.blood` assert the same deterministic
+behavior and debug log fields.
 
 ### Report-only row-disposition funnel cross-audit
 
@@ -1099,6 +1136,10 @@ third-party corpus data for normal PR checks.
   `autocorrect_feedback_eval mode=... cases=... passed=... revert=... accept=... privacy=... bounds=... empty=...`
   lines for legacy and unified modes; CI writes them to the job summary and
   `autocorrect-feedback-replay.log`.
+- Noise habits replay: `eval noise-habits` prints stable
+  `noise_habits_eval mode=... cases=... passed=... effect=... safety=... privacy=... bounds=... rollback=... silent=...`
+  lines for legacy and unified modes; CI writes them to the job summary and
+  `noise-habits-eval.log`.
 - External eval: `eval external` prints `ext_typo_eval`,
   `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`,
   `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`,

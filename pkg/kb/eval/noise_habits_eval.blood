@@ -1,0 +1,510 @@
+namespace kb.eval
+
+// Deterministic synthetic replay for opt-in adaptive tap noise habits. Every
+// scenario drives the real keyboard setting, tap observation, feedback hook,
+// spatial gate and history APIs through authored synthetic offsets; no raw
+// device logs or external data are used. Report-only for quality baselines.
+
+pub const NOISE_HABITS_TRAIN_RADIUS: f64 = 0.55
+pub const NOISE_HABITS_LOW_RADIUS: f64 = 0.13
+pub const NOISE_HABITS_PROBE_WORD: str = "helllo"
+
+pub struct NoiseHabitsReplayMetrics {
+    pub cases: u64
+    pub passed: u64
+    pub effect_total: u64
+    pub effect_passed: u64
+    pub safety_total: u64
+    pub safety_passed: u64
+    pub privacy_total: u64
+    pub privacy_passed: u64
+    pub bounds_total: u64
+    pub bounds_passed: u64
+    pub rollback_total: u64
+    pub rollback_passed: u64
+    pub silent_total: u64
+    pub silent_passed: u64
+}
+
+pub fn new_noise_habits_replay_metrics() -> NoiseHabitsReplayMetrics {
+    NoiseHabitsReplayMetrics {
+        cases: 0
+        passed: 0
+        effect_total: 0
+        effect_passed: 0
+        safety_total: 0
+        safety_passed: 0
+        privacy_total: 0
+        privacy_passed: 0
+        bounds_total: 0
+        bounds_passed: 0
+        rollback_total: 0
+        rollback_passed: 0
+        silent_total: 0
+        silent_passed: 0
+    }
+}
+
+fn nh_eval_lang(lang: str) -> kb.lang.Lang {
+    if lang == "en" {
+        .En
+    } else {
+        .Ru
+    }
+}
+
+fn nh_eval_reset(mut k: kb.keyboard.Keyboard, lang: str, mode: kb.keyboard.AutocorrectScoringMode) {
+    kb.keyboard.set_incognito(mut k, false)
+    kb.keyboard.set_input(mut k, 1, 0, 0)
+    kb.keyboard.set_language(mut k, nh_eval_lang(lang))
+    reset_for_sweep(mut k)
+    k.autocorrect_scoring = mode
+    k.settings.autocorrect = true
+    k.settings.noise_habits = false
+    k.settings.autolearn_store = false
+    k.settings.autocorrect_after_punctuation = false
+    k.noise_habits = kb.keyboard.new_noise_habits()
+    k.tap_bias = kb.keyboard.new_tap_bias()
+    k.tap_geometry_enabled = false
+    kb.keyboard.set_correction_feedback_enabled(mut k, false)
+    k.feedback.entries.clear()
+    k.feedback.pending = .None
+    k.feedback.tick = 0
+    k.feedback.evictions = 0
+    k.feedback.writes = 0
+    kb.keyboard.history_clear(mut k)
+    kb.keyboard.clear_user_fixed(mut k)
+    reset_for_sweep(mut k)
+}
+
+fn nh_eval_training_words(lang: str) -> Vec<str> {
+    if lang == "en" {
+        ["hello", "keyboard", "world", "the", "and", "will", "friend", "receive"]
+    } else {
+        ["привет", "вечером", "слово", "собака", "молоко", "мир", "да", "на", "веером"]
+    }
+}
+
+fn nh_eval_train(mut k: kb.keyboard.Keyboard, lang: str, radius: f64, bias_x: f64, bias_y: f64) {
+    kb.keyboard.set_noise_habits_enabled(mut k, true)
+    let tap_index: u64 = 0
+    for word in nh_eval_training_words(lang) {
+        reset_for_sweep(mut k)
+        for ch in word.chars() {
+            let off = noise_offset(radius, tap_index)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), bias_x + off.0, bias_y + off.1)
+            tap_index += 1
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+    }
+    reset_for_sweep(mut k)
+    k.tap_bias = kb.keyboard.new_tap_bias()
+}
+
+fn nh_eval_tap_word(mut k: kb.keyboard.Keyboard, word: str, radius: f64, bias_x: f64, bias_y: f64) {
+    reset_for_sweep(mut k)
+    let i: u64 = 0
+    for ch in word.chars() {
+        let off = noise_offset(radius, i)
+        let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), bias_x + off.0, bias_y + off.1)
+        i += 1
+    }
+}
+
+fn nh_eval_effect(mut k: kb.keyboard.Keyboard, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    nh_eval_reset(mut k, "en", mode)
+    nh_eval_train(mut k, "en", NOISE_HABITS_TRAIN_RADIUS, 0.0, 0.0)
+    let sum = kb.keyboard.noise_habits_summary(k.noise_habits)
+    if !sum.active || sum.samples < kb.keyboard.NOISE_HABITS_MIN_SAMPLES {
+        return false
+    }
+    if sum.scale_x != kb.keyboard.NOISE_HABITS_MAX_SCALE || sum.scale_y != kb.keyboard.NOISE_HABITS_MAX_SCALE {
+        return false
+    }
+
+    k.settings.noise_habits = false
+    k.tap_bias = kb.keyboard.new_tap_bias()
+    nh_eval_tap_word(mut k, NOISE_HABITS_PROBE_WORD, NOISE_HABITS_TRAIN_RADIUS, 0.0, 0.0)
+    let base = kb.keyboard.spatial_gate_eval(k, NOISE_HABITS_PROBE_WORD)
+    if !base.raw_allowed || !base.allowed {
+        return false
+    }
+
+    k.settings.noise_habits = true
+    k.tap_bias = kb.keyboard.new_tap_bias()
+    nh_eval_tap_word(mut k, NOISE_HABITS_PROBE_WORD, NOISE_HABITS_TRAIN_RADIUS, 0.0, 0.0)
+    let adapted = kb.keyboard.spatial_gate_eval(k, NOISE_HABITS_PROBE_WORD)
+    if !adapted.noise_habits_used || !adapted.raw_allowed || adapted.allowed {
+        return false
+    }
+    if adapted.dist2 <= kb.keyboard.SPATIAL_GATE_MAX_AVG_DIST2 {
+        return false
+    }
+    if adapted.dist2 <= adapted.noise_habits_base_dist2 {
+        return false
+    }
+
+    // Habit counters alone tighten the gate when reverts dominate.
+    k.noise_habits = kb.keyboard.new_noise_habits()
+    let r: u64 = 0
+    while r < kb.keyboard.NOISE_HABITS_MIN_HABITS {
+        let _ = kb.keyboard.record_correction_feedback_negative(mut k, "teh", "the", "replay")
+        r += 1
+    }
+    let hsum = kb.keyboard.noise_habits_summary(k.noise_habits)
+    if !hsum.active || hsum.reverts != kb.keyboard.NOISE_HABITS_MIN_HABITS {
+        return false
+    }
+    if hsum.habit_scale <= 1.0 || hsum.scale_x > kb.keyboard.NOISE_HABITS_MAX_SCALE {
+        return false
+    }
+    k.tap_bias = kb.keyboard.new_tap_bias()
+    nh_eval_tap_word(mut k, NOISE_HABITS_PROBE_WORD, NOISE_HABITS_TRAIN_RADIUS, 0.0, 0.0)
+    let habit_gate = kb.keyboard.spatial_gate_eval(k, NOISE_HABITS_PROBE_WORD)
+    if !habit_gate.noise_habits_used || habit_gate.allowed {
+        return false
+    }
+
+    // Accepted-only habits do not raise revert pressure.
+    k.noise_habits = kb.keyboard.new_noise_habits()
+    let p: u64 = 0
+    while p < kb.keyboard.NOISE_HABITS_MIN_HABITS {
+        let _ = kb.keyboard.record_correction_feedback_positive(mut k, "helllo", "hello", "replay")
+        p += 1
+    }
+    let asum = kb.keyboard.noise_habits_summary(k.noise_habits)
+    if asum.active || asum.habit_scale != 1.0 || asum.accepts != kb.keyboard.NOISE_HABITS_MIN_HABITS {
+        return false
+    }
+    true
+}
+
+fn nh_eval_safety(mut k: kb.keyboard.Keyboard, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    nh_eval_reset(mut k, "en", mode)
+    nh_eval_train(mut k, "en", NOISE_HABITS_TRAIN_RADIUS, 0.0, 0.0)
+    let trained = k.noise_habits
+    let radii: [f64] = [0.13, 0.22, 0.31, 0.48, 0.55, 0.60]
+    for radius in radii {
+        k.settings.noise_habits = false
+        k.tap_bias = kb.keyboard.new_tap_bias()
+        nh_eval_tap_word(mut k, NOISE_HABITS_PROBE_WORD, radius, 0.0, 0.0)
+        let base = kb.keyboard.spatial_gate_eval(k, NOISE_HABITS_PROBE_WORD)
+        k.settings.noise_habits = true
+        k.noise_habits = trained
+        k.tap_bias = kb.keyboard.new_tap_bias()
+        nh_eval_tap_word(mut k, NOISE_HABITS_PROBE_WORD, radius, 0.0, 0.0)
+        let adapted = kb.keyboard.spatial_gate_eval(k, NOISE_HABITS_PROBE_WORD)
+        if adapted.dist2 < base.dist2 {
+            return false
+        }
+        if adapted.allowed && !base.allowed {
+            return false
+        }
+        if radius <= 0.31 || radius == 0.48 {
+            if adapted.allowed != base.allowed || !adapted.allowed {
+                return false
+            }
+        }
+        if radius >= 0.55 && adapted.allowed {
+            return false
+        }
+    }
+
+    // Low-noise training keeps cold parity on both axes.
+    nh_eval_reset(mut k, "en", mode)
+    nh_eval_train(mut k, "en", NOISE_HABITS_LOW_RADIUS, 0.0, 0.0)
+    let low_sum = kb.keyboard.noise_habits_summary(k.noise_habits)
+    if low_sum.active || low_sum.scale_x != 1.0 || low_sum.scale_y != 1.0 {
+        return false
+    }
+    k.settings.noise_habits = false
+    k.tap_bias = kb.keyboard.new_tap_bias()
+    nh_eval_tap_word(mut k, NOISE_HABITS_PROBE_WORD, NOISE_HABITS_LOW_RADIUS, 0.0, 0.0)
+    let low_base = kb.keyboard.spatial_gate_eval(k, NOISE_HABITS_PROBE_WORD)
+    k.settings.noise_habits = true
+    k.tap_bias = kb.keyboard.new_tap_bias()
+    nh_eval_tap_word(mut k, NOISE_HABITS_PROBE_WORD, NOISE_HABITS_LOW_RADIUS, 0.0, 0.0)
+    let low_adapted = kb.keyboard.spatial_gate_eval(k, NOISE_HABITS_PROBE_WORD)
+    if low_adapted.noise_habits_used || low_adapted.dist2 != low_base.dist2 || low_adapted.allowed != low_base.allowed {
+        return false
+    }
+
+    // Known protected words stay untouched under the adapted high-noise state.
+    k.settings.noise_habits = true
+    k.noise_habits = trained
+    let protected = ["hello", "world", "the", "and", "friend", "receive"]
+    for word in protected {
+        reset_for_sweep(mut k)
+        for ch in word.chars() {
+            let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(ch))
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        if kb.keyboard.text_of(k) != "${word} " || k.has_autocorrect {
+            return false
+        }
+    }
+    true
+}
+
+fn nh_eval_privacy(mut k: kb.keyboard.Keyboard, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    nh_eval_reset(mut k, "en", mode)
+    if k.settings.noise_habits {
+        return false
+    }
+    let cold = kb.keyboard.noise_habits_summary(k.noise_habits)
+    if cold.active || cold.samples != 0 || cold.accepts != 0 || cold.reverts != 0 {
+        return false
+    }
+
+    kb.keyboard.set_noise_habits_enabled(mut k, true)
+    let i: u64 = 0
+    while i < kb.keyboard.NOISE_HABITS_MIN_SAMPLES + 4 {
+        let v = if i % 2 == 0 { 0.4 } else { -0.4 }
+        let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, v, 0.0)
+        i += 1
+    }
+    let _ = kb.keyboard.record_correction_feedback_negative(mut k, "teh", "the", "replay")
+    kb.keyboard.set_incognito(mut k, true)
+    if k.noise_habits.axis.samples != 0 || k.noise_habits.accepts != 0 || k.noise_habits.reverts != 0 {
+        return false
+    }
+    if kb.keyboard.record_noise_habits_correction(mut k, false, "replay") {
+        return false
+    }
+    kb.keyboard.set_incognito(mut k, false)
+
+    let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, 0.4, 0.0)
+    let _ = kb.keyboard.record_correction_feedback_negative(mut k, "teh", "the", "replay")
+    kb.keyboard.set_input(mut k, 1, 0, 16777216)
+    if k.allows_learning || k.noise_habits.axis.samples != 0 || k.noise_habits.reverts != 0 {
+        return false
+    }
+    if kb.keyboard.record_noise_habits_correction(mut k, false, "replay") {
+        return false
+    }
+    kb.keyboard.set_input(mut k, 1, 0, 0)
+
+    let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, 0.4, 0.0)
+    let _ = kb.keyboard.record_correction_feedback_negative(mut k, "teh", "the", "replay")
+    kb.keyboard.set_language(mut k, .Ru)
+    if k.noise_habits.axis.samples != 0 || k.noise_habits.reverts != 0 {
+        return false
+    }
+    kb.keyboard.set_language(mut k, .En)
+
+    let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, 0.4, 0.0)
+    let _ = kb.keyboard.record_correction_feedback_negative(mut k, "teh", "the", "replay")
+    kb.keyboard.trim_memory(mut k)
+    if k.noise_habits.axis.samples != 0 || k.noise_habits.reverts != 0 {
+        return false
+    }
+
+    let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, 0.4, 0.0)
+    let _ = kb.keyboard.record_correction_feedback_negative(mut k, "teh", "the", "replay")
+    let _ = kb.keyboard.clear_learned_words(mut k)
+    if k.noise_habits.axis.samples != 0 || k.noise_habits.reverts != 0 {
+        return false
+    }
+
+    let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, 0.4, 0.0)
+    let _ = kb.keyboard.record_correction_feedback_negative(mut k, "teh", "the", "replay")
+    if !kb.persist.apply(mut k, "betterkb-state\t1\nsetting\tnoise_habits\t1\n") {
+        return false
+    }
+    if k.noise_habits.axis.samples != 0 || k.noise_habits.reverts != 0 || !k.settings.noise_habits {
+        return false
+    }
+
+    let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, 0.4, 0.0)
+    kb.keyboard.set_noise_habits_enabled(mut k, false)
+    if k.settings.noise_habits || k.noise_habits.axis.samples != 0 {
+        return false
+    }
+    kb.keyboard.set_noise_habits_enabled(mut k, true)
+    if kb.keyboard.record_noise_habits_correction(mut k, false, "replay") != true {
+        return false
+    }
+    kb.keyboard.set_noise_habits_enabled(mut k, false)
+    true
+}
+
+fn nh_eval_bounds(mut k: kb.keyboard.Keyboard, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    let s = kb.keyboard.new_noise_habits()
+    if kb.keyboard.noise_habits_observe_sample(mut s, 1.01, 0.0) != 0 || s.outliers != 1 {
+        return false
+    }
+    if kb.keyboard.noise_habits_observe_sample(mut s, 0.0, 1.01) != 0 || s.outliers != 2 {
+        return false
+    }
+    let windowed = kb.keyboard.new_noise_habits()
+    let w: u64 = 0
+    while w < kb.keyboard.NOISE_HABITS_MAX_SAMPLES {
+        if kb.keyboard.noise_habits_observe_sample(mut windowed, 0.1, 0.0) == 0 {
+            return false
+        }
+        w += 1
+    }
+    if kb.keyboard.noise_habits_observe_sample(mut windowed, 0.1, 0.0) != 2 {
+        return false
+    }
+    if windowed.axis.samples != kb.keyboard.NOISE_HABITS_MAX_SAMPLES / 2 + 1 || windowed.halvings != 1 {
+        return false
+    }
+
+    nh_eval_reset(mut k, "en", mode)
+    kb.keyboard.set_noise_habits_enabled(mut k, true)
+    let n: u64 = 0
+    while n < kb.keyboard.NOISE_HABITS_MAX_COUNT + 8 {
+        if !kb.keyboard.record_noise_habits_correction(mut k, true, "replay") {
+            return false
+        }
+        n += 1
+    }
+    if k.noise_habits.accepts != kb.keyboard.NOISE_HABITS_MAX_COUNT || k.noise_habits.caps == 0 {
+        return false
+    }
+    let before_tick = k.noise_habits.last_tick
+    k.noise_habits.tick = before_tick + kb.keyboard.NOISE_HABITS_DECAY_TICKS
+    let decayed = kb.keyboard.noise_habits_summary(k.noise_habits)
+    if decayed.accepts != kb.keyboard.NOISE_HABITS_MAX_COUNT / 2 {
+        return false
+    }
+
+    k.noise_habits = kb.keyboard.new_noise_habits()
+    let r: u64 = 0
+    while r < kb.keyboard.NOISE_HABITS_MIN_HABITS - 1 {
+        let _ = kb.keyboard.record_noise_habits_correction(mut k, false, "replay")
+        r += 1
+    }
+    let pre = kb.keyboard.noise_habits_summary(k.noise_habits)
+    if pre.active || pre.habit_scale != 1.0 {
+        return false
+    }
+    let _ = kb.keyboard.record_noise_habits_correction(mut k, false, "replay")
+    let post = kb.keyboard.noise_habits_summary(k.noise_habits)
+    if !post.active || post.reverts != kb.keyboard.NOISE_HABITS_MIN_HABITS {
+        return false
+    }
+    if post.habit_scale <= 1.0 || post.scale_x > kb.keyboard.NOISE_HABITS_MAX_SCALE {
+        return false
+    }
+    let mut_noisy = kb.keyboard.new_noise_habits()
+    let q: u64 = 0
+    while q < kb.keyboard.NOISE_HABITS_MIN_SAMPLES {
+        let v = if q % 2 == 0 { 0.5 } else { -0.5 }
+        let _ = kb.keyboard.noise_habits_observe_sample(mut mut_noisy, v, 0.0)
+        q += 1
+    }
+    let noisy_sum = kb.keyboard.noise_habits_summary(mut_noisy)
+    if noisy_sum.scale_x != kb.keyboard.NOISE_HABITS_MAX_SCALE || noisy_sum.scale_y != 1.0 {
+        return false
+    }
+    true
+}
+
+fn nh_eval_rollback(mut k: kb.keyboard.Keyboard, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    nh_eval_reset(mut k, "en", mode)
+    kb.keyboard.set_noise_habits_enabled(mut k, true)
+    reset_for_sweep(mut k)
+    for ch in "helllo".chars() {
+        let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(ch))
+    }
+    let _ = kb.keyboard.tap_key(mut k, "space")
+    if kb.keyboard.text_of(k) != "hello " || !k.has_autocorrect {
+        return false
+    }
+    if k.noise_habits.axis.samples != 6 || kb.keyboard.current_receipt(k) is .None {
+        return false
+    }
+    if !kb.keyboard.undo(mut k) {
+        return false
+    }
+    if k.noise_habits.axis.samples != 0 || k.noise_habits.reverts < 1 {
+        return false
+    }
+    if !kb.keyboard.redo(mut k) {
+        return false
+    }
+    if k.noise_habits.axis.samples != 6 || k.noise_habits.reverts != 0 {
+        return false
+    }
+    true
+}
+
+fn nh_eval_silent(mut k: kb.keyboard.Keyboard, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    nh_eval_reset(mut k, "en", mode)
+    kb.keyboard.disable_log(mut k)
+    kb.keyboard.set_noise_habits_enabled(mut k, true)
+    let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, 0.4, 0.0)
+    let _ = kb.keyboard.record_noise_habits_correction(mut k, false, "replay")
+    nh_eval_tap_word(mut k, NOISE_HABITS_PROBE_WORD, 0.55, 0.0, 0.0)
+    let _ = kb.keyboard.spatial_gate_eval(k, NOISE_HABITS_PROBE_WORD)
+    let _ = kb.keyboard.tap_key(mut k, "space")
+    kb.keyboard.clear_noise_habits(mut k, "replay")
+    if k.log.pending() != 0 || !k.log.metrics_snapshot().is_empty() {
+        return false
+    }
+
+    kb.keyboard.enable_log(mut k, .Info, 1024)
+    let _ = k.log.drain_text()
+    kb.keyboard.set_noise_habits_enabled(mut k, false)
+    kb.keyboard.set_noise_habits_enabled(mut k, true)
+    let _ = kb.keyboard.noise_habits_observe_sample(mut k.noise_habits, 0.4, 0.0)
+    let _ = kb.keyboard.record_noise_habits_correction(mut k, false, "replay")
+    kb.keyboard.clear_noise_habits(mut k, "replay")
+    let silent = k.log.pending() == 0 && k.log.metrics_snapshot().is_empty()
+    kb.keyboard.disable_log(mut k)
+    let _ = k.log.drain_text()
+    silent
+}
+
+pub fn evaluate_noise_habits_replay(mut k: kb.keyboard.Keyboard, mode: kb.keyboard.AutocorrectScoringMode) -> NoiseHabitsReplayMetrics {
+    let mut_metrics = new_noise_habits_replay_metrics()
+    let effect = nh_eval_effect(mut k, mode)
+    mut_metrics.cases += 1
+    mut_metrics.effect_total += 1
+    if effect {
+        mut_metrics.passed += 1
+        mut_metrics.effect_passed += 1
+    }
+    let safety = nh_eval_safety(mut k, mode)
+    mut_metrics.cases += 1
+    mut_metrics.safety_total += 1
+    if safety {
+        mut_metrics.passed += 1
+        mut_metrics.safety_passed += 1
+    }
+    let privacy = nh_eval_privacy(mut k, mode)
+    mut_metrics.cases += 1
+    mut_metrics.privacy_total += 1
+    if privacy {
+        mut_metrics.passed += 1
+        mut_metrics.privacy_passed += 1
+    }
+    let bounds = nh_eval_bounds(mut k, mode)
+    mut_metrics.cases += 1
+    mut_metrics.bounds_total += 1
+    if bounds {
+        mut_metrics.passed += 1
+        mut_metrics.bounds_passed += 1
+    }
+    let rollback = nh_eval_rollback(mut k, mode)
+    mut_metrics.cases += 1
+    mut_metrics.rollback_total += 1
+    if rollback {
+        mut_metrics.passed += 1
+        mut_metrics.rollback_passed += 1
+    }
+    let silent = nh_eval_silent(mut k, mode)
+    mut_metrics.cases += 1
+    mut_metrics.silent_total += 1
+    if silent {
+        mut_metrics.passed += 1
+        mut_metrics.silent_passed += 1
+    }
+    mut_metrics
+}
+
+pub fn noise_habits_replay_line(mode: str, m: NoiseHabitsReplayMetrics) -> str {
+    "noise_habits_eval mode=${mode} cases=${m.cases} passed=${m.passed} effect=${m.effect_passed}/${m.effect_total} safety=${m.safety_passed}/${m.safety_total} privacy=${m.privacy_passed}/${m.privacy_total} bounds=${m.bounds_passed}/${m.bounds_total} rollback=${m.rollback_passed}/${m.rollback_total} silent=${m.silent_passed}/${m.silent_total}\n"
+}

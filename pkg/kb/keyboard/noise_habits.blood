@@ -1,0 +1,555 @@
+namespace kb.keyboard
+
+// Bounded opt-in adaptive tap noise habits.
+//
+// Default-off (`Settings.noise_habits = false`). When enabled and learning is
+// allowed, the store keeps two bounded aggregate axis estimators (mean and
+// second moment of normalized tap offsets around zero, with mean subtracted
+// for the variance) and two decaying correction-habit counters (accepted and
+// reverted corrections). No words, candidate pairs, sentences, raw tap
+// coordinates or timestamps are stored; exact correction pairs stay in
+// `autocorrect_feedback.blood` and are only observed here as aggregate
+// counters. Evidence is session scoped, cleared on incognito, non-learning
+// fields, language/layout changes, trim, state load, learned-word clearing and
+// setting disable. The spatial decision effect is conservative: learned noise
+// and revert pressure only raise per-axis distance scales, never lower them,
+// so cold state and ordinary low-noise input keep the legacy gate result.
+
+pub const NOISE_HABITS_MAX_SAMPLES: u64 = 384
+pub const NOISE_HABITS_MIN_SAMPLES: u64 = 20
+pub const NOISE_HABITS_MAX_COUNT: u64 = 31
+pub const NOISE_HABITS_MAX_OBSERVED: f64 = 1.0
+pub const NOISE_HABITS_BASELINE_VAR: f64 = 0.02
+pub const NOISE_HABITS_MAX_SCALE: f64 = 1.45
+pub const NOISE_HABITS_DECAY_TICKS: u64 = 12
+pub const NOISE_HABITS_MAX_DECAY_SHIFT: u64 = 3
+pub const NOISE_HABITS_MAX_TICK: u64 = 1000000000
+pub const NOISE_HABITS_MIN_HABITS: u64 = 12
+pub const NOISE_HABITS_REVERT_RATIO_DEN: u64 = 3
+pub const NOISE_HABITS_HABIT_BUMP: f64 = 0.18
+pub const NOISE_HABITS_MAX_COUNTER: u64 = 1000000000
+
+@derive(Copy)
+pub struct NoiseAxisStats {
+    pub samples: u64
+    pub sum_dx: f64
+    pub sum_dy: f64
+    pub sum_dx2: f64
+    pub sum_dy2: f64
+}
+
+@derive(Copy)
+pub struct NoiseHabitsState {
+    pub axis: NoiseAxisStats
+    pub accepts: u64
+    pub reverts: u64
+    pub tick: u64
+    pub last_tick: u64
+    pub halvings: u64
+    pub outliers: u64
+    pub caps: u64
+    pub writes: u64
+    pub layout: kb.layout.LayoutId
+    pub has_layout: bool
+    pub mode: LayoutMode
+}
+
+@derive(Copy)
+pub struct NoiseHabitsSummary {
+    pub active: bool
+    pub samples: u64
+    pub mean_x: f64
+    pub mean_y: f64
+    pub var_x: f64
+    pub var_y: f64
+    pub axis_scale_x: f64
+    pub axis_scale_y: f64
+    pub habit_scale: f64
+    pub scale_x: f64
+    pub scale_y: f64
+    pub accepts: u64
+    pub reverts: u64
+}
+
+@derive(Copy)
+pub struct NoiseHabitsUndo {
+    pub before: NoiseHabitsState
+    pub after: NoiseHabitsState
+}
+
+pub fn new_noise_habits() -> NoiseHabitsState {
+    NoiseHabitsState {
+        axis: NoiseAxisStats {
+            samples: 0
+            sum_dx: 0.0
+            sum_dy: 0.0
+            sum_dx2: 0.0
+            sum_dy2: 0.0
+        }
+        accepts: 0
+        reverts: 0
+        tick: 0
+        last_tick: 0
+        halvings: 0
+        outliers: 0
+        caps: 0
+        writes: 0
+        layout: .En
+        has_layout: false
+        mode: .Letters
+    }
+}
+
+pub fn noise_habits_on(k: Keyboard) -> bool {
+    k.settings.noise_habits
+}
+
+pub fn noise_habits_learning_on(k: Keyboard) -> bool {
+    k.settings.noise_habits && can_learn(k)
+}
+
+fn noise_habits_abs(v: f64) -> f64 {
+    if v < 0.0 { 0.0 - v } else { v }
+}
+
+fn noise_habits_bump_counter(v: u64) -> u64 {
+    if v >= NOISE_HABITS_MAX_COUNTER {
+        NOISE_HABITS_MAX_COUNTER
+    } else {
+        v + 1
+    }
+}
+
+fn noise_habits_decay_shift(now: u64, last: u64) -> u64 {
+    if last == 0 || now <= last {
+        return 0
+    }
+    let steps = (now - last) / NOISE_HABITS_DECAY_TICKS
+    if steps > NOISE_HABITS_MAX_DECAY_SHIFT {
+        NOISE_HABITS_MAX_DECAY_SHIFT
+    } else {
+        steps
+    }
+}
+
+fn noise_habits_shifted(count: u64, shift: u64) -> u64 {
+    if count == 0 || shift >= NOISE_HABITS_MAX_DECAY_SHIFT {
+        return 0
+    }
+    if shift == 0 {
+        return count
+    }
+    count >> shift
+}
+
+fn noise_habits_effective_counts(s: NoiseHabitsState) -> (u64, u64) {
+    let shift = noise_habits_decay_shift(s.tick, s.last_tick)
+    (
+        noise_habits_shifted(s.accepts, shift),
+        noise_habits_shifted(s.reverts, shift),
+    )
+}
+
+fn noise_habits_variance(samples: u64, sum: f64, sum_sq: f64) -> f64 {
+    if samples == 0 {
+        return 0.0
+    }
+    let n = samples.to_f64()
+    let mean = sum / n
+    let v = sum_sq / n - mean * mean
+    if v != v {
+        0.0
+    } else if v < 0.0 {
+        0.0
+    } else {
+        v
+    }
+}
+
+fn noise_habits_axis_scale(samples: u64, variance: f64) -> f64 {
+    if samples < NOISE_HABITS_MIN_SAMPLES || variance <= NOISE_HABITS_BASELINE_VAR {
+        return 1.0
+    }
+    let raw = std.f64.sqrt(variance / NOISE_HABITS_BASELINE_VAR)
+    if raw > NOISE_HABITS_MAX_SCALE {
+        NOISE_HABITS_MAX_SCALE
+    } else if raw < 1.0 {
+        1.0
+    } else {
+        raw
+    }
+}
+
+fn noise_habits_clamp_scale(v: f64) -> f64 {
+    if v > NOISE_HABITS_MAX_SCALE {
+        NOISE_HABITS_MAX_SCALE
+    } else if v < 1.0 || v != v {
+        1.0
+    } else {
+        v
+    }
+}
+
+pub fn noise_habits_summary(s: NoiseHabitsState) -> NoiseHabitsSummary {
+    let counts = noise_habits_effective_counts(s)
+    let samples = s.axis.samples
+    let mean_x = if samples == 0 { 0.0 } else { s.axis.sum_dx / samples.to_f64() }
+    let mean_y = if samples == 0 { 0.0 } else { s.axis.sum_dy / samples.to_f64() }
+    let var_x = noise_habits_variance(samples, s.axis.sum_dx, s.axis.sum_dx2)
+    let var_y = noise_habits_variance(samples, s.axis.sum_dy, s.axis.sum_dy2)
+    let axis_x = noise_habits_axis_scale(samples, var_x)
+    let axis_y = noise_habits_axis_scale(samples, var_y)
+    let total = counts.0 + counts.1
+    let habit = if total >= NOISE_HABITS_MIN_HABITS && counts.1 * NOISE_HABITS_REVERT_RATIO_DEN >= total {
+        let ratio = counts.1.to_f64() / total.to_f64()
+        1.0 + NOISE_HABITS_HABIT_BUMP * ratio
+    } else {
+        1.0
+    }
+    let scale_x = noise_habits_clamp_scale(axis_x * habit)
+    let scale_y = noise_habits_clamp_scale(axis_y * habit)
+    NoiseHabitsSummary {
+        active: scale_x > 1.0 || scale_y > 1.0
+        samples: samples
+        mean_x: mean_x
+        mean_y: mean_y
+        var_x: var_x
+        var_y: var_y
+        axis_scale_x: axis_x
+        axis_scale_y: axis_y
+        habit_scale: habit
+        scale_x: scale_x
+        scale_y: scale_y
+        accepts: counts.0
+        reverts: counts.1
+    }
+}
+
+fn noise_habits_log(mut k: Keyboard, action: str, via: str, gate: str, reason: str,
+                    accepted: u64, rejected: u64, before_samples: u64, before_accepts: u64) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    if action == "observe" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.observe")
+    } else if action == "reject" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.reject")
+    } else if action == "evict" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.evict")
+    } else if action == "cap" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.cap")
+    } else if action == "habit" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.habit")
+        if reason == "reverted" || reason == "revert_cap" {
+            kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.habit.revert")
+        } else {
+            kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.habit.accept")
+        }
+    } else if action == "decay" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.decay")
+    } else if action == "decision" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.noise_habits_apply")
+        if reason == "applied" {
+            kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.noise_habits_apply.applied")
+        } else {
+            kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.noise_habits_apply.cold")
+        }
+        if rejected > 0 {
+            kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.noise_habits_apply.blocked")
+        }
+    } else if action == "rollback" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.rollback")
+    } else if action == "redo" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.redo")
+    } else if action == "clear" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.clear")
+    } else if action == "enable" {
+        kb.logging.Metrics.increment(mut k.log.metrics, "noise_habits.enable")
+    }
+    let sum = noise_habits_summary(k.noise_habits)
+    let evicted = action == "evict" || action == "rollback" || action == "redo"
+    let capped = action == "cap"
+    log_event(mut k, .Debug, "autocorrect", "noise_habits", [
+        kb.logging.text("action", action)
+        kb.logging.text("via", via)
+        kb.logging.text("gate", gate)
+        kb.logging.text("reason", reason)
+        kb.logging.text("lang", k.lang.code())
+        kb.logging.uint("accepted", accepted)
+        kb.logging.uint("rejected", rejected)
+        kb.logging.uint("samples", sum.samples)
+        kb.logging.uint("samples_before", before_samples)
+        kb.logging.uint("accepts", sum.accepts)
+        kb.logging.uint("reverts", sum.reverts)
+        kb.logging.uint("accepts_before", before_accepts)
+        kb.logging.uint("tick", k.noise_habits.tick)
+        kb.logging.uint("halvings", k.noise_habits.halvings)
+        kb.logging.uint("outliers", k.noise_habits.outliers)
+        kb.logging.uint("caps", k.noise_habits.caps)
+        kb.logging.float("mean_x", sum.mean_x)
+        kb.logging.float("mean_y", sum.mean_y)
+        kb.logging.float("var_x", sum.var_x)
+        kb.logging.float("var_y", sum.var_y)
+        kb.logging.float("scale_x", sum.scale_x)
+        kb.logging.float("scale_y", sum.scale_y)
+        kb.logging.float("habit_scale", sum.habit_scale)
+        kb.logging.flag("active", sum.active)
+        kb.logging.flag("enabled", k.settings.noise_habits)
+        kb.logging.flag("evicted", evicted)
+        kb.logging.flag("capped", capped)
+    ])
+}
+
+/// Record one normalized tap offset sample into the bounded axis window.
+/// Returns 0 for an outlier, 1 for a normal sample and 2 when the full window
+/// was halved before inserting.
+pub fn noise_habits_observe_sample(mut s: NoiseHabitsState, dx: f64, dy: f64) -> u64 {
+    if noise_habits_abs(dx) > NOISE_HABITS_MAX_OBSERVED || noise_habits_abs(dy) > NOISE_HABITS_MAX_OBSERVED {
+        s.outliers = noise_habits_bump_counter(s.outliers)
+        return 0
+    }
+    let mut_code: u64 = 1
+    if s.axis.samples >= NOISE_HABITS_MAX_SAMPLES {
+        s.axis.sum_dx = s.axis.sum_dx * 0.5
+        s.axis.sum_dy = s.axis.sum_dy * 0.5
+        s.axis.sum_dx2 = s.axis.sum_dx2 * 0.5
+        s.axis.sum_dy2 = s.axis.sum_dy2 * 0.5
+        s.axis.samples = s.axis.samples / 2
+        s.halvings = noise_habits_bump_counter(s.halvings)
+        mut_code = 2
+    }
+    s.axis.sum_dx += dx
+    s.axis.sum_dy += dy
+    s.axis.sum_dx2 += dx * dx
+    s.axis.sum_dy2 += dy * dy
+    s.axis.samples += 1
+    mut_code
+}
+
+/// Observe one committed word boundary for aggregate per-axis noise evidence.
+/// Incognito, non-learning fields, text-driven input and missing taps return 0.
+pub fn observe_word_noise_habits(mut k: Keyboard, word: str) -> u64 {
+    if !noise_habits_learning_on(k) {
+        return 0
+    }
+    let n = kb.text.char_count(word)
+    if n == 0 || k.word_tap_x.len() != n || k.word_tap_y.len() != n {
+        return 0
+    }
+    let id = spatial_gate_layout_id(k)
+    if k.noise_habits.has_layout && (k.noise_habits.layout != id || k.noise_habits.mode != k.mode) {
+        clear_noise_habits(mut k, "layout_change")
+    }
+    if !k.noise_habits.has_layout {
+        k.noise_habits.layout = id
+        k.noise_habits.mode = k.mode
+        k.noise_habits.has_layout = true
+    }
+    let before_samples = k.noise_habits.axis.samples
+    let before_accepts = noise_habits_effective_counts(k.noise_habits).0
+    let halvings_before = k.noise_habits.halvings
+    let outliers_before = k.noise_habits.outliers
+    let accepted: u64 = 0
+    let rejected: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let cp = kb.text.lower_cp(kb.text.cp_index(word, i))
+        let label = std.text.from_scalar(cp)
+        match kb.layout.letter_metrics(id, label) {
+            .Some(m) => {
+                if m.2 > 0.0 && m.3 > 0.0 {
+                    let dx = (k.word_tap_x[i] - m.0) / m.2
+                    let dy = (k.word_tap_y[i] - m.1) / m.3
+                    let code = noise_habits_observe_sample(mut k.noise_habits, dx, dy)
+                    if code == 0 {
+                        rejected += 1
+                    } else {
+                        accepted += 1
+                    }
+                }
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    if accepted == 0 && rejected == 0 {
+        return 0
+    }
+    if k.noise_habits.has_layout && (k.noise_habits.layout == id && k.noise_habits.mode == k.mode) {
+        k.noise_habits.layout = id
+        k.noise_habits.mode = k.mode
+    }
+    let reject_delta = k.noise_habits.outliers - outliers_before
+    let halve_delta = k.noise_habits.halvings - halvings_before
+    if reject_delta > 0 {
+        noise_habits_log(mut k, "reject", "commit", "tap_axis", "outlier", 0, reject_delta, before_samples, before_accepts)
+    }
+    if halve_delta > 0 {
+        noise_habits_log(mut k, "evict", "commit", "window", "window_halve", accepted, 0, before_samples, before_accepts)
+    }
+    if accepted > 0 {
+        noise_habits_log(mut k, "observe", "commit", "tap_axis", "recorded", accepted, rejected, before_samples, before_accepts)
+    }
+    accepted
+}
+
+/// Record one aggregate accepted/reverted correction habit event. Exact pairs
+/// and words are not stored here; the feedback module calls this hook on its
+/// lifecycle transitions while this store is enabled.
+pub fn record_noise_habits_correction(mut k: Keyboard, positive: bool, via: str) -> bool {
+    if !noise_habits_learning_on(k) {
+        return false
+    }
+    let before_samples = k.noise_habits.axis.samples
+    let before_counts = noise_habits_effective_counts(k.noise_habits)
+    if k.noise_habits.tick >= NOISE_HABITS_MAX_TICK {
+        k.noise_habits.caps = noise_habits_bump_counter(k.noise_habits.caps)
+        noise_habits_log(mut k, "cap", via, "counter", "tick_cap", 1, 0, before_samples, before_counts.0)
+    } else {
+        k.noise_habits.tick += 1
+    }
+    let tick = k.noise_habits.tick
+    let shift = noise_habits_decay_shift(tick, k.noise_habits.last_tick)
+    if shift > 0 {
+        k.noise_habits.accepts = noise_habits_shifted(k.noise_habits.accepts, shift)
+        k.noise_habits.reverts = noise_habits_shifted(k.noise_habits.reverts, shift)
+    }
+    k.noise_habits.last_tick = tick
+    let mut_capped = false
+    if positive {
+        if k.noise_habits.accepts >= NOISE_HABITS_MAX_COUNT {
+            k.noise_habits.caps = noise_habits_bump_counter(k.noise_habits.caps)
+            mut_capped = true
+        } else {
+            k.noise_habits.accepts += 1
+        }
+    } else if k.noise_habits.reverts >= NOISE_HABITS_MAX_COUNT {
+        k.noise_habits.caps = noise_habits_bump_counter(k.noise_habits.caps)
+        mut_capped = true
+    } else {
+        k.noise_habits.reverts += 1
+    }
+    k.noise_habits.writes = noise_habits_bump_counter(k.noise_habits.writes)
+    if shift > 0 {
+        noise_habits_log(mut k, "decay", via, "counters", "tick_decay", 0, 0, before_samples, before_counts.0)
+    }
+    if mut_capped {
+        noise_habits_log(mut k, "cap", via, "counter", if positive { "accept_cap" } else { "revert_cap" }, 1, 0, before_samples, before_counts.0)
+    }
+    if positive {
+        noise_habits_log(mut k, "habit", via, "feedback", if mut_capped { "accept_cap" } else { "accepted" }, 1, 0, before_samples, before_counts.0)
+    } else {
+        noise_habits_log(mut k, "habit", via, "feedback", if mut_capped { "revert_cap" } else { "reverted" }, 0, 1, before_samples, before_counts.0)
+    }
+    true
+}
+
+/// Reset all aggregate noise and habit evidence. Debug logging and metrics fire
+/// only when evidence existed and debug logging is enabled.
+pub fn clear_noise_habits(mut k: Keyboard, reason: str) {
+    let s = k.noise_habits
+    let samples_before = s.axis.samples
+    let counts = noise_habits_effective_counts(s)
+    let had = samples_before > 0 || s.accepts > 0 || s.reverts > 0 || s.halvings > 0 || s.outliers > 0 || s.tick > 0
+    k.noise_habits = new_noise_habits()
+    if had {
+        noise_habits_log(mut k, "clear", "policy", reason, "reset", 0, 0, samples_before, counts.0)
+    }
+}
+
+pub fn set_noise_habits_enabled(mut k: Keyboard, on: bool) {
+    if k.settings.noise_habits == on {
+        return
+    }
+    let before_samples = k.noise_habits.axis.samples
+    let before_accepts = noise_habits_effective_counts(k.noise_habits).0
+    if !on {
+        clear_noise_habits(mut k, "disable")
+    }
+    let _ = k.settings.set_bool("noise_habits", on)
+    noise_habits_log(mut k, "enable", "policy", "setting", if on { "enabled" } else { "disabled" }, 0, 0, before_samples, before_accepts)
+}
+
+/// Debug-only decision log for applying learned noise scales to the spatial
+/// gate. Emitted only when the opt-in setting is enabled and debug logging is
+/// on; fields stay aggregate and never include raw tap coordinates.
+pub fn log_noise_habits_apply(mut k: Keyboard, typed: str, gate: SpatialGateEval) {
+    if !gate.noise_habits_enabled || !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let base_allowed = spatial_gate_allows_distance(gate.noise_habits_base_dist2)
+    let blocked = base_allowed && !gate.allowed
+    let reason = if gate.noise_habits_used { "applied" } else { "cold" }
+    let mut_blocked_metric: u64 = 0
+    if blocked {
+        mut_blocked_metric = 1
+    }
+    noise_habits_log(mut k, "decision", "autocorrect", "spatial_gate", reason, 0, mut_blocked_metric, gate.noise_habits_samples, gate.noise_habits_accepts)
+    let evicted = false
+    let capped = false
+    log_event(mut k, .Debug, "autocorrect", "noise_habits_apply", [
+        kb.logging.text("gate", "spatial_gate")
+        kb.logging.text("reason", reason)
+        kb.logging.text("typed", typed)
+        kb.logging.uint("samples", gate.noise_habits_samples)
+        kb.logging.uint("accepts", gate.noise_habits_accepts)
+        kb.logging.uint("reverts", gate.noise_habits_reverts)
+        kb.logging.float("scale_x", gate.noise_habits_scale_x)
+        kb.logging.float("scale_y", gate.noise_habits_scale_y)
+        kb.logging.float("habit_scale", gate.noise_habits_habit_scale)
+        kb.logging.float("base_dist2", gate.noise_habits_base_dist2)
+        kb.logging.float("dist2", gate.dist2)
+        kb.logging.float("threshold", SPATIAL_GATE_MAX_AVG_DIST2)
+        kb.logging.flag("raw_allowed", gate.raw_allowed)
+        kb.logging.flag("base_allowed", base_allowed)
+        kb.logging.flag("allowed", gate.allowed)
+        kb.logging.flag("blocked", blocked)
+        kb.logging.flag("active", gate.noise_habits_used)
+        kb.logging.text("lang", k.lang.code())
+        kb.logging.flag("evicted", evicted)
+        kb.logging.flag("capped", capped)
+    ])
+}
+
+/// Capture pre-commit state only when the feature can record evidence, so
+/// default-off commits stay allocation-free from this seam.
+pub fn noise_habits_capture(k: Keyboard) -> Option<NoiseHabitsState> {
+    if noise_habits_learning_on(k) {
+        .Some(k.noise_habits)
+    } else {
+        .None
+    }
+}
+
+pub fn noise_habits_make_undo(k: Keyboard, before: Option<NoiseHabitsState>) -> Option<NoiseHabitsUndo> {
+    match before {
+        .Some(b) => {
+            if noise_habits_learning_on(k) {
+                .Some(NoiseHabitsUndo { before: b, after: k.noise_habits })
+            } else {
+                .None
+            }
+        }
+        .None => .None,
+    }
+}
+
+pub fn noise_habits_apply_undo(mut k: Keyboard, undo: NoiseHabitsUndo, via: str) {
+    if !noise_habits_on(k) {
+        return
+    }
+    let before_samples = k.noise_habits.axis.samples
+    let before_accepts = noise_habits_effective_counts(k.noise_habits).0
+    k.noise_habits = undo.before
+    noise_habits_log(mut k, "rollback", "history", via, "undo_commit", 0, 0, before_samples, before_accepts)
+}
+
+pub fn noise_habits_apply_redo(mut k: Keyboard, undo: NoiseHabitsUndo, via: str) {
+    if !noise_habits_on(k) {
+        return
+    }
+    let before_samples = k.noise_habits.axis.samples
+    let before_accepts = noise_habits_effective_counts(k.noise_habits).0
+    k.noise_habits = undo.after
+    noise_habits_log(mut k, "redo", "history", via, "redo_commit", 0, 0, before_samples, before_accepts)
+}

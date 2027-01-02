@@ -255,7 +255,7 @@ fn feedback_log_write(mut k: Keyboard, positive: bool, via: str, typed: str, can
 }
 
 fn feedback_record_pair(mut k: Keyboard, typed_raw: str, candidate_raw: str, positive: bool, via: str) -> bool {
-    if !k.feedback.enabled || !can_learn(k) {
+    if !can_learn(k) || (!k.feedback.enabled && !noise_habits_learning_on(k)) {
         return false
     }
     let typed = match normalize_feedback_word(typed_raw) {
@@ -270,6 +270,12 @@ fn feedback_record_pair(mut k: Keyboard, typed_raw: str, candidate_raw: str, pos
         return false
     }
     if !feedback_usable_word(k, typed.clone()) || !feedback_usable_word(k, candidate.clone()) {
+        return false
+    }
+    if noise_habits_learning_on(k) {
+        let _ = record_noise_habits_correction(mut k, positive, via)
+    }
+    if !k.feedback.enabled {
         return false
     }
     let code = k.lang.code()

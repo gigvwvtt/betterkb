@@ -1,0 +1,75 @@
+namespace betterkb
+
+// Report-only `betterkb eval noise-habits` replay over the deterministic local
+// synthetic tap-offset scenarios. Runs the real keyboard for legacy and
+// unified scoring modes and prints stable key=value summary lines.
+
+fn eval_noise_habits_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb eval noise-habits [options]\n\n")
+    s.push("Report-only deterministic adaptive tap noise habits replay.\n")
+    s.push("Runs gate effect, low-noise/protected safety, privacy clearing, bounds, rollback and silence scenarios.\n\n")
+    s.push("Options:\n")
+    s.push("  --data-dir DIR              keyboard data directory (default data/public)\n")
+    s.push("  --autocorrect-scoring M     legacy|unified (default both)\n")
+    s.push("  --help                      show this help\n")
+    s
+}
+
+fn eval_noise_habits_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let data_dir = "data/public"
+    let selected = ""
+    let i = start
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--help" || flag == "-h" {
+            out(eval_noise_habits_usage())?
+            return 0
+        }
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("eval noise-habits: missing value for ${flag}")
+            return 2
+        }
+        if flag == "--data-dir" {
+            data_dir = args[i + 1].clone()
+            i += 2
+        } else if flag == "--autocorrect-scoring" {
+            let m = kb.text.lower(args[i + 1].clone())
+            if m != "legacy" && m != "unified" {
+                std.sys.Stdio.eprintln("eval noise-habits: --autocorrect-scoring expects legacy|unified")
+                return 2
+            }
+            selected = m
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("eval noise-habits: unknown option: ${flag}")
+            return 2
+        }
+    }
+    let modes: Vec<kb.keyboard.AutocorrectScoringMode> = if selected.is_empty() {
+        [kb.keyboard.AutocorrectScoringMode.Legacy, kb.keyboard.AutocorrectScoringMode.Unified]
+    } else if selected == "unified" {
+        [kb.keyboard.AutocorrectScoringMode.Unified]
+    } else {
+        [kb.keyboard.AutocorrectScoringMode.Legacy]
+    }
+    for mode in modes {
+        let k = kb.keyboard.load(data_dir.clone(), kb.eval.sweep_settings()) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("eval noise-habits: cannot load data dir path=${data_dir}")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("eval noise-habits: malformed data dir path=${data_dir}")
+                return 1
+            }
+        }
+        let metrics = kb.eval.evaluate_noise_habits_replay(mut k, mode)
+        let mode_name = kb.keyboard.autocorrect_scoring_name(mode)
+        out(kb.eval.noise_habits_replay_line(mode_name, metrics))?
+        if metrics.passed != metrics.cases {
+            std.sys.Stdio.eprintln("eval noise-habits: scenario failures mode=${mode_name} passed=${metrics.passed} cases=${metrics.cases}")
+        }
+    }
+    0
+}

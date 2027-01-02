@@ -252,6 +252,65 @@ unified-строки содержат `feedback=`, legacy decision сохран�
 в release и при выключенном debug логе события и метрики не пишутся. Тесты:
 `pkg/kb/keyboard/tests/autolearn_tests.blood`.
 
+## Опциональные адаптивные привычки шума касаний (session-only)
+
+`pkg/kb/keyboard/noise_habits.blood` добавляет opt-in механизм, по умолчанию
+выключенный: `Settings.noise_habits = false` (ключ
+`setting\tnoise_habits\t0|1`, алиас `noiseHabits`). Он хранит только
+агрегаты: по осям X/Y сумму, сумму квадратов и счётчик сэмплов нормализованных
+отклонений касаний от центров клавиш, а также затухающие счётчики принятых и
+отменённых исправлений. Слова, пары кандидатов, предложения, координаты
+касаний и время не сохраняются. Точные пары `(lang, typed, candidate)`
+остаются в `autocorrect_feedback.blood`; этот модуль получает только
+агрегатный сигнал жизненного цикла обратной связи и не дублирует её таблицу.
+
+Границы: окно осей ограничено `NOISE_HABITS_MAX_SAMPLES=384` сэмплами, минимум
+для оценки `NOISE_HABITS_MIN_SAMPLES=20`, выбросы сверх
+`NOISE_HABITS_MAX_OBSERVED=1.0` по модулю отклоняются. При переполнении окна
+суммы и счётчик делятся пополам (`halvings`), счётчики привычек ограничены
+`NOISE_HABITS_MAX_COUNT=31`, тик насыщается на `NOISE_HABITS_MAX_TICK`,
+старые счётчики затухают каждые `NOISE_HABITS_DECAY_TICKS=12` тиков с
+максимальным сдвигом `NOISE_HABITS_MAX_DECAY_SHIFT=3`. Базовая дисперсия оси
+выбрана независимо: `NOISE_HABITS_BASELINE_VAR=0.02`. Масштаб оси равен
+`sqrt(var / baseline)` в границах `[1.0, NOISE_HABITS_MAX_SCALE=1.45]`, где
+дисперсия считается вокруг среднего. Если суммарных событий привычки не
+меньше `NOISE_HABITS_MIN_HABITS=12` и доля отмен не меньше одной трети
+(`reverts * 3 >= accepts + reverts`), множитель привычки равен
+`1.0 + NOISE_HABITS_HABIT_BUMP=0.18 * (reverts / total)`; итоговые масштабы
+осей ограничены тем же `NOISE_HABITS_MAX_SCALE`.
+
+Влияние на пространственный gate консервативно: адаптированное расстояние равно
+`max(прежнее расстояние, ax * scale_x + ay * scale_y)`. Масштабы никогда не
+опускаются ниже `1.0`, поэтому холодное состояние и обычный шум (например
+радиус 0.13) дают побайтно прежнее решение, а шумные касания и высокая доля
+отмен только сужают допуск. Порог `SPATIAL_GATE_MAX_AVG_DIST2=0.35` не
+меняется.
+
+Свидетельство очищается в incognito, при `allows_learning=false`
+(`IME_NO_PERSONALIZED_LEARNING` и нетекстовые/парольные поля), смене
+языка/раскладки/режима/фонетики/варианта, `trim_memory`, загрузке состояния,
+`clear_learned_words` и выключении настройки. Блокировка и забывание слова не
+могут адресовать агрегат без идентификатора слова; `blocked_sync` не меняет
+статистику. Undo/redo последнего commit receipt восстанавливают снимок
+агрегатов через новые поля `noise_habits_undo`; отмена/возврат слова
+записывает счётчик отмен после отката снимка.
+
+Наблюдаемость: debug-события `src=autocorrect ev=noise_habits` (`enable`,
+`observe`, `reject`, `evict`, `cap`, `habit`, `decay`, `decision`, `clear`,
+`rollback`, `redo`) и `src=autocorrect ev=noise_habits_apply` (`decision`);
+метрики `noise_habits.observe|reject|evict|cap|habit|habit.accept|habit.revert|decay|clear|rollback|redo|enable`
+и `autocorrect.noise_habits_apply|applied|cold|blocked`. Поля содержат
+`action`, `via`, `gate`, `reason`, `lang`, `accepted`, `rejected`, `samples`,
+`accepts`, `reverts`, `tick`, `halvings`, `outliers`, `caps`, `mean_x/y`,
+`var_x/y`, `scale_x/y`, `habit_scale`, `active`, `enabled`, `evicted`,
+`capped`; decision-событие добавляет `base_dist2`, `dist2`, `threshold`,
+`raw_allowed`, `base_allowed`, `allowed`, `blocked`. В release и при
+выключенном debug логе события и метрики не пишутся. Детерминированный
+report-only replay: `betterkb eval noise-habits --data-dir fixtures/mini`
+(`noise_habits_eval key=value`, см. [eval.md](eval.md)). Тесты:
+`pkg/kb/keyboard/tests/noise_habits_tests.blood` и
+`pkg/kb/eval/noise_habits_eval_tests.blood`.
+
 ## Наблюдаемость
 
 События пишутся только в debug-лог через `src=tuning`: `ev=set`

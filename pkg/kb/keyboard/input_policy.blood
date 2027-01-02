@@ -85,6 +85,7 @@ fn apply_input(mut k: Keyboard, input_type: u32, caps_mode: u32, ime_options: u3
     if !k.allows_learning {
         kb.keyboard.clear_tuner_window(mut k)
         kb.keyboard.clear_tap_bias(mut k, "input_policy")
+        kb.keyboard.clear_noise_habits(mut k, "input_policy")
         clear_correction_feedback(mut k)
         kb.keyboard.clear_autolearn_store(mut k, "input_policy")
     }

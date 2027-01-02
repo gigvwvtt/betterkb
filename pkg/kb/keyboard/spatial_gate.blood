@@ -163,6 +163,43 @@ pub fn word_tap_avg_dist2_geometry(id: kb.layout.LayoutId, word: str, xs: [f64],
     }
 }
 
+/// Per-axis average normalized squared distance after removing a user tap-bias
+/// offset from each tap. Returns (-1.0, -1.0) when taps are absent or do not
+/// match the word. Used only by the opt-in noise-habits path.
+pub fn word_tap_axis_dist2_bias(id: kb.layout.LayoutId, word: str, xs: [f64], ys: [f64], bx: f64, by: f64) -> (f64, f64) {
+    let n = kb.text.char_count(word)
+    if n == 0 || xs.len() != n || ys.len() != n {
+        return (-1.0, -1.0)
+    }
+    let total_x = 0.0
+    let total_y = 0.0
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let cp = kb.text.lower_cp(kb.text.cp_index(word, i))
+        let label = std.text.from_scalar(cp)
+        match kb.layout.letter_metrics(id, label) {
+            .Some(m) => {
+                if m.2 > 0.0 && m.3 > 0.0 {
+                    let dx = (xs[i] - m.0) / m.2 - bx
+                    let dy = (ys[i] - m.1) / m.3 - by
+                    total_x += dx * dx
+                    total_y += dy * dy
+                    count += 1
+                }
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    if count == 0 {
+        (-1.0, -1.0)
+    } else {
+        let c = count.to_f64()
+        (total_x / c, total_y / c)
+    }
+}
+
 pub fn spatial_gate_allows_distance(dist2: f64) -> bool {
     if SPATIAL_GATE_MAX_AVG_DIST2 <= 0.0 {
         return true
@@ -192,6 +229,15 @@ pub struct SpatialGateEval {
     pub geometry_bias_y: f64
     pub geometry_scatter_x: f64
     pub geometry_scatter_y: f64
+    pub noise_habits_enabled: bool
+    pub noise_habits_used: bool
+    pub noise_habits_samples: u64
+    pub noise_habits_scale_x: f64
+    pub noise_habits_scale_y: f64
+    pub noise_habits_habit_scale: f64
+    pub noise_habits_base_dist2: f64
+    pub noise_habits_accepts: u64
+    pub noise_habits_reverts: u64
 }
 
 /// Evaluate the gate with optional per-user bias correction and optional
@@ -203,6 +249,7 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
     let active = tap_bias_active(k.tap_bias)
     let off = tap_bias_offsets(k.tap_bias)
     let geom_enabled = k.tap_geometry_enabled
+    let habits_enabled = k.settings.noise_habits
     if !k.spatial_gate_enabled || k.word_tap_x.is_empty() || k.word_tap_y.is_empty() {
         return SpatialGateEval {
             active: active
@@ -223,6 +270,15 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
             geometry_bias_y: 0.0
             geometry_scatter_x: 1.0
             geometry_scatter_y: 1.0
+            noise_habits_enabled: habits_enabled
+            noise_habits_used: false
+            noise_habits_samples: 0
+            noise_habits_scale_x: 1.0
+            noise_habits_scale_y: 1.0
+            noise_habits_habit_scale: 1.0
+            noise_habits_base_dist2: -1.0
+            noise_habits_accepts: 0
+            noise_habits_reverts: 0
         }
     }
     let id = spatial_gate_layout_id(k)
@@ -270,6 +326,33 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
     if !mut_geom_used {
         mut_dist = legacy_dist
     }
+    let mut_habits_used = false
+    let mut_habit_samples: u64 = 0
+    let mut_habit_scale_x = 1.0
+    let mut_habit_scale_y = 1.0
+    let mut_habit_factor = 1.0
+    let mut_habit_accepts: u64 = 0
+    let mut_habit_reverts: u64 = 0
+    let base_dist = mut_dist
+    if habits_enabled {
+        let hs = noise_habits_summary(k.noise_habits)
+        mut_habit_samples = hs.samples
+        mut_habit_scale_x = hs.scale_x
+        mut_habit_scale_y = hs.scale_y
+        mut_habit_factor = hs.habit_scale
+        mut_habit_accepts = hs.accepts
+        mut_habit_reverts = hs.reverts
+        if hs.active && base_dist >= 0.0 {
+            let axes = word_tap_axis_dist2_bias(id, word, xs, ys, off.0, off.1)
+            if axes.0 >= 0.0 && axes.1 >= 0.0 {
+                let habit_dist = axes.0 * hs.scale_x + axes.1 * hs.scale_y
+                if habit_dist > mut_dist {
+                    mut_dist = habit_dist
+                    mut_habits_used = true
+                }
+            }
+        }
+    }
     SpatialGateEval {
         active: active
         samples: samples
@@ -289,6 +372,15 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
         geometry_bias_y: mut_by
         geometry_scatter_x: mut_sx
         geometry_scatter_y: mut_sy
+        noise_habits_enabled: habits_enabled
+        noise_habits_used: mut_habits_used
+        noise_habits_samples: mut_habit_samples
+        noise_habits_scale_x: mut_habit_scale_x
+        noise_habits_scale_y: mut_habit_scale_y
+        noise_habits_habit_scale: mut_habit_factor
+        noise_habits_base_dist2: base_dist
+        noise_habits_accepts: mut_habit_accepts
+        noise_habits_reverts: mut_habit_reverts
     }
 }
 

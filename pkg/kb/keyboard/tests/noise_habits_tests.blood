@@ -1,0 +1,538 @@
+namespace kb.keyboard
+
+// Bounded opt-in adaptive tap noise habits tests: default-off parity,
+// setting persistence, per-axis estimator bounds/caps/decay, conservative gate
+// effect and low-noise parity, privacy/reset clearing, feedback integration,
+// history undo/redo rollback and debug-only observability.
+
+fn nh_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+fn nh_close(actual: f64, expected: f64) -> bool {
+    actual > expected - 0.000001 && actual < expected + 0.000001
+}
+
+fn nh_type_offsets(mut k: Keyboard, word: str, dx: f64, dy: f64) {
+    for ch in word.chars() {
+        let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), dx, dy)
+    }
+}
+
+fn nh_seed(mut k: Keyboard) -> bool {
+    let i: u64 = 0
+    while i < NOISE_HABITS_MIN_SAMPLES + 4 {
+        let v = if i % 2 == 0 { 0.4 } else { -0.4 }
+        let _ = noise_habits_observe_sample(mut k.noise_habits, v, 0.0)
+        i += 1
+    }
+    record_noise_habits_correction(mut k, false, "seed")
+}
+
+fn nh_train_high(mut k: Keyboard) {
+    let words = ["hello", "keyboard", "world", "the", "and", "will", "friend", "receive"]
+    let tap_index: u64 = 0
+    for word in words {
+        kb.eval.reset_for_sweep(mut k)
+        for ch in word.chars() {
+            let off = kb.eval.noise_offset(0.55, tap_index)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), off.0, off.1)
+            tap_index += 1
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+    }
+    kb.eval.reset_for_sweep(mut k)
+}
+
+test "noise habits default off parity and setting persistence roundtrip" {
+    provide { std.sys.Host } {
+        let st = nh_settings()
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        assert !k.settings.noise_habits
+        assert !kb.keyboard.noise_habits_on(k)
+        assert !kb.keyboard.noise_habits_learning_on(k)
+        let sum = kb.keyboard.noise_habits_summary(k.noise_habits)
+        assert !sum.active && sum.samples == 0
+        assert sum.scale_x == 1.0 && sum.scale_y == 1.0
+
+        nh_type_offsets(mut k, "helllo", 0.0, 0.0)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.noise_habits.axis.samples == 0
+        assert k.noise_habits.writes == 0
+        let off_state = kb.persist.serialize(k)
+        assert off_state.contains("setting\tnoise_habits\t0")
+
+        kb.keyboard.set_noise_habits_enabled(mut k, true)
+        assert kb.keyboard.noise_habits_on(k)
+        let on_state = kb.persist.serialize(k)
+        assert on_state.contains("setting\tnoise_habits\t1")
+
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        assert kb.persist.apply(mut k2, on_state)
+        assert k2.settings.noise_habits
+        assert kb.keyboard.noise_habits_on(k2)
+        assert k2.noise_habits.axis.samples == 0
+        assert k2.noise_habits.accepts == 0 && k2.noise_habits.reverts == 0
+
+        assert kb.keyboard.set_setting(mut k2, "noise_habits", false)
+        assert !k2.settings.noise_habits
+        assert kb.keyboard.set_setting(mut k2, "noiseHabits", true)
+        assert k2.settings.noise_habits
+    }
+}
+
+test "noise habits estimator bounds per-axis scales counters decay and caps" {
+    let s = kb.keyboard.new_noise_habits()
+    assert kb.keyboard.noise_habits_observe_sample(mut s, 1.01, 0.0) == 0
+    assert s.outliers == 1
+    assert kb.keyboard.noise_habits_observe_sample(mut s, 0.0, -1.01) == 0
+    assert s.outliers == 2
+
+    let noisy = kb.keyboard.new_noise_habits()
+    let i: u64 = 0
+    while i < NOISE_HABITS_MIN_SAMPLES {
+        let v = if i % 2 == 0 { 0.5 } else { -0.5 }
+        assert kb.keyboard.noise_habits_observe_sample(mut noisy, v, 0.0) != 0
+        i += 1
+    }
+    let ns = kb.keyboard.noise_habits_summary(noisy)
+    assert ns.samples == NOISE_HABITS_MIN_SAMPLES
+    assert nh_close(ns.mean_x, 0.0) && nh_close(ns.var_x, 0.25)
+    assert nh_close(ns.var_y, 0.0)
+    assert ns.scale_x == NOISE_HABITS_MAX_SCALE
+    assert ns.scale_y == 1.0
+    assert ns.active
+
+    let biased = kb.keyboard.new_noise_habits()
+    let bi: u64 = 0
+    while bi < NOISE_HABITS_MIN_SAMPLES {
+        assert kb.keyboard.noise_habits_observe_sample(mut biased, 0.2, 0.1) != 0
+        bi += 1
+    }
+    let bs = kb.keyboard.noise_habits_summary(biased)
+    assert nh_close(bs.mean_x, 0.2) && nh_close(bs.mean_y, 0.1)
+    assert bs.scale_x == 1.0 && bs.scale_y == 1.0
+    assert !bs.active
+
+    let windowed = kb.keyboard.new_noise_habits()
+    let w: u64 = 0
+    while w < NOISE_HABITS_MAX_SAMPLES {
+        assert kb.keyboard.noise_habits_observe_sample(mut windowed, 0.1, 0.0) != 0
+        w += 1
+    }
+    assert kb.keyboard.noise_habits_observe_sample(mut windowed, 0.1, 0.0) == 2
+    assert windowed.axis.samples == NOISE_HABITS_MAX_SAMPLES / 2 + 1
+    assert windowed.halvings == 1
+
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_noise_habits_enabled(mut k, true)
+        let n: u64 = 0
+        while n < NOISE_HABITS_MAX_COUNT + 8 {
+            assert kb.keyboard.record_noise_habits_correction(mut k, true, "unit")
+            n += 1
+        }
+        assert k.noise_habits.accepts == NOISE_HABITS_MAX_COUNT
+        assert k.noise_habits.caps > 0
+        let before_tick = k.noise_habits.last_tick
+        k.noise_habits.tick = before_tick + NOISE_HABITS_DECAY_TICKS
+        assert kb.keyboard.record_noise_habits_correction(mut k, false, "unit")
+        assert k.noise_habits.accepts == NOISE_HABITS_MAX_COUNT / 2
+        assert k.noise_habits.reverts == 1
+
+        let hk = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut hk, .En)
+        kb.keyboard.set_noise_habits_enabled(mut hk, true)
+        let r: u64 = 0
+        while r < NOISE_HABITS_MIN_HABITS - 1 {
+            assert kb.keyboard.record_noise_habits_correction(mut hk, false, "unit")
+            r += 1
+        }
+        let pre = kb.keyboard.noise_habits_summary(hk.noise_habits)
+        assert !pre.active && pre.habit_scale == 1.0
+        assert kb.keyboard.record_noise_habits_correction(mut hk, false, "unit")
+        let triggered = kb.keyboard.noise_habits_summary(hk.noise_habits)
+        assert triggered.active
+        assert triggered.reverts == NOISE_HABITS_MIN_HABITS
+        assert nh_close(triggered.habit_scale, 1.0 + NOISE_HABITS_HABIT_BUMP)
+        assert nh_close(triggered.scale_x, 1.0 + NOISE_HABITS_HABIT_BUMP)
+        assert nh_close(triggered.scale_y, 1.0 + NOISE_HABITS_HABIT_BUMP)
+        let a: u64 = 0
+        while a < NOISE_HABITS_MIN_HABITS {
+            assert kb.keyboard.record_noise_habits_correction(mut hk, true, "unit")
+            a += 1
+        }
+        let diluted = kb.keyboard.noise_habits_summary(hk.noise_habits)
+        assert diluted.active && diluted.habit_scale < triggered.habit_scale
+        assert diluted.habit_scale > 1.0
+    }
+}
+
+test "noise habits privacy reset block forget and disable clearing" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_noise_habits_enabled(mut k, true)
+        assert nh_seed(mut k)
+        assert k.noise_habits.axis.samples > 0
+
+        kb.keyboard.set_incognito(mut k, true)
+        assert k.noise_habits.axis.samples == 0 && k.noise_habits.reverts == 0
+        assert !kb.keyboard.record_noise_habits_correction(mut k, false, "unit")
+        assert kb.keyboard.observe_word_noise_habits(mut k, "hello") == 0
+        kb.keyboard.set_incognito(mut k, false)
+        assert k.noise_habits.axis.samples == 0
+
+        assert nh_seed(mut k)
+        kb.keyboard.set_input(mut k, 1, 0, 16777216)
+        assert !k.allows_learning
+        assert k.noise_habits.axis.samples == 0
+        assert !kb.keyboard.record_noise_habits_correction(mut k, false, "unit")
+        kb.keyboard.set_input(mut k, 1, 0, 0)
+        assert k.allows_learning
+
+        assert nh_seed(mut k)
+        kb.keyboard.set_language(mut k, .Ru)
+        assert k.noise_habits.axis.samples == 0
+        kb.keyboard.set_language(mut k, .En)
+        assert nh_seed(mut k)
+        kb.keyboard.trim_memory(mut k)
+        assert k.noise_habits.axis.samples == 0
+
+        assert nh_seed(mut k)
+        let _ = kb.keyboard.clear_learned_words(mut k)
+        assert k.noise_habits.axis.samples == 0
+
+        assert nh_seed(mut k)
+        kb.keyboard.set_mode(mut k, .Symbols)
+        assert k.noise_habits.axis.samples == 0
+        kb.keyboard.set_mode(mut k, .Letters)
+        assert nh_seed(mut k)
+        kb.keyboard.set_phonetic(mut k, true)
+        assert k.noise_habits.axis.samples == 0
+        kb.keyboard.set_phonetic(mut k, false)
+        assert nh_seed(mut k)
+        kb.keyboard.set_variant(mut k, "azerty")
+        assert k.noise_habits.axis.samples == 0
+        kb.keyboard.set_variant(mut k, "")
+
+        assert nh_seed(mut k)
+        assert kb.persist.apply(mut k, "betterkb-state\t1\n")
+        assert k.noise_habits.axis.samples == 0
+
+        // Aggregate state holds no word identity: blocking/forgetting a word
+        // cannot target it, while learned-word clearing above resets it.
+        assert nh_seed(mut k)
+        kb.keyboard.block_word(mut k, "hello")
+        kb.keyboard.unblock_word(mut k, "hello")
+        assert k.noise_habits.axis.samples > 0
+        let _ = kb.keyboard.remove_user_word(mut k, "hello")
+
+        assert nh_seed(mut k)
+        kb.keyboard.set_noise_habits_enabled(mut k, false)
+        assert !k.settings.noise_habits
+        assert k.noise_habits.axis.samples == 0
+        assert !kb.keyboard.record_noise_habits_correction(mut k, true, "unit")
+    }
+}
+
+test "noise habits tighten noisy gate decisions and keep low noise parity" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_noise_habits_enabled(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 16384)
+        nh_train_high(mut k)
+        let sum = kb.keyboard.noise_habits_summary(k.noise_habits)
+        assert sum.active
+        assert sum.samples >= NOISE_HABITS_MIN_SAMPLES
+        assert sum.scale_x == NOISE_HABITS_MAX_SCALE
+        assert sum.scale_y == NOISE_HABITS_MAX_SCALE
+        assert kb.keyboard.record_noise_habits_correction(mut k, true, "unit")
+
+        kb.eval.reset_for_sweep(mut k)
+        k.tap_bias = kb.keyboard.new_tap_bias()
+        k.settings.noise_habits = false
+        let i: u64 = 0
+        for ch in "helllo".chars() {
+            let off = kb.eval.noise_offset(0.55, i)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), off.0, off.1)
+            i += 1
+        }
+        let base = kb.keyboard.spatial_gate_eval(k, "helllo")
+        assert base.raw_allowed && base.allowed
+        assert base.raw_dist2 > 0.30 && base.raw_dist2 < 0.31
+        assert !base.noise_habits_used
+
+        kb.eval.reset_for_sweep(mut k)
+        k.tap_bias = kb.keyboard.new_tap_bias()
+        k.settings.noise_habits = true
+        let j: u64 = 0
+        for ch in "helllo".chars() {
+            let off = kb.eval.noise_offset(0.55, j)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), off.0, off.1)
+            j += 1
+        }
+        let adapted = kb.keyboard.spatial_gate_eval(k, "helllo")
+        assert adapted.noise_habits_enabled && adapted.noise_habits_used
+        assert adapted.raw_allowed && !adapted.allowed
+        assert adapted.dist2 > 0.35
+        assert adapted.dist2 > adapted.noise_habits_base_dist2
+        let _ = k.log.drain_text()
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "helllo "
+        assert !k.has_autocorrect
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=noise_habits_apply")
+        assert log.contains("gate=\"spatial_gate\"")
+        assert log.contains("reason=\"applied\"")
+        assert log.contains("blocked=true")
+        assert log.contains("allowed=false")
+        assert log.contains("raw_allowed=true")
+        assert log.contains("active=true")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.noise_habits_apply.applied")
+        assert metrics.contains("metric name=autocorrect.noise_habits_apply.blocked count=")
+
+        let low = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut low, .En)
+        kb.keyboard.set_noise_habits_enabled(mut low, true)
+        let words = ["hello", "keyboard", "world", "the", "and", "will", "friend", "receive"]
+        let tap_index: u64 = 0
+        for word in words {
+            kb.eval.reset_for_sweep(mut low)
+            for ch in word.chars() {
+                let off = kb.eval.noise_offset(0.13, tap_index)
+                let _ = kb.keyboard.tap_key_at(mut low, std.text.from_scalar(ch), off.0, off.1)
+                tap_index += 1
+            }
+            let _ = kb.keyboard.tap_key(mut low, "space")
+        }
+        let low_sum = kb.keyboard.noise_habits_summary(low.noise_habits)
+        assert low_sum.samples >= NOISE_HABITS_MIN_SAMPLES
+        assert low_sum.scale_x == 1.0 && low_sum.scale_y == 1.0
+        assert !low_sum.active
+
+        kb.eval.reset_for_sweep(mut low)
+        low.tap_bias = kb.keyboard.new_tap_bias()
+        low.settings.noise_habits = false
+        let li: u64 = 0
+        for ch in "helllo".chars() {
+            let off = kb.eval.noise_offset(0.13, li)
+            let _ = kb.keyboard.tap_key_at(mut low, std.text.from_scalar(ch), off.0, off.1)
+            li += 1
+        }
+        let low_base = kb.keyboard.spatial_gate_eval(low, "helllo")
+        kb.eval.reset_for_sweep(mut low)
+        low.tap_bias = kb.keyboard.new_tap_bias()
+        low.settings.noise_habits = true
+        let lj: u64 = 0
+        for ch in "helllo".chars() {
+            let off = kb.eval.noise_offset(0.13, lj)
+            let _ = kb.keyboard.tap_key_at(mut low, std.text.from_scalar(ch), off.0, off.1)
+            lj += 1
+        }
+        let low_adapted = kb.keyboard.spatial_gate_eval(low, "helllo")
+        assert !low_adapted.noise_habits_used
+        assert low_adapted.dist2 == low_base.dist2
+        assert low_adapted.allowed == low_base.allowed
+    }
+}
+
+test "noise habits ingest feedback habits without duplicating pair storage" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_noise_habits_enabled(mut k, true)
+        assert !kb.keyboard.feedback_enabled(k)
+
+        let r: u64 = 0
+        while r < NOISE_HABITS_MIN_HABITS {
+            let _ = kb.keyboard.record_correction_feedback_negative(mut k, "teh", "the", "unit")
+            r += 1
+        }
+        assert k.feedback.entries.len() == 0
+        assert k.noise_habits.reverts == NOISE_HABITS_MIN_HABITS
+        assert k.noise_habits.accepts == 0
+        let sum = kb.keyboard.noise_habits_summary(k.noise_habits)
+        assert sum.active && nh_close(sum.habit_scale, 1.0 + NOISE_HABITS_HABIT_BUMP)
+        assert nh_close(sum.scale_x, 1.0 + NOISE_HABITS_HABIT_BUMP)
+
+        kb.eval.reset_for_sweep(mut k)
+        k.tap_bias = kb.keyboard.new_tap_bias()
+        let i: u64 = 0
+        for ch in "helllo".chars() {
+            let off = kb.eval.noise_offset(0.55, i)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), off.0, off.1)
+            i += 1
+        }
+        let gate = kb.keyboard.spatial_gate_eval(k, "helllo")
+        assert gate.raw_allowed && !gate.allowed
+        assert gate.noise_habits_used
+        assert gate.noise_habits_reverts == NOISE_HABITS_MIN_HABITS
+        assert gate.dist2 > 0.35
+
+        let p: u64 = 0
+        while p < NOISE_HABITS_MIN_HABITS {
+            let _ = kb.keyboard.record_correction_feedback_positive(mut k, "helllo", "hello", "unit")
+            p += 1
+        }
+        assert k.feedback.entries.len() == 0
+        let diluted = kb.keyboard.noise_habits_summary(k.noise_habits)
+        assert diluted.accepts == NOISE_HABITS_MIN_HABITS
+        assert diluted.habit_scale < sum.habit_scale
+    }
+}
+
+test "noise habits history undo redo rollback and debug log fields" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.enable_log(mut k, .Debug, 16384)
+        kb.keyboard.set_noise_habits_enabled(mut k, true)
+        let enable_log = k.log.drain_text()
+        assert enable_log.contains("src=autocorrect ev=noise_habits")
+        assert enable_log.contains("action=\"enable\"")
+        assert enable_log.contains("gate=\"setting\"")
+        assert enable_log.contains("enabled=true")
+        assert k.log.metrics_snapshot().contains("metric name=noise_habits.enable count=1")
+
+        nh_type_offsets(mut k, "helllo", 0.0, 0.0)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.has_autocorrect
+        assert k.noise_habits.axis.samples == 6
+        assert kb.keyboard.current_receipt(k) is .Some(_)
+        let commit_log = k.log.drain_text()
+        assert commit_log.contains("ev=noise_habits_apply")
+        assert commit_log.contains("reason=\"cold\"")
+        assert commit_log.contains("gate=\"spatial_gate\"")
+
+        assert kb.keyboard.undo(mut k)
+        assert k.noise_habits.axis.samples == 0
+        assert k.noise_habits.reverts >= 1
+        let undo_log = k.log.drain_text()
+        assert undo_log.contains("src=autocorrect ev=noise_habits")
+        assert undo_log.contains("action=\"rollback\"")
+        assert undo_log.contains("via=\"history\"")
+        assert undo_log.contains("reason=\"undo_commit\"")
+        assert undo_log.contains("samples_before=6")
+        assert undo_log.contains("samples=0")
+        assert undo_log.contains("evicted=true")
+        assert k.log.metrics_snapshot().contains("metric name=noise_habits.rollback count=1")
+
+        assert kb.keyboard.redo(mut k)
+        assert k.noise_habits.axis.samples == 6
+        assert k.noise_habits.reverts == 0
+        let redo_log = k.log.drain_text()
+        assert redo_log.contains("action=\"redo\"")
+        assert redo_log.contains("reason=\"redo_commit\"")
+        assert redo_log.contains("evicted=true")
+        assert k.log.metrics_snapshot().contains("metric name=noise_habits.redo count=1")
+
+        let _ = k.log.drain_text()
+        kb.keyboard.clear_noise_habits(mut k, "unit_clear")
+        let clear_log = k.log.drain_text()
+        assert clear_log.contains("action=\"clear\"")
+        assert clear_log.contains("gate=\"unit_clear\"")
+        assert clear_log.contains("samples_before=6")
+        assert clear_log.contains("samples=0")
+        assert k.log.metrics_snapshot().contains("metric name=noise_habits.clear count=1")
+
+        let quiet = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut quiet, .En)
+        kb.keyboard.set_noise_habits_enabled(mut quiet, true)
+        let _ = nh_seed(mut quiet)
+        let _ = kb.keyboard.record_correction_feedback_negative(mut quiet, "teh", "the", "unit")
+        let _ = kb.keyboard.observe_word_noise_habits(mut quiet, "hello")
+        kb.keyboard.clear_noise_habits(mut quiet, "unit")
+        assert quiet.log.pending() == 0
+        assert quiet.log.metrics_snapshot().is_empty()
+
+        let info = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut info, .En)
+        kb.keyboard.enable_log(mut info, .Info, 2048)
+        kb.keyboard.set_noise_habits_enabled(mut info, true)
+        let _ = nh_seed(mut info)
+        let _ = kb.keyboard.record_correction_feedback_negative(mut info, "teh", "the", "unit")
+        kb.keyboard.clear_noise_habits(mut info, "unit")
+        assert info.log.pending() == 0
+        assert info.log.metrics_snapshot().is_empty()
+    }
+}
+
+test "noise habits logs caps evictions rejects decay and habit events" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.enable_log(mut k, .Debug, 32768)
+        kb.keyboard.set_noise_habits_enabled(mut k, true)
+        let _ = k.log.drain_text()
+
+        k.noise_habits.axis.samples = NOISE_HABITS_MAX_SAMPLES
+        kb.eval.reset_for_sweep(mut k)
+        nh_type_offsets(mut k, "hello", 0.0, 0.0)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let evict_log = k.log.drain_text()
+        assert evict_log.contains("action=\"evict\"")
+        assert evict_log.contains("gate=\"window\"")
+        assert evict_log.contains("reason=\"window_halve\"")
+        assert evict_log.contains("evicted=true")
+        assert evict_log.contains("halvings=1")
+        assert k.log.metrics_snapshot().contains("metric name=noise_habits.evict count=1")
+
+        let ok = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut ok, .En)
+        kb.keyboard.enable_log(mut ok, .Debug, 16384)
+        kb.keyboard.set_noise_habits_enabled(mut ok, true)
+        let _ = ok.log.drain_text()
+        kb.eval.reset_for_sweep(mut ok)
+        let _ = kb.keyboard.tap_key_at(mut ok, "h", 1.2, 0.0)
+        let _ = kb.keyboard.tap_key_at(mut ok, "i", 0.0, 0.0)
+        let _ = kb.keyboard.tap_key(mut ok, "space")
+        let reject_log = ok.log.drain_text()
+        assert reject_log.contains("action=\"reject\"")
+        assert reject_log.contains("gate=\"tap_axis\"")
+        assert reject_log.contains("reason=\"outlier\"")
+        assert reject_log.contains("rejected=1")
+        assert reject_log.contains("outliers=1")
+        assert ok.log.metrics_snapshot().contains("metric name=noise_habits.reject count=1")
+
+        let ck = kb.keyboard.load("fixtures/mini", nh_settings())?
+        kb.keyboard.set_language(mut ck, .En)
+        kb.keyboard.enable_log(mut ck, .Debug, 65536)
+        kb.keyboard.set_noise_habits_enabled(mut ck, true)
+        let _ = ck.log.drain_text()
+        let n: u64 = 0
+        while n < NOISE_HABITS_MAX_COUNT + 3 {
+            assert kb.keyboard.record_noise_habits_correction(mut ck, true, "unit")
+            n += 1
+        }
+        let cap_log = ck.log.drain_text()
+        assert cap_log.contains("action=\"cap\"")
+        assert cap_log.contains("gate=\"counter\"")
+        assert cap_log.contains("reason=\"accept_cap\"")
+        assert cap_log.contains("capped=true")
+        assert ck.log.metrics_snapshot().contains("metric name=noise_habits.cap count=")
+        assert ck.noise_habits.caps > 0
+
+        let before = ck.noise_habits.last_tick
+        ck.noise_habits.tick = before + NOISE_HABITS_DECAY_TICKS
+        assert kb.keyboard.record_noise_habits_correction(mut ck, false, "unit")
+        let decay_log = ck.log.drain_text()
+        assert decay_log.contains("action=\"decay\"")
+        assert decay_log.contains("reason=\"tick_decay\"")
+        assert decay_log.contains("action=\"habit\"")
+        assert decay_log.contains("gate=\"feedback\"")
+        assert decay_log.contains("reason=\"reverted\"")
+        assert decay_log.contains("reverts=1")
+        assert ck.log.metrics_snapshot().contains("metric name=noise_habits.habit.revert count=1")
+    }
+}

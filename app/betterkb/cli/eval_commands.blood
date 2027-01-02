@@ -812,6 +812,9 @@ fn cmd_eval(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
     if sub == "feedback" {
         return eval_feedback_command(args, mut_i + 2)?
     }
+    if sub == "noise-habits" {
+        return eval_noise_habits_command(args, mut_i + 2)?
+    }
     if sub == "golden" {
         let update = mut_i + 2 < args.len() && args[mut_i + 2] == "--update"
         let bad: u64 = 0
