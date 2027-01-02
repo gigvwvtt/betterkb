@@ -1,5 +1,41 @@
 namespace kb.nextword
 
+fn learned_after_scan(l: kb.nextword.Learned, word: str) -> Vec<str> {
+    let prefix = "${word} "
+    let items: Vec<(u64, str)> = []
+    for k in l.pairs.keys_view() {
+        if k.starts_with(prefix) {
+            let cnt = l.count(k)
+            if cnt >= kb.nextword.LEARN_SHOWN_FROM {
+                items.push((cnt, k[prefix.len()..].clone()))
+            }
+        }
+    }
+    items.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 > b.0 { .Less } else { .Greater }
+        } else {
+            std.text.cmp(a.1, b.1)
+        }
+    }
+    let out: Vec<str> = []
+    for it in items {
+        out.push(it.1.clone())
+    }
+    out
+}
+
+fn assert_learned_after_parity(l: kb.nextword.Learned, word: str) {
+    let got = l.after(word)
+    let want = learned_after_scan(l, word)
+    assert got.len() == want.len()
+    let i: u64 = 0
+    while i < got.len() {
+        assert got[i] == want[i]
+        i += 1
+    }
+}
+
 test "grace slots keep newest context continuations under eviction" {
     let l = kb.nextword.new_learned()
     l.learn("ctx", "old")
@@ -251,4 +287,128 @@ test "tiny deterministic next-word quality scorecard" {
     assert l.pairs.len() <= 4
     assert l.probability("я", "хочу") <= before + 0.000001
     assert kb.nextword.Learned.sample_total(l) == 10
+}
+
+test "learned after buckets preserve ordering threshold and multi-space contexts" {
+    let l = kb.nextword.new_learned()
+    l.learn("ctx", "z")
+    l.learn("ctx", "z")
+    l.learn("ctx", "b")
+    l.learn("ctx", "b")
+    l.learn("ctx", "m")
+    l.learn("ctx2", "x")
+    l.learn("ctx2", "x")
+    l.learn("multi space", "c")
+    l.learn("multi space", "c")
+    assert_learned_after_parity(l, "ctx")
+    assert_learned_after_parity(l, "ctx2")
+    assert_learned_after_parity(l, "multi")
+    assert_learned_after_parity(l, "multi space")
+    assert_learned_after_parity(l, "missing")
+    let a = l.after("ctx")
+    assert a.len() == 2 && a[0] == "b" && a[1] == "z"
+    let b = l.after("ctx2")
+    assert b.len() == 1 && b[0] == "x"
+    let wide = l.after("multi")
+    assert wide.len() == 1 && wide[0] == "space c"
+    let deep = l.after("multi space")
+    assert deep.len() == 1 && deep[0] == "c"
+    l.learn("ctx", "m")
+    let tied = l.after("ctx")
+    assert tied.len() == 3 && tied[0] == "b" && tied[1] == "m" && tied[2] == "z"
+    l.learn("ctx", "m")
+    let top = l.after("ctx")
+    assert top.len() == 3 && top[0] == "m" && top[1] == "b" && top[2] == "z"
+    l.forget("m")
+    assert_learned_after_parity(l, "ctx")
+    assert l.after("ctx").len() == 2
+
+    let one = kb.nextword.new_learned()
+    one.learn("x", "y")
+    one.learn("x", "y")
+    assert one.after_buckets.len() == 1
+    one.forget("y")
+    assert one.after("x").len() == 0
+    assert one.after_buckets.len() == 0
+
+    let manual = kb.nextword.new_learned()
+    manual.pairs.insert("m a", 2u64)
+    manual.pairs.insert("m b", 2u64)
+    kb.nextword.Learned.rebuild_after_index(mut manual)
+    assert_learned_after_parity(manual, "m")
+    assert manual.after("m").len() == 2
+}
+
+test "learned after buckets stay in sync across decay trim capture undo redo" {
+    let l = kb.nextword.new_learned()
+    for _ in 0..4 {
+        l.learn("ctx", "a")
+    }
+    for _ in 0..4 {
+        l.learn("ctx", "b")
+    }
+    for _ in 0..4 {
+        l.learn("ctx", "c")
+    }
+    assert_learned_after_parity(l, "ctx")
+    let before = l.after("ctx")
+    assert before.len() == 3 && before[0] == "a" && before[1] == "b" && before[2] == "c"
+    l.tick = kb.nextword.DECAY_EVERY - 1
+    kb.nextword.begin_capture(mut l)
+    l.learn("ctx", "d")
+    l.learn("ctx", "d")
+    assert_learned_after_parity(l, "ctx")
+    let after_decay = l.after("ctx")
+    assert after_decay.len() == 4
+    assert after_decay[0] == "a" && after_decay[1] == "b" && after_decay[2] == "c" && after_decay[3] == "d"
+    let u = kb.nextword.take_capture(mut l)
+    kb.nextword.apply_undo(mut l, u)
+    assert_learned_after_parity(l, "ctx")
+    let restored = l.after("ctx")
+    assert restored.len() == 3 && restored[0] == "a" && restored[1] == "b" && restored[2] == "c"
+    kb.nextword.apply_redo(mut l, u)
+    assert_learned_after_parity(l, "ctx")
+    let redone = l.after("ctx")
+    assert redone.len() == 4 && redone[3] == "d"
+
+    let t = kb.nextword.new_learned()
+    let i: u64 = 0
+    while i < 6 {
+        t.learn("c", "w${i}")
+        t.learn("c", "w${i}")
+        i += 1
+    }
+    assert_learned_after_parity(t, "c")
+    kb.nextword.Learned.trim(mut t, 4)
+    assert_learned_after_parity(t, "c")
+    assert t.after("c").len() == 3
+}
+
+test "learned after buckets rebuild after state serialization and legacy load" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        k.ru_next.learned.learn("я", "хочу")
+        k.ru_next.learned.learn("я", "хочу")
+        k.ru_next.learned.learn("я", "хочу")
+        k.ru_next.learned.learn("я", "знаю")
+        let state = kb.persist.serialize(k)
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
+        assert kb.persist.apply(mut k2, state)
+        assert_learned_after_parity(k2.ru_next.learned, "я")
+        let after_state = k2.ru_next.learned.after("я")
+        assert after_state.len() == 2 && after_state[0] == "хочу" && after_state[1] == "знаю"
+
+        let legacy = "betterkb-state\t1\nlearned_tick\tru\t7\nlearned_ru\tя хочу\t2\nlearned_ru\tя знаю\t1\nlearned_ru\ta b c\t2\n"
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
+        assert kb.persist.apply(mut k3, legacy)
+        assert_learned_after_parity(k3.ru_next.learned, "я")
+        assert_learned_after_parity(k3.ru_next.learned, "a b")
+        assert_learned_after_parity(k3.ru_next.learned, "a")
+        let after_legacy = k3.ru_next.learned.after("я")
+        assert after_legacy.len() == 2 && after_legacy[0] == "хочу" && after_legacy[1] == "знаю"
+        let after_legacy_deep = k3.ru_next.learned.after("a b")
+        assert after_legacy_deep.len() == 1 && after_legacy_deep[0] == "c"
+    }
 }

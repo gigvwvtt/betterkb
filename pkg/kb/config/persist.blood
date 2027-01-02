@@ -451,6 +451,8 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
         }
     }
     kb.nextword.trim_store(mut k.ngrams)
+    kb.nextword.Learned.rebuild_after_index(mut k.ru_next.learned)
+    kb.nextword.Learned.rebuild_after_index(mut k.en_next.learned)
     if blocked_changed {
         kb.keyboard.after_blocked_words_changed(mut k)
     }
