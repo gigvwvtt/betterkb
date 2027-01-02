@@ -32,6 +32,7 @@ touch or swipe corpus is copied into the repository.
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
 | `autocorrect_feedback_eval.blood` | Report-only deterministic replay for opt-in correction feedback: revert suppresses a repeat, accepted evidence boosts the next use, incognito and no-learning fields write nothing, decay/LRU bounds, and empty-feedback legacy/unified parity. Reads `pkg/kb/eval/fixtures/feedback_replay.tsv` and prints stable `autocorrect_feedback_eval key=value` lines. |
 | `noise_habits_eval.blood` | Report-only deterministic synthetic replay for opt-in adaptive tap noise habits: high-noise training tightens noisy gate decisions, revert counters tighten conservatively and accepted-only counters stay neutral, low-noise parity and protected negatives are preserved, privacy/incognito/no-learning/language/trim/state-load/learned-clear/disable clearing, window/counter bounds and decay, history undo/redo rollback, and debug-only/release-silent logging. Prints stable `noise_habits_eval key=value` lines for legacy and unified modes. |
+| `tap_sim.blood`, `tap_sim_tests.blood` | Opt-in synthetic tap simulation for the external eval suite: `--tap-sim off|center|noise:<radius>|bias:<dx>:<dy>:<radius>` types each eligible target token through production `tap_key_at` with rotating `noise_offset` and optional fixed bias, so the spatial gate, shape-likelihood evaluator and word-tap state see real `word_tap_x`/`word_tap_y`. Default `off` keeps the plain `set_text` path. Emits counts-only `ext_tap_sim_config`, `ext_tap_sim_taps`, `ext_tap_sim_gate`, `ext_tap_sim_state`, `ext_tap_sim_shape`, `ext_tap_sim_skip` and `ext_tap_sim_outcome` lines. Knob for matrix sweeps: `--tap-sim` profile, default `off`, radius range `0.0..2.0`, bias range `-2.0..2.0`; activation is reported by `ext_tap_sim_gate active`/`samples` and `ext_tap_sim_shape term_nonzero`, and a zero-activation run is `MECHANISM_NOT_ACTIVE`. |
 | `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences, clean-room protected negatives and expanded context/hard-negative fixtures: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval plus committed v2 context typo fixture parser/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`, `ext_context_v2_split`, `ext_context_v2_tuning`, `ext_negative_eval`, `ext_negative_summary`, `ext_hard_negative_eval`, `ext_hard_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total`, `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`, `ext_scoring_diag` and `ext_nextword_eval key=value` lines. |
 | `scoring_diag.blood` | Bounded counts-only aggregation of debug-only unified scoring events for report-only evaluation: parses `src=autocorrect ev=scoring_decision` and the matching final `ev=decision` gate, then emits `ext_scoring_diag` lines grouped by scope, language, family, deterministic split and outcome. Fields cover candidate counts, accepted gates, context terms and floor/OOV counts, margin and rival pass counts, means and fixed-bucket histograms. No raw word text. |
 | `candidate_score_audit.blood` | Bounded counts-only candidate scoring/filter/final-gate attribution for both legacy and unified reports. Parses debug-only `ev=decision`, `ev=calibration` and `ev=candidate_trace` lines for typo, context, context-v2 typo/negative and protected/hard-negative rows and emits `ext_candidate_score_audit` lines for `dev`/`val`/`devval` splits only. Fixed axes cover final gate, gate family, target candidate trace/winner state, candidate source/type, correction class, typed class/length, shape guard, candidate raw touch cost, context activity/length/spatial cross-tabs, threshold/evidence/rival pass, score margins/ratios and scoring components. Raw typed, expected and candidate text never enters output. |
@@ -279,6 +280,60 @@ event records `pre_tier2_gate`, `pre_tier2_reason`, `pre_tier2_word` and
 `sentence_hash(domain<TAB>kind<TAB>typed<TAB>expected, "betterkb-eval-split-v1") % 100`
 with `<60` dev, `<80` val, else test; the original 442 rows and manifest file
 hash are unchanged, and the `test` split must never be used for tuning.
+
+### Tap-aware external eval simulation
+
+By default `eval external` sets the full editor buffer with `set_text`, which
+clears `word_tap_x`/`word_tap_y`; tap-dependent gates therefore see empty taps
+and bypass. The opt-in `--tap-sim PROFILE` flag switches evaluated target
+tokens (typo rows, context and context-v2 targets, protected and hard negatives,
+and existing negative cases) onto the production tap path:
+
+| Profile | Behavior |
+|---|---|
+| `off` | Default when the flag is omitted. Plain `set_text` path, no tap coordinates, no tap diagnostics. An explicit `--tap-sim off` still emits only the `ext_tap_sim_config` line for the sweep matrix. |
+| `center` | Each target token is typed through `tap_key_at` at exact key centers (`dx=0, dy=0`, radius `0`). |
+| `noise:<radius>` | Rotating deterministic `noise_offset(radius, i)` offsets per character; `radius` is in [0, 2.0] key-spacing units. |
+| `bias:<dx>:<dy>:<radius>` | Fixed normalized bias `(dx, dy)` plus rotating noise; bias is within [-2.0, 2.0]. |
+
+Context rows keep the existing context prefix: the prefix (or prefix plus
+space for context-v2) is set with `set_text` first, then only the target token
+is tapped, so `word_tap_x`/`word_tap_y` length equals the typed token length
+and the context before the target stays unchanged. Unsupported tokens
+(punctuation, hyphen, apostrophe, uppercase, or a letter with no layout
+geometry) are skipped with a counts-only `ext_tap_sim_skip reason=...` line
+instead of silently falling back. Emitted diagnostics are counts-only:
+
+- `ext_tap_sim_config profile= mode= radius= bias_x= bias_y= default_off=false`
+  is emitted only when `--tap-sim` is explicit; `default_off=false` marks an
+  explicit flag run rather than the implicit default path.
+- `ext_tap_sim_taps lang= scope= split= rows= taps=`
+- `ext_tap_sim_gate lang= scope= split= active= samples= allowed= blocked= bypass=`
+  where `active` counts rows whose gate consumed real tap coordinates and
+  `samples` is the number of taps supplied to the gate.
+- `ext_tap_sim_state lang= scope= split= tap_bias_active= tap_bias_samples=
+  tap_geometry_enabled= tap_geometry_active= tap_geometry_labels=
+  tap_geometry_used_rows= noise_habits_enabled= noise_habits_active=
+  noise_habits_samples= noise_habits_used_rows=`
+- `ext_tap_sim_shape lang= scope= split= rows= integration=absent status_ok=
+  status_empty= status_length_mismatch= status_too_long= status_no_geometry=
+  matched_letters= skipped_letters= term_nonzero= term_zero=`
+  The shape row reports the pure `shape_likelihood_eval` result over the
+  supplied taps; on this branch the shape term is not wired into production
+  scoring, so `integration=absent` is explicit.
+- `ext_tap_sim_skip lang= scope= split= reason= count=` for `non_letter`,
+  `uppercase`, `missing_letter`, `empty` and `tap_length_mismatch`.
+- `ext_tap_sim_outcome lang= scope= split= rows= target_delivered=
+  wrong_rewrite= kept= negative_preserved= false_correction= other=` with
+  folded-ё equality counted as `target_delivered`.
+
+External eval keyboards remain incognito and start with fresh tap state, so
+tap bias, per-key geometry and noise habits stay inactive there (the existing
+separate `tap_bias_eval`, `tap_geometry_eval` and `noise_habits_eval` sweeps
+train and exercise them). The tap-sim tests verify the observation path
+activates those states on a learning-enabled keyboard, while the external eval
+lines report their live state honestly. No raw typed, expected or candidate
+text appears in any `ext_tap_sim_*` line and no runtime logging is added.
 `ext_context_typo_eval` and `ext_context_typo_family` lines report the
 deterministic evaluation-only context fixture generated in Blood from the
 pinned Tatoeba held-out sentences (`betterkb-context-typo-v1`, first 40

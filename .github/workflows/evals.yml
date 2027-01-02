@@ -17,6 +17,7 @@ on:
           - guard
           - replays
           - latency
+          - tap_sim
 
 permissions: {}
 
@@ -514,4 +515,81 @@ jobs:
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data
         run: python3 tools/ci/cli_perf.py ./build/betterkb --runs 3 --summary "$GITHUB_STEP_SUMMARY" --json cli-perf.json
+
+
+  tap_sim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    if: inputs.suite == 'all' || inputs.suite == 'tap_sim'
+    needs: prep
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: off
+            profile: "off"
+          - key: center
+            profile: "center"
+          - key: noise-031
+            profile: "noise:0.31"
+          - key: noise-060
+            profile: "noise:0.60"
+          - key: bias-025-031
+            profile: "bias:0.25:0.0:0.31"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download eval build artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: betterkb-evals-build
+          path: build
+
+      - name: Verify eval build artifact
+        run: |
+          set -euo pipefail
+          test -f build/betterkb
+          test -d build/data
+          chmod +x build/betterkb
+
+      - name: Tap-aware external eval simulation (report-only)
+        env:
+          TAP_SIM_PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          specs="legacy:default:legacy unified:default:unified-default unified:raw_s035:unified-raw_s035 unified:evshort2:unified-evshort2"
+          {
+            echo "## Tap-aware external eval simulation profile=${TAP_SIM_PROFILE}"
+            echo '```'
+            for spec in $specs; do
+              mode=${spec%%:*}
+              rest=${spec#*:}
+              variant=${rest%%:*}
+              label=${rest#*:}
+              echo "tap_sim_section profile=${TAP_SIM_PROFILE} mode=${mode} variant=${variant} label=${label}"
+              start=$(date +%s%N)
+              timeout 300 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant "$variant" --tap-sim "$TAP_SIM_PROFILE" > "tap-sim-${label}-${TAP_SIM_PROFILE//:/_}.log"
+              end=$(date +%s%N)
+              echo "tap_sim_timing profile=${TAP_SIM_PROFILE} mode=${mode} variant=${variant} label=${label} eval_external_ms=$(((end - start) / 1000000))"
+              log="tap-sim-${label}-${TAP_SIM_PROFILE//:/_}.log"
+              grep -E '^ext_tap_sim_config |^ext_tap_sim_(taps|gate|state|shape|outcome|skip) .* split=(dev|val) ' "$log" || true
+              grep -E '^ext_typo_eval lang=ru group=(split:dev|split:val) |^ext_typo_partition_eval lang=ru group=(split:dev|split:val) ' "$log" || true
+              grep -E '^ext_context_v2_(split|family) lang=(ru|en) .*split=(dev|val) ' "$log" || true
+              grep -E '^ext_negative_eval lang=(ru|en) group=all split=(dev|val) category=all ' "$log" || true
+              grep -E '^ext_hard_negative_eval lang=(ru|en) group=all split=(dev|val) category=all ' "$log" || true
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" "tap-sim-summary-${TAP_SIM_PROFILE//:/_}.log"
+
+      - name: Upload tap-sim eval logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-tap-sim-${{ matrix.key }}
+          path: |
+            tap-sim-*.log
+          retention-days: 14
+          if-no-files-found: warn
 

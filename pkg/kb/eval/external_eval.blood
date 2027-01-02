@@ -1109,7 +1109,8 @@ fn ext_q6_vocab_has(k: kb.keyboard.Keyboard, word: str) -> bool {
     }
 }
 
-pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>, capture: bool) -> (Vec<ExtTypoResult>, Vec<ExtKeptAttr>, Vec<ExtCoverageSample>, Vec<ExtScoringSample>, Vec<ExtCandidateScoreAuditSample>) {
+pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>, capture: bool, sim: TapSimConfig, mut collect: TapSimCollector) -> (Vec<ExtTypoResult>, Vec<ExtKeptAttr>, Vec<ExtCoverageSample>, Vec<ExtScoringSample>, Vec<ExtCandidateScoreAuditSample>) {
+    let tap_on = tap_sim_is_on(sim)
     let out: Vec<ExtTypoResult> = []
     let attrs: Vec<ExtKeptAttr> = []
     let coverage: Vec<ExtCoverageSample> = []
@@ -1158,7 +1159,28 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                 q6_vocab = true
             }
         }
-        k.editor.set_text(c.typed.clone())
+        if tap_on {
+            let reason = tap_sim_support_reason(k, c.typed.clone())
+            if !reason.is_empty() {
+                tap_sim_add_skip(mut collect, "ru", "typo", row_split.clone(), reason)
+                if capture {
+                    let _ = k.log.drain_lines()
+                }
+                continue
+            }
+            let taps = tap_sim_type_token(mut k, c.typed.clone(), sim)
+            let typed_len = kb.text.char_count(c.typed.clone())
+            if taps != typed_len || k.word_tap_x.len() != typed_len || k.word_tap_y.len() != typed_len {
+                tap_sim_add_skip(mut collect, "ru", "typo", row_split.clone(), "tap_length_mismatch")
+                if capture {
+                    let _ = k.log.drain_lines()
+                }
+                continue
+            }
+            tap_sim_record_pre_commit(mut k, mut collect, "ru", "typo", row_split.clone(), c.typed.clone(), taps)
+        } else {
+            k.editor.set_text(c.typed.clone())
+        }
         let did = kb.keyboard.commit_current_word(mut k)
         let actual = if did { k.editor.text.clone() } else { c.typed.clone() }
         let exact = if actual == c.expected { 1u64 } else { 0u64 }
@@ -1429,6 +1451,18 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                 })
             }
         }
+        if tap_on {
+            let tap_outcome = if folded == 1u64 {
+                "target_delivered"
+            } else if kept == 1u64 {
+                "kept"
+            } else if wrong == 1u64 {
+                "wrong_rewrite"
+            } else {
+                "other"
+            }
+            tap_sim_add_outcome(mut collect, "ru", "typo", row_split.clone(), tap_outcome)
+        }
         out.push(ExtTypoResult {
             domain: c.domain.clone(),
             kind: c.kind.clone(),
@@ -1458,7 +1492,9 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
 }
 
 pub fn evaluate_ext_typo_cases(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>) -> Vec<ExtTypoResult> {
-    let (out, _attrs, _coverage, _scoring, _audit) = evaluate_ext_typo_cases_attributed(mut k, cases, false)
+    let sim = tap_sim_off()
+    let collect = new_tap_sim_collector(sim)
+    let (out, _attrs, _coverage, _scoring, _audit) = evaluate_ext_typo_cases_attributed(mut k, cases, false, sim, mut collect)
     out
 }
 
@@ -2686,9 +2722,19 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
 }
 
 pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -> ExtTypoReport {
+    let sim = tap_sim_off()
+    let collect = new_tap_sim_collector(sim)
+    evaluate_ext_typo_configured(mut k, fixture, sim, mut collect)
+}
+
+pub fn evaluate_ext_typo_tap_sim(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture, sim: TapSimConfig, mut collect: TapSimCollector) -> ExtTypoReport {
+    evaluate_ext_typo_configured(mut k, fixture, sim, mut collect)
+}
+
+fn evaluate_ext_typo_configured(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture, sim: TapSimConfig, mut collect: TapSimCollector) -> ExtTypoReport {
     let scoring_mode = kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring)
     let pool_mode = ext_pool_mode_name(k.autocorrect_pool)
-    let (results, attrs, coverage, scoring_samples, score_audit) = evaluate_ext_typo_cases_attributed(mut k, fixture.cases.clone(), true)
+    let (results, attrs, coverage, scoring_samples, score_audit) = evaluate_ext_typo_cases_attributed(mut k, fixture.cases.clone(), true, sim, mut collect)
     let sensitivity = ext_build_policy_sensitivity(mut k, fixture.cases.clone(), results.clone(), attrs.clone())
     let report = build_ext_typo_report(fixture, results)
     report.partition_counts = ext_build_partition(report.results.clone())
@@ -4333,15 +4379,29 @@ pub fn load_ext_negative_fixture(path: str) -> (Vec<ExtNegativeCase>, ExtParseSt
 }
 
 pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, existing: Vec<kb.eval.EvalCase>) -> ExtNegativeReport {
-    evaluate_ext_negatives_capture(mut k, lang, cases, existing, false, "negative")
+    let sim = tap_sim_off()
+    let collect = new_tap_sim_collector(sim)
+    evaluate_ext_negatives_capture(mut k, lang, cases, existing, false, "negative", sim, mut collect)
 }
 
 pub fn evaluate_ext_hard_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>) -> ExtNegativeReport {
-    let no_existing: Vec<kb.eval.EvalCase> = []
-    evaluate_ext_negatives_capture(mut k, lang, cases, no_existing, true, "hard_negative")
+    let sim = tap_sim_off()
+    let collect = new_tap_sim_collector(sim)
+    let existing: Vec<kb.eval.EvalCase> = []
+    evaluate_ext_negatives_capture(mut k, lang, cases, existing, true, "hard_negative", sim, mut collect)
 }
 
-fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, existing: Vec<kb.eval.EvalCase>, capture_attr: bool, audit_scope: str) -> ExtNegativeReport {
+pub fn evaluate_ext_negatives_tap_sim(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, existing: Vec<kb.eval.EvalCase>, sim: TapSimConfig, mut collect: TapSimCollector) -> ExtNegativeReport {
+    evaluate_ext_negatives_capture(mut k, lang, cases, existing, false, "negative", sim, mut collect)
+}
+
+pub fn evaluate_ext_hard_negatives_tap_sim(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, sim: TapSimConfig, mut collect: TapSimCollector) -> ExtNegativeReport {
+    let no_existing: Vec<kb.eval.EvalCase> = []
+    evaluate_ext_negatives_capture(mut k, lang, cases, no_existing, true, "hard_negative", sim, mut collect)
+}
+
+fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, existing: Vec<kb.eval.EvalCase>, capture_attr: bool, audit_scope: str, sim: TapSimConfig, mut collect: TapSimCollector) -> ExtNegativeReport {
+    let tap_on = tap_sim_is_on(sim)
     let scoring_mode = kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring)
     let pool_mode = ext_pool_mode_name(k.autocorrect_pool)
     let attr_lang = lang.clone()
@@ -4362,16 +4422,37 @@ fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases:
         if c.lang != lang {
             continue
         }
+        let split = ext_word_split(lang, c.category.clone(), c.word.clone())
         reset_for_sweep(mut k)
-        k.editor.set_text(c.word.clone())
+        if tap_on {
+            let reason = tap_sim_support_reason(k, c.word.clone())
+            if !reason.is_empty() {
+                tap_sim_add_skip(mut collect, lang, audit_scope, split.clone(), reason)
+                let _ = k.log.drain_lines()
+                continue
+            }
+            let taps = tap_sim_type_token(mut k, c.word.clone(), sim)
+            let typed_len = kb.text.char_count(c.word.clone())
+            if taps != typed_len || k.word_tap_x.len() != typed_len || k.word_tap_y.len() != typed_len {
+                tap_sim_add_skip(mut collect, lang, audit_scope, split.clone(), "tap_length_mismatch")
+                let _ = k.log.drain_lines()
+                continue
+            }
+            tap_sim_record_pre_commit(mut k, mut collect, lang, audit_scope, split.clone(), c.word.clone(), taps)
+        } else {
+            k.editor.set_text(c.word.clone())
+        }
         let changed = kb.keyboard.commit_current_word(mut k)
         let actual = k.editor.text.clone()
         let kept = if !changed && actual == c.word { 1u64 } else { 0u64 }
         let false_correction = if kept == 0u64 { 1u64 } else { 0u64 }
+        if tap_on {
+            let tap_outcome = if kept == 1u64 { "negative_preserved" } else { "false_correction" }
+            tap_sim_add_outcome(mut collect, lang, audit_scope, split.clone(), tap_outcome)
+        }
         total_rows += 1
         kept_total += kept
         false_total += false_correction
-        let split = ext_word_split(lang, c.category.clone(), c.word.clone())
         let lines = k.log.drain_lines()
         let audit_outcome = if kept == 1u64 { "negative_safe" } else { "negative_false_correction" }
         score_audit.push(ext_candidate_score_audit_sample_from_lines(lines.clone(), audit_scope, attr_lang, c.category, split, attr_scoring, attr_pool, audit_outcome, ""))
@@ -4394,12 +4475,32 @@ fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases:
         }
         reset_for_sweep(mut k)
         let _ = k.log.drain_lines()
-        k.editor.set_text(c.typed.clone())
+        if tap_on {
+            let reason = tap_sim_support_reason(k, c.typed.clone())
+            if !reason.is_empty() {
+                tap_sim_add_skip(mut collect, lang, "negative_existing", "all", reason)
+                continue
+            }
+            let taps = tap_sim_type_token(mut k, c.typed.clone(), sim)
+            let typed_len = kb.text.char_count(c.typed.clone())
+            if taps != typed_len || k.word_tap_x.len() != typed_len || k.word_tap_y.len() != typed_len {
+                tap_sim_add_skip(mut collect, lang, "negative_existing", "all", "tap_length_mismatch")
+                let _ = k.log.drain_lines()
+                continue
+            }
+            tap_sim_record_pre_commit(mut k, mut collect, lang, "negative_existing", "all", c.typed.clone(), taps)
+        } else {
+            k.editor.set_text(c.typed.clone())
+        }
         let changed = kb.keyboard.commit_current_word(mut k)
         let _ = k.log.drain_lines()
         let actual = k.editor.text.clone()
         let kept = if !changed && actual == c.typed { 1u64 } else { 0u64 }
         let false_correction = if kept == 0u64 { 1u64 } else { 0u64 }
+        if tap_on {
+            let tap_outcome = if kept == 1u64 { "negative_preserved" } else { "false_correction" }
+            tap_sim_add_outcome(mut collect, lang, "negative_existing", "all", tap_outcome)
+        }
         existing_rows += 1
         existing_kept += kept
         existing_false += false_correction
@@ -4675,7 +4776,34 @@ fn ext_context_case_text(c: ExtContextCase) -> (str, u64) {
     (text, start)
 }
 
+fn ext_context_prefix_text(c: ExtContextCase) -> str {
+    let text = ""
+    let wi: u64 = 0
+    while wi < c.tok_index {
+        if wi > 0u64 {
+            text.push(" ")
+        }
+        text.push(c.words[wi])
+        wi += 1
+    }
+    if c.tok_index > 0u64 {
+        text.push(" ")
+    }
+    text
+}
+
 pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: ExtContextFixture) -> ExtContextReport {
+    let sim = tap_sim_off()
+    let collect = new_tap_sim_collector(sim)
+    evaluate_ext_context_configured(mut k, lang, fixture, sim, mut collect)
+}
+
+pub fn evaluate_ext_context_tap_sim(mut k: kb.keyboard.Keyboard, lang: str, fixture: ExtContextFixture, sim: TapSimConfig, mut collect: TapSimCollector) -> ExtContextReport {
+    evaluate_ext_context_configured(mut k, lang, fixture, sim, mut collect)
+}
+
+fn evaluate_ext_context_configured(mut k: kb.keyboard.Keyboard, lang: str, fixture: ExtContextFixture, sim: TapSimConfig, mut collect: TapSimCollector) -> ExtContextReport {
+    let tap_on = tap_sim_is_on(sim)
     let scoring_mode = kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring)
     let pool_mode = ext_pool_mode_name(k.autocorrect_pool)
     let results: Vec<ExtContextResult> = []
@@ -4701,8 +4829,28 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
     for c in fixture.cases.clone() {
         reset_for_sweep(mut k)
         let expected_lc = kb.text.lower(c.expected_token.clone())
-        let built = ext_context_case_text(c)
-        k.editor.set_text(built.0)
+        let row_split = ext_context_split(lang, c.sent_id.clone(), c.family.clone(), c.typed_token.clone())
+        let built = ext_context_case_text(c.clone())
+        if tap_on {
+            let reason = tap_sim_support_reason(k, c.typed_token.clone())
+            if !reason.is_empty() {
+                tap_sim_add_skip(mut collect, lang, "context", row_split.clone(), reason)
+                let _ = k.log.drain_lines()
+                continue
+            }
+            let prefix = ext_context_prefix_text(c.clone())
+            k.editor.set_text(prefix)
+            let taps = tap_sim_type_token(mut k, c.typed_token.clone(), sim)
+            let typed_len = kb.text.char_count(c.typed_token.clone())
+            if taps != typed_len || k.word_tap_x.len() != typed_len || k.word_tap_y.len() != typed_len {
+                tap_sim_add_skip(mut collect, lang, "context", row_split.clone(), "tap_length_mismatch")
+                let _ = k.log.drain_lines()
+                continue
+            }
+            tap_sim_record_pre_commit(mut k, mut collect, lang, "context", row_split.clone(), c.typed_token.clone(), taps)
+        } else {
+            k.editor.set_text(built.0)
+        }
         let _ = kb.keyboard.commit_current_word(mut k)
         let raw_lines = k.log.drain_lines()
         let scoring_lines: Vec<str> = if diag_enabled {
@@ -4752,7 +4900,6 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
         let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(expected_lc.clone()) { 1u64 } else { 0u64 }
         let kept_flag = if actual == c.typed_token { 1u64 } else { 0u64 }
         let wrong_flag = if folded == 0u64 && actual != c.typed_token { 1u64 } else { 0u64 }
-        let row_split = ext_context_split(lang, c.sent_id.clone(), c.family.clone(), c.typed_token.clone())
         if c.negative {
             if actual != c.typed_token {
                 mut_untouched_changed += 1
@@ -4836,6 +4983,20 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
         let key = "${c.family}\t${neg_state}"
         let old: u64 = counts.lookup(key.clone()) ?? 0
         counts.insert(key, old + 1)
+        if tap_on {
+            let tap_outcome = if c.negative {
+                if actual != c.typed_token { "false_correction" } else { "negative_preserved" }
+            } else if folded == 1u64 {
+                "target_delivered"
+            } else if wrong_flag == 1u64 {
+                "wrong_rewrite"
+            } else if kept_flag == 1u64 {
+                "kept"
+            } else {
+                "other"
+            }
+            tap_sim_add_outcome(mut collect, lang, "context", row_split.clone(), tap_outcome)
+        }
         results.push(ExtContextResult {
             lang: lang.clone()
             family: c.family.clone()
@@ -5087,6 +5248,17 @@ pub fn ext_context_v2_fixture_sha256(cases: Vec<ExtContextV2Case>) -> str {
 }
 
 pub fn evaluate_ext_context_v2(mut k: kb.keyboard.Keyboard, lang: str, fixture: ExtContextV2Fixture) -> ExtContextV2Report {
+    let sim = tap_sim_off()
+    let collect = new_tap_sim_collector(sim)
+    evaluate_ext_context_v2_configured(mut k, lang, fixture, sim, mut collect)
+}
+
+pub fn evaluate_ext_context_v2_tap_sim(mut k: kb.keyboard.Keyboard, lang: str, fixture: ExtContextV2Fixture, sim: TapSimConfig, mut collect: TapSimCollector) -> ExtContextV2Report {
+    evaluate_ext_context_v2_configured(mut k, lang, fixture, sim, mut collect)
+}
+
+fn evaluate_ext_context_v2_configured(mut k: kb.keyboard.Keyboard, lang: str, fixture: ExtContextV2Fixture, sim: TapSimConfig, mut collect: TapSimCollector) -> ExtContextV2Report {
+    let tap_on = tap_sim_is_on(sim)
     let scoring_mode = kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring)
     let pool_mode = ext_pool_mode_name(k.autocorrect_pool)
     let results: Vec<ExtContextV2Result> = []
@@ -5104,7 +5276,26 @@ pub fn evaluate_ext_context_v2(mut k: kb.keyboard.Keyboard, lang: str, fixture: 
     for c in fixture.cases.clone() {
         reset_for_sweep(mut k)
         let text = "${c.prefix} ${c.typed_token}"
-        k.editor.set_text(text)
+        if tap_on {
+            let reason = tap_sim_support_reason(k, c.typed_token.clone())
+            if !reason.is_empty() {
+                tap_sim_add_skip(mut collect, lang, "context_v2", c.split.clone(), reason)
+                let _ = k.log.drain_lines()
+                continue
+            }
+            let prefix = "${c.prefix} "
+            k.editor.set_text(prefix)
+            let taps = tap_sim_type_token(mut k, c.typed_token.clone(), sim)
+            let typed_len = kb.text.char_count(c.typed_token.clone())
+            if taps != typed_len || k.word_tap_x.len() != typed_len || k.word_tap_y.len() != typed_len {
+                tap_sim_add_skip(mut collect, lang, "context_v2", c.split.clone(), "tap_length_mismatch")
+                let _ = k.log.drain_lines()
+                continue
+            }
+            tap_sim_record_pre_commit(mut k, mut collect, lang, "context_v2", c.split.clone(), c.typed_token.clone(), taps)
+        } else {
+            k.editor.set_text(text)
+        }
         let _ = kb.keyboard.commit_current_word(mut k)
         let row_lines = k.log.drain_lines()
         let target_bounds = kb.keyboard.current_word_bounds(k)
@@ -5143,6 +5334,20 @@ pub fn evaluate_ext_context_v2(mut k: kb.keyboard.Keyboard, lang: str, fixture: 
         }
         if c.negative {
             mut_negative_changed += neg_change
+        }
+        if tap_on {
+            let tap_outcome = if c.negative {
+                if neg_change == 1u64 { "false_correction" } else { "negative_preserved" }
+            } else if folded == 1u64 {
+                "target_delivered"
+            } else if wrong_flag == 1u64 {
+                "wrong_rewrite"
+            } else if kept_flag == 1u64 {
+                "kept"
+            } else {
+                "other"
+            }
+            tap_sim_add_outcome(mut collect, lang, "context_v2", c.split.clone(), tap_outcome)
         }
         results.push(ExtContextV2Result {
             lang: c.lang.clone()
