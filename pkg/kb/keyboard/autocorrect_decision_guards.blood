@@ -1,0 +1,598 @@
+namespace kb.keyboard
+
+// Declarative guard and decision taxonomy for the autocorrect pipeline.
+// This file is descriptive only: it does not wire the engine or change any
+// production default. Guard ids carry stable snake_case names and metadata
+// for phase, experiment toggle, scoring mode and decision path. Outputs
+// contain only synthetic ids, counts, enums and hashes; raw user text never
+// enters this taxonomy.
+
+@derive(Copy, Eq)
+pub enum GuardId {
+    EntryPolicy
+    WordShape
+    PrecheckEmpty
+    UserFixed
+    TypoGuard
+    UrlGuard
+    SpatialGate
+    TapBias
+    TapGeometry
+    NoiseHabits
+    KnownGuard
+    LearnedChoice
+    BlockedWord
+    CandidateGuard
+    PrefixLossGuard
+    PhraseGuard
+    FeedbackSuppression
+    MorphologyShape
+    MorphologyEarly
+    MorphologyCandidate
+    KnownMorphKeep
+    MorphologyPost
+    MorphologyLexicon
+    MorphologyRules
+    MorphologyYo
+    MorphologyVerbGuard
+    MorphologyOovStrict
+    KnownValid
+    KnownShort
+    KnownWeak
+    KnownRare
+    LengthDiff
+    CostLimit
+    CandidateRank
+    CandidateFrequency
+    DistantEdits
+    LowConfidence
+    WeakEvidence
+    ProperLikeOov
+    ShortLengthEdit
+    RivalMargin
+    UnifiedBelowMargin
+    UnifiedRivalMargin
+    EvidenceGuard
+    SafetyGuard
+    LegacyContextResolution
+    ContextContribution
+}
+
+@derive(Copy, Eq)
+pub enum GuardPhase {
+    Entry
+    Precheck
+    TapSpatial
+    Dispatch
+    CandidateGuard
+    Morphology
+    ScoringPolicy
+    PostSelection
+    Safety
+    Context
+}
+
+@derive(Copy, Eq)
+pub enum GuardVerdict {
+    Allow
+    Keep(KeepReason)
+    Redirect(GuardId)
+    Drop(KeepReason)
+}
+
+@derive(Copy, Eq)
+pub enum OutcomeClass {
+    Ok
+    Kept
+    Wrong
+    NegativeKept
+    FalseCorrection
+}
+
+@derive(Copy, Eq)
+pub enum GuardPath {
+    Staged
+    Deferred
+}
+
+pub const GUARD_MASK_WORDS: u64 = 2
+pub const GUARD_MASK_BITS: u64 = 128
+pub const GUARD_COUNT: u64 = 47
+
+pub const GUARD_ORDER: [GuardId; 47] = [
+    GuardId.EntryPolicy,
+    GuardId.WordShape,
+    GuardId.PrecheckEmpty,
+    GuardId.UserFixed,
+    GuardId.TypoGuard,
+    GuardId.UrlGuard,
+    GuardId.SpatialGate,
+    GuardId.TapBias,
+    GuardId.TapGeometry,
+    GuardId.NoiseHabits,
+    GuardId.KnownGuard,
+    GuardId.LearnedChoice,
+    GuardId.BlockedWord,
+    GuardId.CandidateGuard,
+    GuardId.PrefixLossGuard,
+    GuardId.PhraseGuard,
+    GuardId.FeedbackSuppression,
+    GuardId.MorphologyShape,
+    GuardId.MorphologyEarly,
+    GuardId.MorphologyCandidate,
+    GuardId.KnownMorphKeep,
+    GuardId.MorphologyPost,
+    GuardId.MorphologyLexicon,
+    GuardId.MorphologyRules,
+    GuardId.MorphologyYo,
+    GuardId.MorphologyVerbGuard,
+    GuardId.MorphologyOovStrict,
+    GuardId.KnownValid,
+    GuardId.KnownShort,
+    GuardId.KnownWeak,
+    GuardId.KnownRare,
+    GuardId.LengthDiff,
+    GuardId.CostLimit,
+    GuardId.CandidateRank,
+    GuardId.CandidateFrequency,
+    GuardId.DistantEdits,
+    GuardId.LowConfidence,
+    GuardId.WeakEvidence,
+    GuardId.ProperLikeOov,
+    GuardId.ShortLengthEdit,
+    GuardId.RivalMargin,
+    GuardId.UnifiedBelowMargin,
+    GuardId.UnifiedRivalMargin,
+    GuardId.EvidenceGuard,
+    GuardId.SafetyGuard,
+    GuardId.LegacyContextResolution,
+    GuardId.ContextContribution,
+]
+
+@derive(Copy, Eq)
+pub struct GuardMask {
+    pub words: [u64; 2]
+}
+
+pub struct GuardDescriptor {
+    pub id: GuardId
+    pub name: str
+    pub phase: GuardPhase
+    pub toggle: str
+    pub legacy: bool
+    pub unified: bool
+    pub staged: bool
+    pub deferred: bool
+}
+
+pub struct DecisionTrace {
+    pub guard_mask: GuardMask
+    pub outcome: OutcomeClass
+    pub final_gate: str
+    pub stage: str
+    pub pipeline: str
+    pub source: str
+    pub winner_id: u64
+    pub runner_up_id: u64
+    pub candidate_count: u64
+    pub tie_break: str
+}
+
+pub fn guard_phase_name(phase: GuardPhase) -> str {
+    match phase {
+        .Entry => "entry"
+        .Precheck => "precheck"
+        .TapSpatial => "tap_spatial"
+        .Dispatch => "dispatch"
+        .CandidateGuard => "candidate_guard"
+        .Morphology => "morphology"
+        .ScoringPolicy => "scoring_policy"
+        .PostSelection => "post_selection"
+        .Safety => "safety"
+        .Context => "context"
+    }
+}
+
+pub fn guard_path_name(path: GuardPath) -> str {
+    match path {
+        .Staged => "staged"
+        .Deferred => "deferred"
+    }
+}
+
+pub fn outcome_class_name(outcome: OutcomeClass) -> str {
+    match outcome {
+        .Ok => "ok"
+        .Kept => "kept"
+        .Wrong => "wrong"
+        .NegativeKept => "negative_kept"
+        .FalseCorrection => "false_correction"
+    }
+}
+
+pub fn guard_verdict_kind_name(verdict: GuardVerdict) -> str {
+    match verdict {
+        .Allow => "allow"
+        .Keep(_) => "keep"
+        .Redirect(_) => "redirect"
+        .Drop(_) => "drop"
+    }
+}
+
+pub fn guard_verdict_detail(verdict: GuardVerdict) -> str {
+    match verdict {
+        .Allow => "allow"
+        .Keep(reason) => "keep:${keep_reason_name(reason)}"
+        .Redirect(id) => "redirect:${guard_id_name(id)}"
+        .Drop(reason) => "drop:${keep_reason_name(reason)}"
+    }
+}
+
+pub fn guard_id_index(id: GuardId) -> u64 {
+    match id {
+        .EntryPolicy => 0u64
+        .WordShape => 1u64
+        .PrecheckEmpty => 2u64
+        .UserFixed => 3u64
+        .TypoGuard => 4u64
+        .UrlGuard => 5u64
+        .SpatialGate => 6u64
+        .TapBias => 7u64
+        .TapGeometry => 8u64
+        .NoiseHabits => 9u64
+        .KnownGuard => 10u64
+        .LearnedChoice => 11u64
+        .BlockedWord => 12u64
+        .CandidateGuard => 13u64
+        .PrefixLossGuard => 14u64
+        .PhraseGuard => 15u64
+        .FeedbackSuppression => 16u64
+        .MorphologyShape => 17u64
+        .MorphologyEarly => 18u64
+        .MorphologyCandidate => 19u64
+        .KnownMorphKeep => 20u64
+        .MorphologyPost => 21u64
+        .MorphologyLexicon => 22u64
+        .MorphologyRules => 23u64
+        .MorphologyYo => 24u64
+        .MorphologyVerbGuard => 25u64
+        .MorphologyOovStrict => 26u64
+        .KnownValid => 27u64
+        .KnownShort => 28u64
+        .KnownWeak => 29u64
+        .KnownRare => 30u64
+        .LengthDiff => 31u64
+        .CostLimit => 32u64
+        .CandidateRank => 33u64
+        .CandidateFrequency => 34u64
+        .DistantEdits => 35u64
+        .LowConfidence => 36u64
+        .WeakEvidence => 37u64
+        .ProperLikeOov => 38u64
+        .ShortLengthEdit => 39u64
+        .RivalMargin => 40u64
+        .UnifiedBelowMargin => 41u64
+        .UnifiedRivalMargin => 42u64
+        .EvidenceGuard => 43u64
+        .SafetyGuard => 44u64
+        .LegacyContextResolution => 45u64
+        .ContextContribution => 46u64
+    }
+}
+
+pub fn guard_id_at(index: u64) -> Option<GuardId> {
+    if index >= GUARD_ORDER.len() {
+        .None
+    } else {
+        .Some(GUARD_ORDER[index])
+    }
+}
+
+pub fn guard_id_name(id: GuardId) -> str {
+    let d = guard_descriptor(id)
+    d.name.clone()
+}
+
+fn guard_descriptor_new(id: GuardId, name: str, phase: GuardPhase, toggle: str, legacy: bool, unified: bool, staged: bool, deferred: bool) -> GuardDescriptor {
+    GuardDescriptor {
+        id: id
+        name: name.clone()
+        phase: phase
+        toggle: toggle.clone()
+        legacy: legacy
+        unified: unified
+        staged: staged
+        deferred: deferred
+    }
+}
+
+pub fn guard_descriptor(id: GuardId) -> GuardDescriptor {
+    match id {
+        .EntryPolicy => guard_descriptor_new(
+            .EntryPolicy, "entry_policy", .Entry, "", true, true, true, true,
+        )
+        .WordShape => guard_descriptor_new(
+            .WordShape, "shape_guard", .Precheck, "word_shape_guard", true, true, true, true,
+        )
+        .PrecheckEmpty => guard_descriptor_new(
+            .PrecheckEmpty, "precheck_empty", .Precheck, "", true, true, true, true,
+        )
+        .UserFixed => guard_descriptor_new(
+            .UserFixed, "user_fixed", .Precheck, "user_fixed_guard", true, true, true, true,
+        )
+        .TypoGuard => guard_descriptor_new(
+            .TypoGuard, "typo_guard", .Precheck, "typo_guard", true, true, true, true,
+        )
+        .UrlGuard => guard_descriptor_new(
+            .UrlGuard, "url_or_path", .Precheck, "url_guard", true, true, true, true,
+        )
+        .SpatialGate => guard_descriptor_new(
+            .SpatialGate, "spatial_gate", .TapSpatial, "spatial_gate", true, true, true, true,
+        )
+        .TapBias => guard_descriptor_new(
+            .TapBias, "tap_bias", .TapSpatial, "tap_bias", true, true, true, true,
+        )
+        .TapGeometry => guard_descriptor_new(
+            .TapGeometry, "tap_geometry", .TapSpatial, "tap_geometry", true, true, true, true,
+        )
+        .NoiseHabits => guard_descriptor_new(
+            .NoiseHabits, "noise_habits", .TapSpatial, "noise_habits", true, true, true, true,
+        )
+        .KnownGuard => guard_descriptor_new(
+            .KnownGuard, "known_guard", .Dispatch, "known_guard", true, true, true, false,
+        )
+        .LearnedChoice => guard_descriptor_new(
+            .LearnedChoice, "learned_choice", .Dispatch, "", true, true, true, true,
+        )
+        .BlockedWord => guard_descriptor_new(
+            .BlockedWord, "blocked", .CandidateGuard, "blocked_guard", true, true, true, true,
+        )
+        .CandidateGuard => guard_descriptor_new(
+            .CandidateGuard, "candidate_guard", .CandidateGuard, "multiword_guard", true, true, true, true,
+        )
+        .PrefixLossGuard => guard_descriptor_new(
+            .PrefixLossGuard, "prefix_loss_guard", .CandidateGuard, "prefix_guard", true, true, true, true,
+        )
+        .PhraseGuard => guard_descriptor_new(
+            .PhraseGuard, "phrase_guard", .CandidateGuard, "phrase_guard", true, true, true, true,
+        )
+        .FeedbackSuppression => guard_descriptor_new(
+            .FeedbackSuppression, "feedback_suppressed", .CandidateGuard, "feedback", true, true, true, true,
+        )
+        .MorphologyShape => guard_descriptor_new(
+            .MorphologyShape, "shape_morph_guard", .Morphology, "morphology_guard", true, true, true, true,
+        )
+        .MorphologyEarly => guard_descriptor_new(
+            .MorphologyEarly, "morph_early", .Morphology, "morphology_early_guard", true, true, true, false,
+        )
+        .MorphologyCandidate => guard_descriptor_new(
+            .MorphologyCandidate, "morph_candidate", .Morphology, "morphology_guard", true, true, true, true,
+        )
+        .KnownMorphKeep => guard_descriptor_new(
+            .KnownMorphKeep, "morph_known_keep", .Morphology, "known_morph_guard", true, true, true, false,
+        )
+        .MorphologyPost => guard_descriptor_new(
+            .MorphologyPost, "morph_post_candidate", .Morphology, "morphology_post_guard", true, true, true, true,
+        )
+        .MorphologyLexicon => guard_descriptor_new(
+            .MorphologyLexicon, "morph_lexicon", .Morphology, "morph_lexicon", true, true, true, true,
+        )
+        .MorphologyRules => guard_descriptor_new(
+            .MorphologyRules, "morph_rules", .Morphology, "morph_rules", true, true, true, true,
+        )
+        .MorphologyYo => guard_descriptor_new(
+            .MorphologyYo, "morph_yo", .Morphology, "morph_yo", true, true, true, true,
+        )
+        .MorphologyVerbGuard => guard_descriptor_new(
+            .MorphologyVerbGuard, "verb_guard", .Morphology, "verb_guard", true, true, true, true,
+        )
+        .MorphologyOovStrict => guard_descriptor_new(
+            .MorphologyOovStrict, "morph_oov_strict", .Morphology, "morph_variant", true, true, true, true,
+        )
+        .KnownValid => guard_descriptor_new(
+            .KnownValid, "known_valid", .ScoringPolicy, "known_common_guard", true, true, true, false,
+        )
+        .KnownShort => guard_descriptor_new(
+            .KnownShort, "known_short_kept", .ScoringPolicy, "known_common_guard", true, true, true, false,
+        )
+        .KnownWeak => guard_descriptor_new(
+            .KnownWeak, "known_weak_kept", .ScoringPolicy, "known_weak_kept", true, true, true, false,
+        )
+        .KnownRare => guard_descriptor_new(
+            .KnownRare, "known_rare_kept", .ScoringPolicy, "known_guard", true, true, true, false,
+        )
+        .LengthDiff => guard_descriptor_new(
+            .LengthDiff, "length_diff", .ScoringPolicy, "length_diff_guard", true, true, true, true,
+        )
+        .CostLimit => guard_descriptor_new(
+            .CostLimit, "cost_limit", .ScoringPolicy, "cost_limit_guard", true, true, true, true,
+        )
+        .CandidateRank => guard_descriptor_new(
+            .CandidateRank, "rank_gate", .ScoringPolicy, "rank_floor_guard", true, false, true, true,
+        )
+        .CandidateFrequency => guard_descriptor_new(
+            .CandidateFrequency, "freq_gate", .ScoringPolicy, "freq_floor_guard", true, false, true, true,
+        )
+        .DistantEdits => guard_descriptor_new(
+            .DistantEdits, "distant_edits", .ScoringPolicy, "distant_edits_guard", true, true, true, true,
+        )
+        .LowConfidence => guard_descriptor_new(
+            .LowConfidence, "confidence_gate", .ScoringPolicy, "calibration_confidence_guard", true, false, true, true,
+        )
+        .WeakEvidence => guard_descriptor_new(
+            .WeakEvidence, "evidence_gate", .ScoringPolicy, "calibration_evidence_guard", true, false, true, true,
+        )
+        .ProperLikeOov => guard_descriptor_new(
+            .ProperLikeOov, "proper_like_oov", .PostSelection, "proper_like_guard", true, true, true, true,
+        )
+        .ShortLengthEdit => guard_descriptor_new(
+            .ShortLengthEdit, "short_length_edit", .PostSelection, "short_length_guard", true, true, true, true,
+        )
+        .RivalMargin => guard_descriptor_new(
+            .RivalMargin, "rival_margin", .PostSelection, "rival_margin_guard", true, false, true, true,
+        )
+        .UnifiedBelowMargin => guard_descriptor_new(
+            .UnifiedBelowMargin, "unified_below_margin", .PostSelection, "unified_threshold_guard", false, true, true, true,
+        )
+        .UnifiedRivalMargin => guard_descriptor_new(
+            .UnifiedRivalMargin, "unified_rival_margin", .PostSelection, "rival_margin_guard", false, true, true, true,
+        )
+        .EvidenceGuard => guard_descriptor_new(
+            .EvidenceGuard, "evidence_guard", .PostSelection, "evidence_guard", false, true, true, true,
+        )
+        .SafetyGuard => guard_descriptor_new(
+            .SafetyGuard, "safety_guard", .Safety, "safety_guard", true, true, true, true,
+        )
+        .LegacyContextResolution => guard_descriptor_new(
+            .LegacyContextResolution, "context_resolution", .Context, "", true, false, true, true,
+        )
+        .ContextContribution => guard_descriptor_new(
+            .ContextContribution, "context_guard", .Context, "context_guard", false, true, true, true,
+        )
+    }
+}
+
+pub fn guard_id_from_name(name: str) -> Option<GuardId> {
+    let i: u64 = 0
+    while i < GUARD_ORDER.len() {
+        let id = GUARD_ORDER[i]
+        let d = guard_descriptor(id)
+        if d.name == name {
+            return .Some(id)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn guard_descriptor_available(desc: GuardDescriptor, mode: AutocorrectScoringMode, path: GuardPath) -> bool {
+    let mode_ok = match mode {
+        .Legacy => desc.legacy
+        .Unified => desc.unified
+    }
+    let path_ok = match path {
+        .Staged => desc.staged
+        .Deferred => desc.deferred
+    }
+    mode_ok && path_ok
+}
+
+pub fn empty_guard_mask() -> GuardMask {
+    GuardMask { words: [0u64; 2] }
+}
+
+pub fn guard_mask_word_index(bit: u64) -> u64 {
+    bit >> 6u64
+}
+
+pub fn guard_mask_bit_value(bit: u64) -> u64 {
+    1u64 << (bit & 63u64)
+}
+
+pub fn guard_mask_bit_in_bounds(bit: u64) -> bool {
+    bit < GUARD_MASK_BITS
+}
+
+pub fn guard_mask_contains(mask: GuardMask, id: GuardId) -> bool {
+    let bit = guard_id_index(id)
+    let word = guard_mask_word_index(bit)
+    (mask.words[word] & guard_mask_bit_value(bit)) != 0u64
+}
+
+pub fn guard_mask_enable(mut mask: GuardMask, id: GuardId) -> bool {
+    let bit = guard_id_index(id)
+    let word = guard_mask_word_index(bit)
+    let flag = guard_mask_bit_value(bit)
+    let had = (mask.words[word] & flag) != 0u64
+    if !had {
+        mask.words[word] = mask.words[word] | flag
+    }
+    !had
+}
+
+pub fn guard_mask_disable(mut mask: GuardMask, id: GuardId) -> bool {
+    let bit = guard_id_index(id)
+    let word = guard_mask_word_index(bit)
+    let flag = guard_mask_bit_value(bit)
+    let had = (mask.words[word] & flag) != 0u64
+    if had {
+        mask.words[word] = mask.words[word] & (flag ^ 0xFFFFFFFFFFFFFFFFu64)
+    }
+    had
+}
+
+fn guard_popcount_u64(value: u64) -> u64 {
+    let v = value
+    let count: u64 = 0
+    while v != 0u64 {
+        v = v & (v - 1u64)
+        count += 1u64
+    }
+    count
+}
+
+pub fn guard_mask_count(mask: GuardMask) -> u64 {
+    let total: u64 = 0
+    let i: u64 = 0
+    while i < GUARD_MASK_WORDS {
+        total += guard_popcount_u64(mask.words[i])
+        i += 1u64
+    }
+    total
+}
+
+pub fn guard_mask_is_empty(mask: GuardMask) -> bool {
+    let i: u64 = 0
+    while i < GUARD_MASK_WORDS {
+        if mask.words[i] != 0u64 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+pub fn guard_mask_text(mask: GuardMask) -> str {
+    let out = "guardmask.v1"
+    let i: u64 = 0
+    while i < GUARD_MASK_WORDS {
+        out.push(":")
+        std.text.push_hex_u64(mut out, mask.words[i], 16u64)
+        i += 1u64
+    }
+    out
+}
+
+pub fn guard_mask_json(mask: GuardMask) -> str {
+    let out = "{\"version\":1,\"mask\":\"${guard_mask_text(mask)}\",\"count\":${guard_mask_count(mask)},\"enabled\":["
+    let first = true
+    let i: u64 = 0
+    while i < GUARD_ORDER.len() {
+        let id = GUARD_ORDER[i]
+        if guard_mask_contains(mask, id) {
+            if !first {
+                out.push(",")
+            }
+            first = false
+            out.push("\"${guard_id_name(id)}\"")
+        }
+        i += 1u64
+    }
+    out.push("]}")
+    out
+}
+
+pub fn empty_decision_trace() -> DecisionTrace {
+    DecisionTrace {
+        guard_mask: empty_guard_mask()
+        outcome: .Ok
+        final_gate: "none"
+        stage: "none"
+        pipeline: "none"
+        source: "none"
+        winner_id: 0u64
+        runner_up_id: 0u64
+        candidate_count: 0u64
+        tie_break: "none"
+    }
+}

@@ -1,0 +1,209 @@
+namespace kb.keyboard
+
+// Contract tests for the declarative guard and decision taxonomy. They pin
+// unique exhaustive guard coverage, canonical order/name round-trip, mask
+// bounds and deterministic serialization. Counts, enum names and synthetic
+// ids only; no raw user text is involved.
+
+test "decision guard taxonomy table is canonical unique and exhaustive" {
+    assert GUARD_COUNT == 47u64
+    assert GUARD_ORDER.len() == GUARD_COUNT
+    assert GUARD_MASK_WORDS == 2u64
+    assert GUARD_MASK_BITS == 128u64
+    assert GUARD_MASK_WORDS * 64u64 == GUARD_MASK_BITS
+    assert guard_id_at(GUARD_COUNT) == .None
+    let i: u64 = 0
+    while i < GUARD_ORDER.len() {
+        let id = GUARD_ORDER[i]
+        let d = guard_descriptor(id)
+        assert d.id == id
+        assert !d.name.is_empty()
+        assert guard_id_index(id) == i
+        assert guard_id_name(id) == d.name
+        assert guard_id_at(i) == .Some(id)
+        assert guard_id_from_name(d.name) == .Some(id)
+        assert d.legacy || d.unified
+        assert d.staged || d.deferred
+        assert !guard_phase_name(d.phase).is_empty()
+        let j: u64 = 0
+        while j < i {
+            let other = guard_descriptor(GUARD_ORDER[j])
+            assert other.name != d.name
+            j += 1u64
+        }
+        i += 1u64
+    }
+    assert guard_id_from_name("not_a_guard") == .None
+}
+
+test "decision guard metadata phases availability and verdict mapping are exhaustive" {
+    assert guard_phase_name(.Entry) == "entry"
+    assert guard_phase_name(.Precheck) == "precheck"
+    assert guard_phase_name(.TapSpatial) == "tap_spatial"
+    assert guard_phase_name(.Dispatch) == "dispatch"
+    assert guard_phase_name(.CandidateGuard) == "candidate_guard"
+    assert guard_phase_name(.Morphology) == "morphology"
+    assert guard_phase_name(.ScoringPolicy) == "scoring_policy"
+    assert guard_phase_name(.PostSelection) == "post_selection"
+    assert guard_phase_name(.Safety) == "safety"
+    assert guard_phase_name(.Context) == "context"
+
+    assert guard_path_name(.Staged) == "staged"
+    assert guard_path_name(.Deferred) == "deferred"
+
+    assert outcome_class_name(.Ok) == "ok"
+    assert outcome_class_name(.Kept) == "kept"
+    assert outcome_class_name(.Wrong) == "wrong"
+    assert outcome_class_name(.NegativeKept) == "negative_kept"
+    assert outcome_class_name(.FalseCorrection) == "false_correction"
+
+    assert guard_verdict_kind_name(.Allow) == "allow"
+    assert guard_verdict_kind_name(.Keep(.KnownWeakKept)) == "keep"
+    assert guard_verdict_kind_name(.Redirect(.MorphologyEarly)) == "redirect"
+    assert guard_verdict_kind_name(.Drop(.Blocked)) == "drop"
+    assert guard_verdict_detail(.Allow) == "allow"
+    assert guard_verdict_detail(.Keep(.KnownWeakKept)) == "keep:known_weak_kept"
+    assert guard_verdict_detail(.Redirect(.MorphologyEarly)) == "redirect:morph_early"
+    assert guard_verdict_detail(.Drop(.Blocked)) == "drop:blocked"
+
+    let shape = guard_descriptor(.WordShape)
+    assert shape.name == "shape_guard"
+    assert shape.phase == .Precheck
+    assert shape.toggle == "word_shape_guard"
+    assert shape.legacy && shape.unified && shape.staged && shape.deferred
+
+    let tap = guard_descriptor(.TapGeometry)
+    assert tap.phase == .TapSpatial
+    assert tap.toggle == "tap_geometry"
+
+    let known = guard_descriptor(.KnownGuard)
+    assert known.phase == .Dispatch
+    assert known.toggle == "known_guard"
+    assert known.staged && !known.deferred
+
+    let early = guard_descriptor(.MorphologyEarly)
+    assert early.phase == .Morphology
+    assert early.toggle == "morphology_early_guard"
+    assert early.staged && !early.deferred
+
+    let post = guard_descriptor(.MorphologyPost)
+    assert post.toggle == "morphology_post_guard"
+    assert post.staged && post.deferred
+
+    let rank = guard_descriptor(.CandidateRank)
+    assert rank.phase == .ScoringPolicy
+    assert rank.toggle == "rank_floor_guard"
+    assert rank.legacy && !rank.unified && rank.staged && rank.deferred
+
+    let threshold = guard_descriptor(.UnifiedBelowMargin)
+    assert threshold.phase == .PostSelection
+    assert threshold.toggle == "unified_threshold_guard"
+    assert !threshold.legacy && threshold.unified && threshold.staged && threshold.deferred
+
+    let evidence = guard_descriptor(.EvidenceGuard)
+    assert evidence.toggle == "evidence_guard"
+    assert !evidence.legacy && evidence.unified && evidence.staged && evidence.deferred
+
+    let safety = guard_descriptor(.SafetyGuard)
+    assert safety.phase == .Safety
+    assert safety.toggle == "safety_guard"
+    assert safety.legacy && safety.unified && safety.staged && safety.deferred
+
+    let context_legacy = guard_descriptor(.LegacyContextResolution)
+    assert context_legacy.phase == .Context
+    assert context_legacy.toggle.is_empty()
+    assert context_legacy.legacy && !context_legacy.unified
+
+    let context_unified = guard_descriptor(.ContextContribution)
+    assert context_unified.phase == .Context
+    assert context_unified.toggle == "context_guard"
+    assert !context_unified.legacy && context_unified.unified
+
+    assert guard_descriptor_available(guard_descriptor(.EntryPolicy), .Legacy, .Staged)
+    assert guard_descriptor_available(guard_descriptor(.EntryPolicy), .Unified, .Deferred)
+    assert guard_descriptor_available(guard_descriptor(.CandidateRank), .Legacy, .Deferred)
+    assert !guard_descriptor_available(guard_descriptor(.CandidateRank), .Unified, .Staged)
+    assert guard_descriptor_available(guard_descriptor(.EvidenceGuard), .Unified, .Deferred)
+    assert !guard_descriptor_available(guard_descriptor(.EvidenceGuard), .Legacy, .Staged)
+    assert !guard_descriptor_available(guard_descriptor(.KnownGuard), .Legacy, .Deferred)
+}
+
+test "decision guard mask bitset bounds enable disable and canonical serialization" {
+    let empty = empty_guard_mask()
+    assert guard_mask_is_empty(empty)
+    assert guard_mask_count(empty) == 0u64
+    assert guard_mask_text(empty) == "guardmask.v1:0000000000000000:0000000000000000"
+    assert guard_mask_json(empty) == "{\"version\":1,\"mask\":\"guardmask.v1:0000000000000000:0000000000000000\",\"count\":0,\"enabled\":[]}"
+
+    let one = empty_guard_mask()
+    assert guard_mask_enable(mut one, .EntryPolicy)
+    assert guard_mask_contains(one, .EntryPolicy)
+    assert !guard_mask_contains(one, .WordShape)
+    assert guard_mask_count(one) == 1u64
+    assert guard_mask_text(one) == "guardmask.v1:0000000000000001:0000000000000000"
+    assert guard_mask_json(one) == "{\"version\":1,\"mask\":\"guardmask.v1:0000000000000001:0000000000000000\",\"count\":1,\"enabled\":[\"entry_policy\"]}"
+    assert !guard_mask_enable(mut one, .EntryPolicy)
+    assert guard_mask_disable(mut one, .EntryPolicy)
+    assert !guard_mask_contains(one, .EntryPolicy)
+    assert !guard_mask_disable(mut one, .EntryPolicy)
+    assert guard_mask_is_empty(one)
+
+    let ordered = empty_guard_mask()
+    assert guard_mask_enable(mut ordered, .WordShape)
+    assert guard_mask_enable(mut ordered, .EntryPolicy)
+    assert guard_mask_text(ordered) == "guardmask.v1:0000000000000003:0000000000000000"
+    assert guard_mask_json(ordered) == "{\"version\":1,\"mask\":\"guardmask.v1:0000000000000003:0000000000000000\",\"count\":2,\"enabled\":[\"entry_policy\",\"shape_guard\"]}"
+
+    let all = empty_guard_mask()
+    let i: u64 = 0
+    while i < GUARD_ORDER.len() {
+        let id = GUARD_ORDER[i]
+        let bit = guard_id_index(id)
+        assert bit < GUARD_COUNT
+        assert bit < GUARD_MASK_BITS
+        assert guard_mask_bit_in_bounds(bit)
+        assert guard_mask_word_index(bit) < GUARD_MASK_WORDS
+        assert !guard_mask_contains(all, id)
+        assert guard_mask_enable(mut all, id)
+        assert guard_mask_contains(all, id)
+        i += 1u64
+    }
+    assert guard_mask_count(all) == GUARD_COUNT
+    assert !guard_mask_is_empty(all)
+    assert !guard_mask_enable(mut all, .WordShape)
+    assert guard_mask_disable(mut all, .WordShape)
+    assert guard_mask_count(all) == GUARD_COUNT - 1u64
+    assert !guard_mask_contains(all, .WordShape)
+    assert guard_mask_contains(all, .EntryPolicy)
+    assert guard_mask_contains(all, .ContextContribution)
+
+    assert guard_mask_word_index(63u64) == 0u64
+    assert guard_mask_word_index(64u64) == 1u64
+    assert guard_mask_word_index(127u64) == 1u64
+    assert guard_mask_bit_value(0u64) == 1u64
+    assert guard_mask_bit_value(63u64) == (1u64 << 63u64)
+    assert guard_mask_bit_value(64u64) == 1u64
+    assert guard_mask_bit_in_bounds(127u64)
+    assert !guard_mask_bit_in_bounds(128u64)
+
+    let high = GuardMask { words: [0u64, 32u64] }
+    assert !guard_mask_is_empty(high)
+    assert guard_mask_count(high) == 1u64
+    assert guard_mask_text(high) == "guardmask.v1:0000000000000000:0000000000000020"
+    assert guard_mask_json(high) == "{\"version\":1,\"mask\":\"guardmask.v1:0000000000000000:0000000000000020\",\"count\":1,\"enabled\":[]}"
+}
+
+test "decision trace default is empty and counts only" {
+    let trace = empty_decision_trace()
+    assert guard_mask_is_empty(trace.guard_mask)
+    assert trace.outcome == .Ok
+    assert outcome_class_name(trace.outcome) == "ok"
+    assert trace.final_gate == "none"
+    assert trace.stage == "none"
+    assert trace.pipeline == "none"
+    assert trace.source == "none"
+    assert trace.winner_id == 0u64
+    assert trace.runner_up_id == 0u64
+    assert trace.candidate_count == 0u64
+    assert trace.tie_break == "none"
+}
