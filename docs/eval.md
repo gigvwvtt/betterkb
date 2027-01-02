@@ -360,9 +360,21 @@ report-only calibration variants: `raw_s035`, `raw_s050`, `raw_s070` and
 `0.50`, `0.70` and `0.85` between the normalized `0.20` base and flat `1.0`
 endpoint, with margins `0.05`/`0.08`), `raw_c035_s050` (raw context weight
 `0.35` at normalized spatial weight `0.50`) and `lift_s050` (lift weight `0.55`
-at normalized spatial weight `0.50`). Unchanged defaults keep thresholds
-`0.28`/`0.50` and dictionary prior weights `1.15`/`0.85`. No variant changes
-the production `Legacy` default.
+at normalized spatial weight `0.50`). Iteration 4 adds report-only context
+contribution gating variants on the `default` lift parameters:
+`ctxclip_mild_s040` and `ctxclip_strong_s020`/`ctxclip_strong_s040` clamp the
+candidate-side negative context term at `-0.90` or `-0.50` score units and set
+normalized spatial weight to `0.40` where the suffix says so; `ctxaux_s020`
+neutralizes the context term of auxiliary search channels (`deep`, `split`,
+`neighbor`, `tier2`) to the typed no-error context term so context lift or
+penalty neither boosts nor rejects those channels; `ctxcombo_s020` and
+`ctxcombo_s040` combine the `-0.50` negative clamp for primary channels with
+auxiliary-channel neutralization, at spatial weight `0.20` and `0.40`.
+Clipping does not change positive context terms, typed no-error baseline or
+the `default` parameters; neutralization leaves primary `tier1` and merged
+`pool` candidates unchanged. Unchanged defaults keep thresholds `0.28`/`0.50`
+and dictionary prior weights `1.15`/`0.85`. No variant changes the production
+`Legacy` default.
 
 Paired report-only commands:
 
@@ -379,7 +391,8 @@ partition plus `ext_autocorrect_scoring_split_eval` lines for the `dev` and
 `val` splits. `--autocorrect-scoring-variant NAME` selects a unified parameter
 variant and records it on the `autocorrect_scoring_config` line; unified runs
 also print `autocorrect_scoring_variant_params` with the resolved context mode,
-context weight, floor, spatial mode, spatial weight, margins and thresholds.
+context weight, floor, negative clamp `ctx_neg_floor`, auxiliary neutralization
+`ctx_aux_neutral`, spatial mode, spatial weight, margins and thresholds.
 The context-bearing `ext_context_typo_eval` and `ext_context_typo_family` lines
 evaluate the trailing target token with non-empty `context_before` from the
 pinned Tatoeba held-out sentences, and `ext_negative_eval`/`ext_negative_summary`

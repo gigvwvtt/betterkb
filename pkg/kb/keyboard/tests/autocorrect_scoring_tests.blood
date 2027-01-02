@@ -144,6 +144,12 @@ test "unified scoring variants expose expected parameter modes" {
     assert unified_variant_valid("raw_s085")
     assert unified_variant_valid("raw_c035_s050")
     assert unified_variant_valid("lift_s050")
+    assert unified_variant_valid("ctxclip_mild_s040")
+    assert unified_variant_valid("ctxclip_strong_s020")
+    assert unified_variant_valid("ctxclip_strong_s040")
+    assert unified_variant_valid("ctxaux_s020")
+    assert unified_variant_valid("ctxcombo_s020")
+    assert unified_variant_valid("ctxcombo_s040")
     assert !unified_variant_valid("nope")
     let base = unified_params_for_variant("base")
     assert base.context_mode == .RawLogProb
@@ -193,10 +199,57 @@ test "unified scoring variants expose expected parameter modes" {
     assert lift_mid.spatial_mode == .Normalized
     assert lift_mid.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_050
     assert lift_mid.ctx_weight == UNIFIED_DEFAULT_CTX_WEIGHT
+    let clip_mild = unified_params_for_variant("ctxclip_mild_s040")
+    assert clip_mild.context_mode == .Lift
+    assert clip_mild.ctx_weight == UNIFIED_DEFAULT_CTX_WEIGHT
+    assert clip_mild.ctx_neg_floor == UNIFIED_ITER4_CTX_NEG_FLOOR_MILD
+    assert !clip_mild.ctx_aux_neutral
+    assert clip_mild.spatial_weight == UNIFIED_ITER4_SPATIAL_WEIGHT
+    let clip_strong = unified_params_for_variant("ctxclip_strong_s020")
+    assert clip_strong.ctx_neg_floor == UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG
+    assert !clip_strong.ctx_aux_neutral
+    assert clip_strong.spatial_weight == UNIFIED_SPATIAL_WEIGHT
+    let clip_strong_s040 = unified_params_for_variant("ctxclip_strong_s040")
+    assert clip_strong_s040.ctx_neg_floor == UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG
+    assert clip_strong_s040.spatial_weight == UNIFIED_ITER4_SPATIAL_WEIGHT
+    let aux = unified_params_for_variant("ctxaux_s020")
+    assert aux.ctx_aux_neutral
+    assert aux.ctx_neg_floor == 0.0
+    let combo = unified_params_for_variant("ctxcombo_s020")
+    let combo_s040 = unified_params_for_variant("ctxcombo_s040")
+    assert combo.ctx_aux_neutral && combo.ctx_neg_floor == UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG
+    assert combo_s040.ctx_aux_neutral && combo_s040.spatial_weight == UNIFIED_ITER4_SPATIAL_WEIGHT
     assert unified_context_mode_name(.RawLogProb) == "raw_logp"
     assert unified_context_mode_name(.Lift) == "lift"
     assert unified_spatial_mode_name(.Normalized) == "normalized"
     assert unified_spatial_mode_name(.Flat) == "flat"
+}
+
+test "unified context contribution gating clips negatives and neutralizes auxiliary channels" {
+    let off = unified_params_for_variant("default")
+    let plain = unified_gate_ctx_term(off, "tier1", -1.5, -0.2, true)
+    assert plain.term == -1.5 && !plain.gated
+    let inactive = unified_gate_ctx_term(unified_params_for_variant("ctxcombo_s020"), "neighbor", -1.5, -0.2, false)
+    assert inactive.term == -1.5 && !inactive.gated
+    let clip = unified_gate_ctx_term(unified_params_for_variant("ctxclip_strong_s020"), "tier1", -1.5, -0.2, true)
+    assert clip.term == -UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG && clip.gated
+    let above_clip = unified_gate_ctx_term(unified_params_for_variant("ctxclip_mild_s040"), "tier1", -0.5, -0.2, true)
+    assert above_clip.term == -0.5 && !above_clip.gated
+    let mild_clip = unified_gate_ctx_term(unified_params_for_variant("ctxclip_mild_s040"), "tier1", -1.4, -0.2, true)
+    assert mild_clip.term == -UNIFIED_ITER4_CTX_NEG_FLOOR_MILD && mild_clip.gated
+    let aux = unified_gate_ctx_term(unified_params_for_variant("ctxaux_s020"), "neighbor", 0.9, -0.25, true)
+    assert aux.term == -0.25 && aux.gated
+    let aux_reported = unified_gate_ctx_term(unified_params_for_variant("ctxaux_s020"), "neighbor", 0.9, 0.9, true)
+    assert aux_reported.term == 0.9 && !aux_reported.gated
+    let primary = unified_gate_ctx_term(unified_params_for_variant("ctxaux_s020"), "tier1", 0.9, -0.25, true)
+    assert primary.term == 0.9 && !primary.gated
+    let combo_aux = unified_gate_ctx_term(unified_params_for_variant("ctxcombo_s020"), "deep", -1.5, -0.25, true)
+    assert combo_aux.term == -0.25 && combo_aux.gated
+    let combo_primary = unified_gate_ctx_term(unified_params_for_variant("ctxcombo_s020"), "tier1", -1.5, -0.25, true)
+    assert combo_primary.term == -UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG && combo_primary.gated
+    assert unified_source_is_aux("deep") && unified_source_is_aux("split")
+    assert unified_source_is_aux("neighbor") && unified_source_is_aux("tier2")
+    assert !unified_source_is_aux("tier1") && !unified_source_is_aux("pool")
 }
 
 test "unified context prep activates Q6 terms only with model flag and context" {

@@ -113,11 +113,22 @@ pub const UNIFIED_ITER3_SPATIAL_WEIGHT_070: f64 = 0.70
 pub const UNIFIED_ITER3_SPATIAL_WEIGHT_085: f64 = 0.85
 pub const UNIFIED_ITER3_RAW_CTX_WEIGHT_HI: f64 = 0.35
 
+// Iteration 4 report-only context contribution gating candidates. The
+// candidate-side negative context term is clamped in score units; auxiliary
+// search channels can neutralize their context contribution against the typed
+// no-error baseline instead of letting context lift or penalty decide them.
+// Values are chosen independently for this experiment; defaults stay off.
+pub const UNIFIED_ITER4_CTX_NEG_FLOOR_MILD: f64 = 0.90
+pub const UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG: f64 = 0.50
+pub const UNIFIED_ITER4_SPATIAL_WEIGHT: f64 = 0.40
+
 @derive(Copy)
 pub struct UnifiedScoringParams {
     pub context_mode: UnifiedContextMode
     pub ctx_weight: f64
     pub ctx_prob_floor: f64
+    pub ctx_neg_floor: f64
+    pub ctx_aux_neutral: bool
     pub spatial_mode: UnifiedSpatialMode
     pub spatial_weight: f64
     pub prior_rank_weight: f64
@@ -142,6 +153,8 @@ pub fn unified_base_params() -> UnifiedScoringParams {
         context_mode: .RawLogProb
         ctx_weight: UNIFIED_CTX_WEIGHT
         ctx_prob_floor: UNIFIED_CTX_PROB_FLOOR
+        ctx_neg_floor: 0.0
+        ctx_aux_neutral: false
         spatial_mode: .Normalized
         spatial_weight: UNIFIED_SPATIAL_WEIGHT
         prior_rank_weight: UNIFIED_PRIOR_RANK_WEIGHT
@@ -255,6 +268,41 @@ pub fn unified_params_for_variant(variant: str) -> UnifiedScoringParams {
         p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_050
         return p
     }
+    if name == "ctxclip_mild_s040" {
+        let p = unified_default_params()
+        p.ctx_neg_floor = UNIFIED_ITER4_CTX_NEG_FLOOR_MILD
+        p.spatial_weight = UNIFIED_ITER4_SPATIAL_WEIGHT
+        return p
+    }
+    if name == "ctxclip_strong_s020" {
+        let p = unified_default_params()
+        p.ctx_neg_floor = UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG
+        return p
+    }
+    if name == "ctxclip_strong_s040" {
+        let p = unified_default_params()
+        p.ctx_neg_floor = UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG
+        p.spatial_weight = UNIFIED_ITER4_SPATIAL_WEIGHT
+        return p
+    }
+    if name == "ctxaux_s020" {
+        let p = unified_default_params()
+        p.ctx_aux_neutral = true
+        return p
+    }
+    if name == "ctxcombo_s020" {
+        let p = unified_default_params()
+        p.ctx_neg_floor = UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG
+        p.ctx_aux_neutral = true
+        return p
+    }
+    if name == "ctxcombo_s040" {
+        let p = unified_default_params()
+        p.ctx_neg_floor = UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG
+        p.ctx_aux_neutral = true
+        p.spatial_weight = UNIFIED_ITER4_SPATIAL_WEIGHT
+        return p
+    }
     unified_default_params()
 }
 
@@ -274,6 +322,40 @@ pub fn unified_variant_valid(raw: str) -> bool {
         || name == "raw_s085"
         || name == "raw_c035_s050"
         || name == "lift_s050"
+        || name == "ctxclip_mild_s040"
+        || name == "ctxclip_strong_s020"
+        || name == "ctxclip_strong_s040"
+        || name == "ctxaux_s020"
+        || name == "ctxcombo_s020"
+        || name == "ctxcombo_s040"
+}
+
+pub fn unified_source_is_aux(source: str) -> bool {
+    let s = kb.text.lower(source.trim())
+    s == "deep" || s == "split" || s == "neighbor" || s == "tier2"
+}
+
+pub struct UnifiedCtxGate {
+    pub term: f64
+    pub gated: bool
+}
+
+pub fn unified_gate_ctx_term(params: UnifiedScoringParams, source: str, term: f64, typed_term: f64, active: bool) -> UnifiedCtxGate {
+    let mut_out = UnifiedCtxGate {
+        term: term
+        gated: false
+    }
+    if !active {
+        return mut_out
+    }
+    if params.ctx_aux_neutral && unified_source_is_aux(source) {
+        mut_out.term = typed_term
+        mut_out.gated = mut_out.term != term
+    } else if params.ctx_neg_floor > 0.0 && mut_out.term < -params.ctx_neg_floor {
+        mut_out.term = -params.ctx_neg_floor
+        mut_out.gated = true
+    }
+    mut_out
 }
 
 pub struct UnifiedQ6Term {
@@ -314,6 +396,7 @@ pub struct UnifiedCandidateScore {
     pub ctx_prob: f64
     pub ctx_known: bool
     pub ctx_floor: bool
+    pub ctx_gated: bool
     pub spatial_term: f64
     pub word_prior: f64
     pub class_prior: f64
@@ -721,6 +804,10 @@ pub fn unified_candidate_guard(k: Keyboard, typed: TypedWord, cand: CandidateWor
 }
 
 pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, cand: CandidateWord) -> UnifiedCandidateScore {
+    unified_score_candidate_for_source(k, ctx, typed, cand, "tier1")
+}
+
+pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, cand: CandidateWord, source: str) -> UnifiedCandidateScore {
     let cls = unified_classify(typed, cand)
     let edits = if cand.split {
         1u64
@@ -737,6 +824,9 @@ pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
             .None => {}
         }
     }
+    let gate = unified_gate_ctx_term(ctx.params, source, mut_ctx.term, ctx.typed_ctx_term, ctx.context_terms)
+    mut_ctx.term = gate.term
+    let mut_ctx_gated = gate.gated
     let longest = if typed.len > cand.len { typed.len } else { cand.len }
     let mismatch = if typed.len == cand.len { 0u64 } else { AUTOCORRECT_LENGTH_MISMATCH_COST }
     let mut_spatial = 0.0
@@ -761,6 +851,7 @@ pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         ctx_prob: mut_ctx.prob
         ctx_known: mut_ctx.known
         ctx_floor: mut_ctx.floor_hit
+        ctx_gated: mut_ctx_gated
         spatial_term: mut_spatial
         word_prior: mut_prior
         class_prior: mut_class
@@ -817,6 +908,7 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
         kb.logging.float("cand_ctx_term", sc.ctx_term),
         kb.logging.flag("cand_ctx_known", sc.ctx_known),
         kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
+        kb.logging.flag("ctx_gated", sc.ctx_gated),
     ]
     log_event(mut k, .Debug, "autocorrect", "scoring", fields)
 }
@@ -867,6 +959,7 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
         kb.logging.float("cand_ctx_term", sc.ctx_term),
         kb.logging.flag("cand_ctx_known", sc.ctx_known),
         kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
+        kb.logging.flag("ctx_gated", sc.ctx_gated),
     ]
     log_event(mut k, .Debug, "autocorrect", "scoring_decision", fields)
     if accepted {
@@ -928,6 +1021,7 @@ fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         kb.logging.float("cand_ctx_term", sc.ctx_term),
         kb.logging.flag("cand_ctx_known", sc.ctx_known),
         kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
+        kb.logging.flag("ctx_gated", sc.ctx_gated),
     ]
     log_event(mut k, .Debug, "autocorrect", "calibration", fields)
 }
@@ -966,6 +1060,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         ctx_prob: 0.0
         ctx_known: false
         ctx_floor: false
+        ctx_gated: false
         spatial_term: 0.0
         word_prior: 0.0
         class_prior: 0.0
@@ -1093,7 +1188,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             continue
         }
-        let sc = unified_score_candidate(k, ctx, typed, cand.clone())
+        let sc = unified_score_candidate_for_source(k, ctx, typed, cand.clone(), source)
         if log_on {
             if fb.matched && mut_fb_logged < 8u64 {
                 log_feedback_read(mut k, source, typed_lc, cand.lc.clone(), fb)

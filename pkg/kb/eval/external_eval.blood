@@ -3996,7 +3996,9 @@ pub fn ext_scoring_variant_params_line(mode: str, variant: str) -> str {
     out.push(" rival_margin_base=${kb.log_analysis.fmt_fixed(p.rival_margin_base, 4)}")
     out.push(" rival_margin_known=${kb.log_analysis.fmt_fixed(p.rival_margin_known, 4)}")
     out.push(" threshold_oov=${kb.log_analysis.fmt_fixed(p.threshold_oov, 4)}")
-    out.push(" threshold_known=${kb.log_analysis.fmt_fixed(p.threshold_known, 4)}\n")
+    out.push(" threshold_known=${kb.log_analysis.fmt_fixed(p.threshold_known, 4)}")
+    out.push(" ctx_neg_floor=${kb.log_analysis.fmt_fixed(p.ctx_neg_floor, 4)}")
+    out.push(" ctx_aux_neutral=${if p.ctx_aux_neutral { "true" } else { "false" }}\n")
     out
 }
 

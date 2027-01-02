@@ -136,7 +136,7 @@ jobs:
       - name: Autocorrect scoring eval legacy vs unified variants (report-only)
         run: |
           set -euo pipefail
-          specs="legacy:default:legacy unified:base:unified-base unified:default:unified-default unified:lift_lo:unified-lift_lo unified:lift_hi:unified-lift_hi unified:lift_margin:unified-lift_margin unified:lift_spatial:unified-lift_spatial unified:lift_thresh:unified-lift_thresh unified:old_fix:unified-old_fix unified:raw_s035:unified-raw_s035 unified:raw_s050:unified-raw_s050 unified:raw_s070:unified-raw_s070 unified:raw_s085:unified-raw_s085 unified:raw_c035_s050:unified-raw_c035_s050 unified:lift_s050:unified-lift_s050"
+          specs="legacy:default:legacy unified:base:unified-base unified:default:unified-default unified:lift_lo:unified-lift_lo unified:lift_hi:unified-lift_hi unified:lift_margin:unified-lift_margin unified:lift_spatial:unified-lift_spatial unified:lift_thresh:unified-lift_thresh unified:old_fix:unified-old_fix unified:raw_s035:unified-raw_s035 unified:raw_s050:unified-raw_s050 unified:raw_s070:unified-raw_s070 unified:raw_s085:unified-raw_s085 unified:raw_c035_s050:unified-raw_c035_s050 unified:lift_s050:unified-lift_s050 unified:ctxclip_mild_s040:unified-ctxclip_mild_s040 unified:ctxclip_strong_s020:unified-ctxclip_strong_s020 unified:ctxclip_strong_s040:unified-ctxclip_strong_s040 unified:ctxaux_s020:unified-ctxaux_s020 unified:ctxcombo_s020:unified-ctxcombo_s020 unified:ctxcombo_s040:unified-ctxcombo_s040"
           {
             echo "## Autocorrect scoring legacy vs unified variants (report-only)"
             echo '```'
