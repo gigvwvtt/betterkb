@@ -451,17 +451,24 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
 - No file I/O runs on the per-key or per-candidate hot path. Scoring does one
   context tokenization per refresh, resolves the context bigram range and
   trigram row once in `prepare_score`, and reuses those hits for every
-  candidate. Bigram/trigram candidate lookups scan selected row entries in
-  place (no row copy allocations). The production union streams row entries
-  directly into the bounded id list: at most 64 ids per row plus the 64 retained
-  top unigrams (at most 192 unique ids), scores the deduplicated union once, and
-  keeps only the top ten trace slots plus the three displayed words. Raw scoring
-  a candidate, both through `score_ids` and through `prepare_score` plus
-  `score_prepared`, does not allocate (`@budget(max_heap_allocs: 0)` covers
-  both); the production union/dedupe arrays are bounded and the trace vector is
-  reused across refreshes. Phase timings/counts and `q6.phase` are emitted only
-  when metrics or debug logging are enabled, so the default hot path stays
-  quiet.
+  candidate. `canonical_candidate` returns already-canonical lowercase single
+  tokens without tokenizer segment allocation; uppercase, connector, `ё`,
+  punctuation and multi-token inputs keep the shared tokenizer path.
+  Bigram/trigram candidate lookups scan selected row entries in place (no row
+  copy allocations). The production union streams row entries directly into
+  the bounded id list: at most 64 ids per row plus the 64 retained top unigrams
+  (at most 192 unique ids), scores the deduplicated union once, and keeps only
+  the top ten trace slots plus the three displayed words. The merge resolves
+  learned pair count, probability and recency together through
+  `Learned.pair_evidence` with one denominator lookup and one pair key per
+  distinct candidate spelling; when the lowercased surface equals the
+  canonical key, the learned-pair, user-word and learned-word checks run once.
+  Raw scoring a candidate, both through `score_ids` and through
+  `prepare_score` plus `score_prepared`, does not allocate
+  (`@budget(max_heap_allocs: 0)` covers both); the production union/dedupe
+  arrays are bounded and the trace vector is reused across refreshes. Phase
+  timings/counts and `q6.phase` are emitted only when metrics or debug logging
+  are enabled, so the default hot path stays quiet.
 - With no Q6 files, `load_lazy` does no Q6 I/O; the only added hot-path work is
   the disabled-check and a null option test. With files present, loading cost
   and merge cost are measured through the existing CI benchmark workflows
@@ -483,13 +490,18 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   5.13289 -> 5.08310 ms (-1.0%), heap allocation count 1045.8 -> 1045.8
   (unchanged) and heap bytes 16,119,782.6 -> 16,123,238.6. The latency delta is
   small and should be read as report-only measurement, not a large-speedup
-  claim; the allocation count did not increase. Earlier v2/v1 history is in
+  claim; the allocation count did not increase. Follow-up PR #145 run
+  `53261112766` (same options, `compare_ref=dev`) measured `q6_score_merge`
+  median 6.40873 -> 6.57228 ms (+2.6%, report-only), p95 6.59831 -> 6.72546 ms
+  and heap allocation count 1045.8 -> 873.8 (-16.4%) with heap bytes
+  13,930,296.6 -> 13,909,768.6; earlier PR #145 run `53260539343` measured
+  +0.3% median and -2.4% p95. Earlier v2/v1 history is in
   [memory-architecture.md](memory-architecture.md). Score/suggestion parity is
   asserted against the full decoder for synthetic v1/v2/v3 models and the
   committed RU/EN models, including allocation-free raw scoring and prepared
   scoring (`@budget(max_heap_allocs: 0)`), prepared-context parity, and
   source-backed memory budgets; the public merge refresh also has a Blood
-  allocation budget guard.
+  allocation budget guard (`@budget(max_heap_allocs: 900)`, down from 1046).
 
 ## Deferred work
 

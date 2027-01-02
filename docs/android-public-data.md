@@ -58,7 +58,7 @@ Each staged file is written to `<file>.tmp`, verified against the manifest
 size and SHA-256, and atomically renamed. The installed `.staged` marker
 records the package version and per-file size/hash, so an APK update copies
 only missing or changed files, keeps unrelated staged groups and user files,
-and removes legacy non-public names. A missing or corrupt `.staged` marker is
+and removes stale non-public names. A missing or corrupt `.staged` marker is
 recovered by hashing existing files against the manifest; a partial or
 corrupted file is re-copied. Private debug profiles never invoke public
 staging, and release builds always use the public profile.
@@ -184,7 +184,7 @@ adb shell am start -n ru.betterkb.mobile/.DebugActivity --es data_profile public
 | RU/EN next-word prediction | Public frequency dictionaries + bundled Q6 models | Local data; optional next-word models, Q6 if present | Type a phrase and a space, compare suggestions; toggle `context_model` on/off |
 | Autocorrect and swipe | Public frequency dictionaries + morphology pack | Local frequency dictionaries + morphology pack if present | Type `веером` + space, swipe `работа`/`привет`, RU and EN |
 | Morphology protection | Public `open_morphology` tables | Local tables if present, no-op if absent | RU productive endings/ё/hyphen, EN possessives/contractions |
-| Themes/fonts/icons | Open themes/fonts staged from repo | Local `themes.tsv`/fonts if present, otherwise public assets | Switch themes in Customization, reload profile, check no crash |
+| Themes/fonts/icons | Open themes/fonts staged from repo | Local `themes.tsv`/fonts if present, otherwise public assets | Switch themes in Settings → Appearance, reload profile, check no crash |
 | Emoji | Public catalog/keywords/rules | Local tables if present, else empty safe fallback | Open emoji panel, search by English keyword and Russian rule |
 | Profile badge/status | `public` badge | Active `private` or visible public fallback with reason/detail | Toggle both; remove/rename private folder and confirm fallback |
 | Release guarantee | Always public | Ignored (no UI/override) | Install release APK, confirm no profile controls and normal public behavior |

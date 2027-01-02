@@ -6,6 +6,42 @@ source. A pack is deterministic for a given input text, generator code and
 platform little-endian encoding, and loads through a flat read-only reader with
 no text parsing or grid building.
 
+## User-provided local frequency override
+
+Android settings also accept a user-supplied local frequency list for the active
+language. This is a separate, self-provided feature outside support: the app
+does not download, upload, bundle or host such files, and the repository ships
+no third-party user lists.
+
+- The accepted input is strict UTF-8 plain text up to 8 MiB with one entry per
+  line: `word count` or `word<TAB>weight`, where `count` is an unsigned
+  integer. Blank lines and lines starting with `#` are ignored; a leading BOM
+  and CRLF line endings are accepted.
+- RU accepts Cyrillic words with an internal hyphen; EN accepts Latin words.
+  Words are limited to 32 characters, and a file containing words exclusively
+  from the other language is rejected. Lines with a malformed word or count are
+  rejected with the line number.
+- ZIP archives and BKD binary packs are rejected with their own statuses; they
+  are not parsed as text.
+- On Android the validated file is written atomically to app-private storage as
+  `engine-data/<lang>_frequency.user.txt` with a small
+  `<lang>_frequency.user.meta` summary (language, word count, bytes, SHA-256).
+  A stale companion `<lang>_frequency.user.bkdict` is removed so the user file
+  loads through the text loader.
+- `pkg/kb/keyboard/loading.blood` prefers `<lang>_frequency.user.txt` over the
+  public `<lang>_frequency.txt` (and compatibility fallback name) when loading a
+  language dictionary. Removing the override restores the public dictionary on
+  the next engine load; the Android settings page reloads the engine and rolls
+  back the stored file if reload fails. Public data staging only touches
+  manifest-owned files and never overwrites the `.user.txt`/`.user.meta` files.
+- Debug builds disable this import while the debug private data profile is
+  active; the public profile is the supported target.
+- Debug engine logs mark the source on existing dictionary events:
+  `dict.pack.load` and `dict.pack.fallback` include `source="public|user"`,
+  `init.open` includes `dict_source="public|user"`, and settings emits
+  `ev=variant.final.private_pack.*` debug events without filenames or file
+  contents.
+
 BKD1 (version 1) stores raw `u32` CSR id columns and `u8` codes. BKD2
 (version 2) keeps the same header, directory and entry semantics but stores the
 four CSR id columns as delta/bit-packed 128-id blocks and can store `CODES` as
@@ -175,8 +211,10 @@ are marked rare (`weight == 0`) rather than dropped.
 
 - Base entry ids, load order, raw word bytes, metadata, frequencies, masks,
   codes, hash slots and CSR buckets come from the pack and are read through
-  bounds-checked direct views. `entry_bytes` and `entry_text` return the
-  pack-buffer slice directly without decoding. BKD2 decodes one 128-id block at
+  bounds-checked direct views. `entry_bytes` returns a borrowed byte slice
+  from the pack buffer or user overlay without decoding. `entry_text` checks
+  UTF-8 and returns an owned copied `str`, not a pack-buffer slice. Both
+  require `id < entries_len()`. BKD2 decodes one 128-id block at
   a time in hot prefix, fuzzy, spatial and swipe scans; when flag bit 4 is set
   it decodes 6-bit codes on demand, while public packs with raw `u8` codes use
   the direct byte path. Random access through the compressed id columns decodes
@@ -196,11 +234,11 @@ are marked rare (`weight == 0`) rather than dropped.
   `dict_heap_bytes`, `dict_pack_bytes`, `dict_pack_ids_bytes` and
   `dict_pack_codes_bytes`.
 - Logs: `src=dictionary ev=dict.pack.load` on a loaded pack (fields `lang`,
-  `path`, `gate`, `result`, `version`, `ids_encoding`, `codes_encoding`,
-  `words`, `meta_record_bytes`, `bytes`, `ids_bytes`, `codes_bytes`, `mapped`,
-  `checksum_ok`, `elapsed_us`, `read_us`, `validate_us`, `crc_us`) and
-  `src=dictionary ev=dict.pack.fallback` with `reason` and `result` when the
-  text loader is used. `read_us` is the companion-file exists plus read time,
+  `path`, `source` (`public|user`), `gate`, `result`, `version`,
+  `ids_encoding`, `codes_encoding`, `words`, `meta_record_bytes`, `bytes`,
+  `ids_bytes`, `codes_bytes`, `mapped`, `checksum_ok`, `elapsed_us`, `read_us`,
+  `validate_us`, `crc_us`) and `src=dictionary ev=dict.pack.fallback` with
+  `source`, `reason` and `result` when the text loader is used. `read_us` is the companion-file exists plus read time,
   `validate_us` is the in-buffer validation/parse time including payload CRC,
   and `crc_us` is the payload CRC subset. `meta_record_bytes` is `8` for
   compact metadata and `12` for explicit-order records. `dict.load` adds
@@ -212,12 +250,16 @@ are marked rare (`weight == 0`) rather than dropped.
 Blood 0.0.30 exposes `std.sys.Fs.mmap_ro_os` and `mmap_ro_fd` as linear
 `std.ReadMap` handles. `std.MmapTableBacking` is a non-linear read-only view
 built with `from_map`; it wraps the internal `std.rt.ReadView`, which is hidden
-from `std.sig`, and exposes no public `close`, `slice` or `view_of`. Public
-zero-copy access is linear only. Because `Dict` is shared and lends borrowed
-`[u8]` and `str` slices, the loader reads the pack once into an owned flat
-buffer and serves reads through the same bounds-checked `pack_*` accessors.
-`packed=true`, `mapped=false` and `mapped_bytes=0` make that explicit; pack
-bytes are counted in `pack_bytes` and in heap `total_bytes`. The on-disk layout
-is flat and section-addressed, so adopting mapping requires a view-owning or
-copy-on-read accessor redesign, or a public non-linear handle; the format does
-not need to change.
+from `std.sig`, and exposes no public read, `close`, `slice` or `view_of`
+operation. `std.SharedReadMap` is a public safe read-only handle, but it is
+linear as well and uses `MAP_SHARED` live-mapping semantics for files another
+process may modify. Because `Dict` is shared and
+returns borrowed `[u8]` slices while copying `str` text, the loader reads the
+pack once into an owned flat buffer and serves reads through the same
+bounds-checked `pack_*` accessors. `packed=true`, `mapped=false` and
+`mapped_bytes=0` make that explicit; pack bytes are counted in `pack_bytes`
+and in heap `total_bytes`. The on-disk layout is flat and section-addressed,
+so adopting mapping requires a safe view-owning or copy-on-read accessor
+redesign and non-linear ownership; the format does not need to change. The
+ownership, accessor, and migration contract is recorded in
+[decisions/0001-dictionary-pack-mapping-ownership.md](decisions/0001-dictionary-pack-mapping-ownership.md).

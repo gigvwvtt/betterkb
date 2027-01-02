@@ -322,7 +322,7 @@ unless separately reviewed and published.
 
 - The Q6 generator streams the corpus and bounds maps by `--max-vocab-candidates`,
   `--max-bigram-entries` and `--max-trigram-entries`. Use `--max-rss-mb` in
-  NEWSru ingestion workflows as a hard memory guard; the sizing audit and
+  large-corpus ingestion workflows as a hard memory guard; the sizing audit and
   partitioned generator plan are in [memory-architecture.md](memory-architecture.md).
 - Memory is bounded by the line limit (1 MiB), input/output buffers (64 KiB
   flushes), and the `Set<str>` of unique authors (about 1.6k RU and 6.9k EN
@@ -369,9 +369,19 @@ only metadata, attribution/rejection TSVs, timing/eval logs and sitemap/manifest
 files, not raw HTML, extracted sentences or the model binary. The slice is a
 feasibility probe, not a replacement for the committed Tatoeba pack.
 
+Measured run `53257933835` (2027-01-02, five years x 200 articles, 1.0 s polite
+delay) fetched 1000/1000 pages (53,666,074 bytes, 39m 35s), extracted 1000
+articles into 801 train / 199 held-out articles (246,533 / 60,908 tokens),
+trained a 2,316,959-byte BKLM v3 model in 4.31 s, and scored top1 0.1310, MRR
+0.1756, PPL 5093.16 on held-out NEWSru text versus top1 0.0699, MRR 0.1043, PPL
+1975.87 for `data/public/q6/q6_ru.bin`. At ~0.42 page/s the ~1.17M sitemap items
+would take ~32 days of sequential polite fetching, so full-archive ingestion in
+one CI job is not viable and needs an owner decision on bulk source/scope or a
+bounded year slice. Details are in `docs/q6-public-data.md`.
+
 ## Deferred / out of scope
 
-- Tokenization and n-gram/model counting belong to the generator owner
+- Tokenization and n-gram/model counting belong to the generator package
   (`pkg/kb/context_lm/**`, `betterkb gen-ngrams`); this change only prepares the
   sentence file plus attribution/metadata.
 - Automated corpus refresh in CI, committing corpus files, and UI/Android

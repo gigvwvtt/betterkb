@@ -3,7 +3,7 @@
 This document records the retained-memory model for dictionaries and Q6 context
 models, the reductions implemented on `perf/memory-audit` and
 `perf/dict-compact-layout`, and the remaining storage and streaming-generator
-plan for larger corpora such as a 34-45M token NEWSru slice or a 246-347M token
+plan for larger corpora such as a 34-45M token mid-size slice or a 246-347M token
 full corpus.
 
 ## Measured starting point
@@ -329,7 +329,7 @@ Metric keys: `dictionary.retained_bytes`, `dictionary.load_ns`,
 `context_lm.source_bytes`, `context_lm.class_bytes`,
 `context_lm.table_bytes` and `context_lm.load_ns`.
 
-## Compact storage and generation plan for NEWSru scale
+## Compact storage and generation plan for large-corpus scale
 
 The current runtime and generator are safe to use now, but larger corpora need
 a storage format and generator redesign before ingesting a 34-45M token slice or
@@ -372,7 +372,7 @@ holds the full corpus. Memory scales with generator caps, not token count:
   this linearly: a 100k vocab automatic cap set estimates about 188 MB for live
   maps and over 360 MB with prune copies before row construction.
 
-A 34-45M token NEWSru slice does not explode the generator by itself because
+A 34-45M token mid-size slice does not explode the generator by itself because
 the input is streamed, but repeated pruning and larger requested vocabulary or
 cap settings do. A full 246-347M token corpus must never be materialized as an
 in-memory token list or as one giant map. An in-memory compact token array alone
@@ -398,7 +398,7 @@ current configuration:
    streamed/partitioned output bytes against the current generator on synthetic
    corpora at tiny caps, and golden snapshots for current public Q6 configs.
 4. Keep the `--max-rss-mb` guard as a hard build failure in both the in-memory
-   and future partitioned paths. Recommended NEWSru workflow values are a
+   and future partitioned paths. Recommended large-corpus workflow values are a
    1024-1536 MB guard for 50k-100k vocab experiments and a separate low-cap
    profiling run before raising caps.
 
@@ -617,17 +617,22 @@ byte-for-byte compatible with older packs.
 - In pinned Blood v0.0.30, `std.rt.ReadView` is a copyable, generation-checked,
   closable non-linear mapping handle with pin/unpin per read, but `std.rt` is
   internal and hidden from `std.sig`. `std.MmapTableBacking` is non-linear and
-  holds a `ReadView`, yet it exposes only `from_map` and no public `close`,
-  `slice` or `view_of`. Public zero-copy handles, `std.ReadMap` and
+  holds a `ReadView`, yet it exposes only `from_map` and no public read,
+  `close`, `slice` or `view_of`. Public zero-copy handles, `std.ReadMap` and
   `std.MmapTable`, are linear; `ReadMap.view_of` returns a raw `[u8]`.
-- Because the shared `Dict` value lends borrowed `[u8]` and `str` slices from
-  an owned buffer, the loader snapshots each pack into an owned flat buffer
-  once and reads it through bounds-checked accessors. That keeps the layout
-  mmap-ready (one contiguous byte range, section offsets, no pointers, full
-  CRC before exposure) while reporting `mapped=false` and counting the buffer
-  in heap `total_bytes`. Adopting mapping requires a view-owning or
-  copy-on-read accessor redesign, or exposing a public non-linear handle; the
-  format does not need to change.
+  `std.SharedReadMap` is a public safe scalar and copy-only handle, but it is
+  linear too and uses `MAP_SHARED` live-mapping semantics for files another
+  process may modify.
+- Because the shared `Dict` value returns borrowed `[u8]` slices and copied
+  `str` text from an owned buffer, the loader snapshots each pack into an
+  owned flat buffer once and reads it through bounds-checked accessors. That
+  keeps the layout mmap-ready (one contiguous byte range, section offsets, no
+  pointers, full CRC before exposure) while reporting `mapped=false` and
+  counting the buffer in heap `total_bytes`. Adopting mapping requires a safe
+  view-owning or copy-on-read accessor redesign, or exposing a public
+  non-linear handle; the format does not need to change. The full ownership,
+  accessor, accounting, and migration contract is in
+  [decisions/0001-dictionary-pack-mapping-ownership.md](decisions/0001-dictionary-pack-mapping-ownership.md).
 - Public text files remain the authoring and fallback loader. Preferring the
   sibling pack is automatic in `load_file`/`load_file_with_alphabet`; Android
   loading calls the checked pack loader explicitly and logs

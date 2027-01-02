@@ -248,8 +248,8 @@ enabled, structured events flow through `kb.logging`:
 - `src=engine ev=init.open` (debug, once per handle when debug logging is first
   enabled) — `lang`, `gate=open`, `total_us`, `load_us`, `dict_us`, `next_us`,
   `config_us`, `layout_us`, `morph_us`, `q6_us`, `switch_us`,
-  `dict_gate=pack|text|text_fallback`, `pack_status`, `dict_pack_bytes`,
-  `dict_words`, `q6_deferred=true`; metrics
+  `dict_gate=pack|text|text_fallback`, `dict_source=public|user`,
+  `pack_status`, `dict_pack_bytes`, `dict_words`, `q6_deferred=true`; metrics
   `engine.open.total_us`, `engine.open.load_us`, `engine.open.dict_us`,
   `engine.open.next_us`, `engine.open.config_us`, `engine.open.layout_us`,
   `engine.open.morph_us`, `engine.open.switch_us`.
@@ -264,14 +264,17 @@ enabled, structured events flow through `kb.logging`:
   `dictionary.retained_bytes` and `dictionary.load_ns`.
   Failure logs `src=loading ev=resource.load_failed` with `reason=io|malformed`.
 - `src=dictionary ev=dict.pack.load` (debug) — loaded a sibling BKD1 or BKD2
-  pack: `lang`, `path`, `gate=pack`, `result=loaded`, `version` (`1` or `2`),
+  pack: `lang`, `path`, `source=public|user` (user overrides use
+  `engine-data/<lang>_frequency.user.txt`), `gate=pack`, `result=loaded`,
+  `version` (`1` or `2`),
   `ids_encoding` (`u32|delta128`), `codes_encoding` (`u8|u6`), `words`,
   `meta_record_bytes` (`8` compact or `12` explicit-order), `bytes`,
   `ids_bytes`, `codes_bytes`, `mapped`, `checksum_ok`, `elapsed_us`, `read_us`,
   `validate_us` and `crc_us` (`read_us` is companion exists/read, `validate_us`
   is in-buffer validation and parsing including CRC, `crc_us` is the payload
   CRC subset). A rejected/missing pack
-  logs `src=dictionary ev=dict.pack.fallback` with `reason` from the pack loader
+  logs `src=dictionary ev=dict.pack.fallback` with `source=public|user`,
+  `reason` from the pack loader
   (`missing|io|bounds|bad_magic|unsupported_version|unsupported_flags|
   bad_header_checksum|bad_checksum|malformed|unsupported_language|
   unsupported_alphabet`) and the text fallback `result`.
@@ -443,7 +446,7 @@ checkboxes, both on by default:
   candidates and letter taps with non-reversible per-export tokens.
 - `Зашифровать паролем` / `Encrypt with password` encrypts the archive with
   AES-256-GCM using a key derived from the passphrase with
-  PBKDF2-HMAC-SHA256. Ask the owner for the passphrase.
+  PBKDF2-HMAC-SHA256. Use the passphrase agreed with the log recipient.
 
 Turning either checkbox off opens a large red `ТЫ УВЕРЕН?` / `ARE YOU SURE?`
 warning dialog. Disabling encryption explains that the file will be sent
@@ -493,7 +496,7 @@ the audited user-text fields and plain perf lines:
   included. Stack traces are not rewritten, so avoid sharing a log whose
   exception message itself contains user text.
 
-#### Encryption format and owner decryption
+#### Encryption format and decryption
 
 Encrypted archives use a versioned binary header followed by AES-256-GCM
 ciphertext and a 16-byte tag. All lengths are fixed for version 1 and all
@@ -509,7 +512,7 @@ integers are big-endian:
 | 41 | rest | AES-256-GCM ciphertext with 16-byte tag |
 
 The 41-byte header is authenticated as AAD. Each export uses fresh random
-salt and IV. Decrypt ownership-side with the single-file Java tool:
+salt and IV. Decrypt with the single-file Java tool:
 
 ```bash
 java tools/LogDecrypt.java betterkb-logs-20270101-120000.zip.enc '<passphrase>' betterkb-logs.zip
@@ -660,10 +663,11 @@ betterkb --log info --data data autocorrect ru превет
 
 ## Privacy and release
 
-- Debug logs may contain typed words, candidates and editor context by owner
-  decision; they stay in app-private storage and are only read via `run-as`
-  on a debuggable build. The share flow defaults to redacting that text and
-  encrypting the archive; disabling either requires the loud confirmation.
+- Debug logs may contain typed words, candidates and editor context while
+  debug logging is enabled; they stay in app-private storage and are only read
+  via `run-as` on a debuggable build. The share flow defaults to redacting
+  that text and encrypting the archive; disabling either requires the loud
+  confirmation.
 - Release builds have no file sink, no logcat forwarding and no formatting/IO
   overhead from `DebugLog`; the debug flag remains off and telemetry stays off.
 - Any future non-debug sink must be explicitly enabled through
@@ -726,7 +730,10 @@ for navigation/render reasons, palette cache hits/misses, theme sync/change,
 home search/readiness/collapse/test-input transitions, tuning presets/editor/
 tuner, appearance keys/font/size/preview, sound/vibration test results,
 language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/
-swipe/refresh, quick drag/reorder/preview, license open/read and debug-only
+swipe/refresh, local frequency-list picker/import/apply/remove
+(`ev=variant.final.private_pack.*` with `gate=`, `lang=`, `result=`, `reason=`,
+`bytes=`, `words=`, `line=`, `sha256=`, `duration_ms=`; never the file name or
+file contents), quick drag/reorder/preview, license open/read and debug-only
 profile/autocorrect/share flows. `betterkb analyze-logs --section settings`
 classifies these lines as UI events/counts and keeps the existing
 `theme.change`, `language.change`, `setting.change`, `share.warning`,

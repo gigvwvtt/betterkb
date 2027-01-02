@@ -14,7 +14,7 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 | `app/betterkb/main.blood` | Разбор глобальных опций `--log`, `--log-file`, `--data` (флаг пропускается, каталог задаёт `BETTERKB_DATA`), help, version, features, privacy, REPL и вызов `dispatch_command`. |
 | `app/betterkb/cli/commands.blood` | Диспетчер команд: `dict`, `suggest`, `next`, `swipe`, `autocorrect`, `emoji`, `themes`, `fonts`, `languages`, `layout`, `bench`, `bench-interaction`, `eval`, `prepare-corpus`, `gen-ngrams`, `check-public-assets`, `gen-public-pack`. |
 | `app/betterkb/cli/public_pack_commands.blood` | `check-public-assets --verify` и `gen-public-pack --sources-dir`. |
-| `app/betterkb/cli/gen_ngrams_commands.blood` | Сборка BKLM v1/v2 модели из подготовленного текста. |
+| `app/betterkb/cli/gen_ngrams_commands.blood` | Сборка BKLM v1/v2/v3 модели из подготовленного текста. |
 | `app/betterkb/cli/prepare_corpus_commands.blood` | Потоковая подготовка TSV Tatoeba, атрибуции и метаданных. |
 | `app/betterkb-mobile/mobile.blood` | `Engine` с `Keyboard` и последним `ui_text` для дельты. |
 | `app/betterkb-mobile/ffi/*.blood` | Экспорты `@export("bkb_*")`: lifecycle, input, candidates, dictionary, controls, io, logging. |
@@ -29,8 +29,9 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 data_dir -> kb.keyboard.load -> Keyboard -> CLI / REPL / bench / eval
 ```
 
-Каталог данных определяется переменной `BETTERKB_DATA`, затем каталогом
-`data` в текущей папке, затем `../../data`. В корне каталога данных лежат
+Каталог данных определяется переменной `BETTERKB_DATA`, затем подготовленным
+каталогом `data` в текущей папке, fallback `data/public`, затем `../../data`
+и `../../data/public`. В корне каталога данных лежат
 публичные файлы: `ru_frequency.txt`, `en_frequency.txt`, таблицы emoji,
 акцентов, языков, расширений и junk-токенов, `themes.tsv`, `chameleon.tsv`,
 `fonts/`, `open_morphology/` и модели `q6_ru.bin`, `q6_en.bin`. Канонические
@@ -90,7 +91,7 @@ pkg/kb/
 
 ### Контекстная модель
 
-`pkg/kb/context_lm` реализует контракт BKLM v1/v2: токенизацию, канонические
+`pkg/kb/context_lm` реализует контракт BKLM v1/v2/v3: токенизацию, канонические
 ключи, детерминированный held-out split, подсчёт униграмм, биграмм и триграмм,
 прунинг, квантизацию и бинарный формат. Runtime загружает `q6_ru.bin` и
 `q6_en.bin` из каталога данных, проверяет заголовок, метаданные и CRC-32 и
@@ -98,11 +99,11 @@ pkg/kb/
 Runtime не разворачивает модель в `Vec<str>` и `Vec<u64>`: словарь хранится
 front-coded байтами с restart-смещениями и декодируется по требованию, id
 используют `u16` до 65 535 суммарных id и `u32` для больших моделей, стоимости
-v2 остаются `u8` (v1 сохраняет q16), а контексты триграмм хранятся двумя
+v2/v3 остаются `u8` (v1 сохраняет q16), а контексты триграмм хранятся двумя
 уровнями (`w1` + `w1_offsets` + `w2`). Код разделён на `runtime.blood`
 (публичная загрузка/API), `runtime_compact.blood` (типы и память),
 `runtime_vocab.blood` (front-coded словарь), `runtime_decode.blood`
-(компактный декодер BKLM v1/v2) и `runtime_score.blood` (контекст, скор и
+(компактный декодер BKLM v1/v2/v3) и `runtime_score.blood` (контекст, скор и
 подсказки); формат файла не меняется. Подробности в
 [context-lm-format.md](context-lm-format.md) и
 [context-lm-runtime.md](context-lm-runtime.md).
@@ -219,8 +220,9 @@ LUT, а индексные гриды как плоские CSR-пары; пов
 ошибку (`shape`), сглаживание и rescue (`smoothing`, `rescue`), кандидатов
 (`matcher`) и ранжирование (`ranking`).
 
-`pkg/kb/config` хранит ключи и значения по умолчанию (`settings`), 15
-открытых тем и палитру (`themes`), расширения (`extensions`), формат
+`pkg/kb/config` хранит ключи и значения по умолчанию (`settings`), 16
+открытых/оригинальных тем, системную тему и палитру (`themes`), расширения
+(`extensions`), формат
 `state.txt` (`persist`), лаунчер (`launcher`) и офлайн-политику (`privacy`).
 Флаг `context_model` входит в `Settings` и `BOOL_KEYS`, по умолчанию включён
 и сохраняется как `setting<TAB>context_model<TAB>1|0`.

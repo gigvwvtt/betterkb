@@ -15,7 +15,7 @@ betterkb/
 │  └─ android/                # Gradle-проект, Java-слой, JNI-мост (jni/betterkb_jni.c)
 ├─ data/
 │  ├─ public/                 # публичный пак: manifest, частоты, таблицы, лицензии
-│  ├─ public/q6/              # модели BKLM RU (v2) / EN (v1), manifest и атрибуция
+│  ├─ public/q6/              # модели BKLM v3, manifest и атрибуция
 │  ├─ open_morphology/        # морфология: правила, BKMS-фильтры, manifest, лицензии
 │  ├─ fonts/, licenses/, themes.tsv, chameleon.tsv
 ├─ tools/                     # публичные генераторы, e2e, бенчмарки, CI-скрипты
@@ -242,14 +242,14 @@ pinned Tatoeba экспорта. Порядок действий, конфигу
   установка Blood и кэш тулчейна в `.github/actions/setup-blood/action.yml`.
 - Concurrency отменяет предыдущий запуск в той же ветке.
 - Ручные workflow: `bench.yml`, `android-bench.yml`, `android-e2e.yml`,
-  `android-release.yml`, `q6-data.yml`. Их входные параметры и артефакты
-  описаны в [eval.md](eval.md), [build.md](build.md) и
+  `android-release.yml`, `dict-pack.yml`, `q6-data.yml`. Их входные параметры
+  и артефакты описаны в [eval.md](eval.md), [build.md](build.md) и
   [q6-public-data.md](q6-public-data.md).
 - Артефакты CI хранятся ограниченное время: `betterkb-linux-x64`,
   `betterkb-mobile-apk`, `betterkb-android-test-reports`,
   `betterkb-bench-gate`, `betterkb-bench-results`,
   `betterkb-android-bench-results`, `betterkb-maestro-e2e`,
-  `betterkb-release-<abi>`, `q6-data`, `q6-eval-data`.
+  `betterkb-release-<abi>`, `dict-packs`, `q6-data`, `q6-eval-data`.
 
 ## Документация и процесс
 

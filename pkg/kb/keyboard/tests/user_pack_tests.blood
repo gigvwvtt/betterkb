@@ -1,0 +1,71 @@
+namespace kb.keyboard
+
+// Tests for the user-provided local frequency override
+// (`<lang>_frequency.user.txt` in the active data directory).
+
+test "user frequency override wins for its language and removal restores public" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/ru_frequency.txt", "привет 100\nмир 50\n")?
+        std.sys.write_text("/en_frequency.txt", "hello 100\nworld 50\n")?
+        std.sys.write_text("/ru_frequency.user.txt", "особое 500\nслово 100\n")?
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let loaded = kb.keyboard.load_lazy_timed("/", st)?
+        let k = loaded.0
+        let t = loaded.1
+        assert t.dict_source == "user"
+        assert k.ru_dict.contains("особое")
+        assert k.ru_dict.contains("слово")
+        assert !k.ru_dict.contains("привет")
+        assert !k.ru_dict.contains("мир")
+
+        assert kb.keyboard.switch_language(mut k, .En)
+        assert k.en_dict.contains("hello")
+        assert !k.en_dict.contains("особое")
+
+        assert kb.keyboard.switch_language(mut k, .Ru)
+        kb.keyboard.add_user_word(mut k, "запомнилось")
+        assert k.ru_dict.contains("особое")
+        match k.ru_dict.lookup("запомнилось") {
+            .Some(_) => {}
+            .None => assert false,
+        }
+        assert kb.keyboard.switch_language(mut k, .En)
+        assert kb.keyboard.switch_language(mut k, .Ru)
+        assert k.ru_dict.contains("особое")
+        match k.ru_dict.lookup("запомнилось") {
+            .Some(_) => {}
+            .None => assert false,
+        }
+
+        std.sys.Fs.remove("/ru_frequency.user.txt")?
+        let st2 = kb.settings.defaults()
+        st2.language = "ru"
+        let loaded2 = kb.keyboard.load_lazy_timed("/", st2)?
+        let k2 = loaded2.0
+        let t2 = loaded2.1
+        assert t2.dict_source == "public"
+        assert k2.ru_dict.contains("привет")
+        assert !k2.ru_dict.contains("особое")
+    }
+}
+
+test "user frequency override freeze lazy switch logs source=user only at debug" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/ru_frequency.txt", "привет 100\n")?
+        std.sys.write_text("/en_frequency.txt", "hello 100\n")?
+        std.sys.write_text("/ru_frequency.user.txt", "особое 500\n")?
+        let st = kb.settings.defaults()
+        st.language = "en"
+        let k = kb.keyboard.load_lazy("/", st)?
+        assert k.log.pending() == 0u64
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+        assert kb.keyboard.switch_language(mut k, .Ru)
+        let log = k.log.drain_text()
+        assert log.contains("src=dictionary")
+        assert log.contains("ev=dict.pack.fallback")
+        assert log.contains("source=\"user\"")
+        assert log.contains("path=\"/ru_frequency.user.bkdict\"")
+        assert log.contains("ev=dict.load")
+    }
+}

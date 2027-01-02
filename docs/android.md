@@ -22,8 +22,7 @@
   клавиш. Быстрое действие «Темы» открывает маршрут напрямую, назад возвращает
   к клавиатуре. Изменения применяются и сохраняются сразу, без перезапуска;
   старые удалённые значения темы/шрифта безопасно откатываются к
-  `fresh`/`Manrope-Medium.ttf`. Legacy `CustomizationActivity` и старые
-  XML-экраны удалены.
+  `fresh`/`Manrope-Medium.ttf`.
 - **Отладка** `DebugActivity`: собирается только в debug-варианте
   (`src/debug`) для `tools/android_e2e.py`; в release его нет.
 
@@ -175,10 +174,10 @@ adb shell ime reset
 - **Темы, шрифты, значки и размер**: «Вид → Настройка вида» или быстрое
   действие «Темы» открывает маршрут `APPEARANCE` в `SettingsActivity` с живым
   превью (назад из быстрого действия возвращает к клавиатуре). В каталоге
-  15 открытых/оригинальных тем (Catppuccin ×4, Nord, Dracula, Gruvbox ×2,
-  Solarized ×2, Rosé Pine ×3, Fresh и Graphite) с генератором
-  `tools/gen_themes.py`, лицензиями в `data/licenses/themes/` и авторской
-  таблицей chameleon. Шрифты по умолчанию — Manrope Medium (SemiBold/Bold и
+  16 открытых/оригинальных тем (Catppuccin ×4, Nord, Dracula, Gruvbox ×2,
+  Solarized ×2, Rosé Pine ×3, Fresh, Graphite и AMOLED) и системная тема с
+  генератором `tools/gen_themes.py`, лицензиями в `data/licenses/themes/` и
+  авторской таблицей chameleon. Шрифты по умолчанию — Manrope Medium (SemiBold/Bold и
   открытые Roboto/Fira Sans/Montserrat/Oswald; `data/fonts/NOTICE.md`), значки —
   векторные Material Icons (Apache-2.0) в стиле outline/filled
   (`KeyboardIcons`/`IconStyle`), размеры `XXS..XXL`. Свайп по карточкам тем или
@@ -191,6 +190,20 @@ adb shell ime reset
   пользовательских и заблокированных слов, открывает диалог «Словарь и
   экспорт/импорт» (JSON/TXT) и действия добавить, удалить, заблокировать,
   разблокировать.
+- **Локальный частотный список (свой файл)**: кнопка «Локальный частотный
+  список…» в разделе «Словарь» открывает отдельный экран `PRIVATE_PACK`. Это
+  пользовательская функция вне поддержки: файл выбирается через системный
+  выбор файлов, никуда не скачивается и не отправляется, хранится только в
+  приватном хранилище приложения (`files/engine-data/<lang>_frequency.user.txt`)
+  и заменяет встроенный словарь только для активного языка. Принимается обычный
+  текст UTF-8 до 8 МБ, по строке `слово число` (пробел или табуляция), пустые
+  строки и `#`-комментарии игнорируются; RU — кириллица (дефис внутри слова),
+  EN — латиница, до 32 символов. ZIP-архивы и бинарные BKD-пакеты
+  не поддерживаются и отклоняются с понятной ошибкой; ошибки формата сообщают
+  номер строки. Кнопка замены выбирает новый файл, «Удалить свой список»
+  возвращает встроенный словарь; при сбое перезагрузки предыдущий файл
+  восстанавливается. На отладочном приватном профиле данных импорт отключён.
+  См. [dictionary-pack-format.md](dictionary-pack-format.md).
 - **Звук**: включение звука и вибрации, громкость звука клавиш 0–100%.
   Категории звуков соответствуют типу клавиши (буквы/модификаторы, пробел,
   удаление, ввод); обычная настройка «Тактильные тики» (по умолчанию выкл.) и
@@ -216,8 +229,7 @@ adb shell ime reset
 - **Тюнинг**: пресеты «Строгий/Сбалансированный/Расслабленный» и сброс в
   «Тюнинг» применяют и булевы настройки, и числовую калибровку; типизированный
   бэкенд, границы, локальный тюнер и API для будущего редизайна UI описаны в
-  [tuning.md](tuning.md). Переключатель `clipboard_suggestions` скрыт и
-  отложен владельцем.
+  [tuning.md](tuning.md). Переключатель `clipboard_suggestions` скрыт.
 - **Слайд-модификаторы**: обычная настройка «Жесты → Слайд с Shift или ?123»
   (`slide_modifiers`, по умолчанию включена).
 
@@ -306,8 +318,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
                     TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
                     FeaturePolicy; feature-пакеты core/theme/ui/home/tuning/
                     appearance/sound/language/gestures/dictionary/quick/info/
-                    developer. Legacy CustomizationActivity/SettingsScreenBuilder/
-                    SettingsFilter/QuickActionsDialog/DebugLogShareDialog удалены
+                    developer
   theme/            ThemeRoles
   ui/               KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                     KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
@@ -350,7 +361,7 @@ C ABI (`app/betterkb-mobile`): `bkb_open`, `bkb_close`, `bkb_state`,
 пересоздаётся с синхронной загрузкой Q6). Установленный маркер
 `filesDir/engine-data/.staged` хранит версию и per-file размеры/SHA-256:
 обновление APK перезаписывает только отсутствующие или изменённые файлы,
-сохраняет остальные и удаляет legacy-имена; запись идёт через временный файл
+сохраняет остальные и удаляет устаревшие имена; запись идёт через временный файл
 и атомарный rename, повреждённый маркер восстанавливается сверкой хешей.
 `EngineData.ensure()` по-прежнему копирует все группы для инструментальных
 тестов и прямых вызовов. `emojis.json`, `accents.tsv` и `fonts/*` читаются

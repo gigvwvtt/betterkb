@@ -39,9 +39,32 @@ pub fn extract_context(lang: str, text: str) -> (Option<str>, Option<str>) {
     (.Some(prev2), .Some(prev1))
 }
 
+priv fn canonical_single_token(lang: str, word: str) -> bool {
+    if word.is_empty() {
+        return false
+    }
+    let fold_yo = lang == "ru"
+    for raw in word.chars() {
+        let c: u32 = raw
+        if !(kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c)) {
+            return false
+        }
+        if kb.text.lower_cp(c) != c {
+            return false
+        }
+        if fold_yo && c == 1105u32 {
+            return false
+        }
+    }
+    true
+}
+
 /// Canonical single-word candidate key using the generator tokenizer contract.
 /// Multi-token or empty input returns None.
 pub fn canonical_candidate(lang: str, word: str) -> Option<str> {
+    if canonical_single_token(lang, word) {
+        return .Some(word.clone())
+    }
     let segs = tokenize_line_tokens(word)
     let found = false
     let only = ""

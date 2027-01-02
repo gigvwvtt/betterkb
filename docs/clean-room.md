@@ -1,9 +1,10 @@
 # Clean-room policy and licensing
 
 betterkb publishes source code and data that can be redistributed under
-permissive licenses. Public builds and the public data packs contain no
+permissive or attribution licenses. Public builds and the public data packs
+contain no
 proprietary assets, no share-alike data, and no material derived from
-non-public binaries or owner-supplied files. The tracked `data/` tree contains
+non-public binaries or private external files. The tracked `data/` tree contains
 only the public data pack, Q6 models, open morphology pack, open themes and
 fonts, and license texts. The optional debug private profile reads an external
 local directory that is never committed, bundled, or required by public CI.
@@ -85,7 +86,7 @@ and notices with the artifacts:
   `licenses/` for the external evaluation fixtures. Keep the per-row Tatoeba
   author column and the RuSpellGold source/caveat notice with the fixtures.
 
-The Android app shows the same texts under Settings, About, Licenses and data.
+The Android app shows the same texts under Settings → About → Licenses and data.
 
 ## Enforcement in code and CI
 

@@ -74,6 +74,9 @@ public final class SettingsSearchIndex {
         addSearchScreen(out, R.string.variant_final_dictionary_title,
                 R.string.variant_final_task_dictionary_sub, Screen.DICTIONARY,
                 R.string.variant_final_search_alias_dictionary);
+        addSearchScreen(out, R.string.variant_final_private_pack_title,
+                R.string.variant_final_private_pack_sub, Screen.PRIVATE_PACK,
+                R.string.variant_final_search_alias_dictionary);
         addSearchScreen(out, R.string.variant_final_quick_title,
                 R.string.variant_final_task_quick_sub, Screen.QUICK,
                 R.string.variant_final_search_alias_quick);

@@ -1,28 +1,22 @@
 # Settings frontend architecture
 
-The Android settings screen is a Java/View Material3 frontend. It keeps the existing visual language, preference keys, intent extras, accessibility text and release gating. Compose remains deferred (draft PR #115).
+The Android settings screen is a Java/View Material3 frontend. It keeps the existing visual language, preference keys, intent extras, accessibility text and release gating. Compose remains deferred.
 
-## Before and after
+## Controller split
 
 | Unit | Before | After |
 |---|---|---|
-| `SettingsActivity.java` | 7414 lines, 248 methods, 128 fields | 479 lines, host/lifecycle/engine wiring only |
-| `CustomizationActivity.java` | 820 lines | removed, replaced by `SettingsActivity` `APPEARANCE` route |
-| `SettingsScreenBuilder.java` | 789 lines | removed (legacy preference builder) |
+| `SettingsActivity.java` | 7414 lines, 248 methods, 128 fields | 502 lines, host/lifecycle/engine wiring only |
 | `VariantFinalUIKit.java` | 602 lines | split into `SettingsUiKit` facade and focused factories |
 | `VariantFinalShareSheet.java` | 528 lines | split into `LogShareSheet` and `ShareWarningDialog` |
-| `LicenseActivity.java` + `LicenseTextActivity.java` | 228 lines | removed, in-app licenses remain |
-| `QuickActionsDialog.java` | 157 lines | removed, quick actions UI is in `QuickActionsController` |
-| `DebugLogShareDialog.java` | 258 lines | removed, `DeveloperController` uses `LogShareSheet` |
-| `SettingsScreenBuilder`/`SettingsFilter` tests | legacy-only | replaced by frontend model/search/navigation/telemetry tests |
 | `HomeController.java` | 1314 lines | 132 lines; `HomeChecklistSection` (510), `HomeSearchSection` (215), `HomeTilesSection` (335), `HomeMenuSection` (209), `HomeReadiness`/`SearchMatcher`/`SettingsSearchIndex` |
 | `TuningController.java` | 1091 lines | 63 lines; `TuningTextSection` (273), `TuningParamsSection` (525), `TuningParamEditor` (178), `TuningTunerSection` (157), `TuningMath`/`TuningToggleGroups` |
-| `DictionaryController.java` | 851 lines | 91 lines; `DictionaryListSection` (285), `DictionaryTabsSection` (280), `DictionarySwipeSection` (137), `DictionaryWordsSection` (142), `DictionaryModel`/`DictionaryAdapter`/`DictSwipeLayout` |
+| `DictionaryController.java` | 851 lines | 91 lines; `DictionaryListSection` (285), `DictionaryTabsSection` (280), `DictionarySwipeSection` (137), `DictionaryWordsSection` (142), `DictionaryPrivatePackSection` (local frequency-list route), `DictionaryModel`/`DictionaryAdapter`/`DictSwipeLayout` |
 | `AppearanceController.java` | 809 lines | 99 lines; `AppearancePreviewSection` (293), `AppearanceSettingsSection` (436), `PreviewController` (209) |
 | `QuickActionsController.java` | 733 lines | 64 lines; `QuickListsSection` (398), `QuickDragSection` (236), `QuickActionsModel`/`QuickActionsPresentation`/`QuickPreviewSheet` |
 | `DeveloperController.java` | 509 lines | 58 lines; `DeveloperProfileSection` (205), `DeveloperAutocorrectSection` (144), `DeveloperShareSection` (88), `LogShareSheet`/`ShareWarningDialog` |
 
-`SettingsActivity` is now a thin `SettingsHost` adapter. Feature work lives in constructor-injected controllers and section presenters under `settings/*`; only the Activity owns Android lifecycle, engine bind/await/retry and the single settings shell. `mobile/android/app/src/main/java` has 183 Java files, 92 of them under `settings/` (72 before this section pass), with shared section support in `settings/ui/SettingsSection.java`.
+`SettingsActivity` is now a thin `SettingsHost` adapter. Feature work lives in constructor-injected controllers and section presenters under `settings/*`; only the Activity owns Android lifecycle, engine bind/await/retry and the single settings shell. `mobile/android/app/src/main/java` has 188 Java files, 93 of them under `settings/`, with shared section support in `settings/ui/SettingsSection.java`.
 
 ## Module tree
 
@@ -161,13 +155,17 @@ ev=variant.final.palette.refresh cached=... dark=...
 ev=variant.final.theme.change stored=... resolved=...
 ev=variant.final.tuning.preset id=... ok=... duration_ms=...
 ev=variant.final.dictionary.filter tab=... shown=... total=... duration_ms=...
+ev=variant.final.private_pack.pick gate=picker lang=... result=opened|selected|cancelled|rejected|failed reason=...
+ev=variant.final.private_pack.import gate=validate|store lang=... result=ok|rejected|failed reason=... bytes=... words=... line=... sha256=... duration_ms=...
+ev=variant.final.private_pack.apply gate=reload|rollback lang=... result=ok|failed reason=... duration_ms=...
+ev=variant.final.private_pack.remove gate=remove lang=... result=ok|failed reason=... duration_ms=...
 ev=variant.final.quick.drag.end action=... commit=... over_drop=...
 ev=variant.final.sound.test sound_started=... vibrated=...
 ev=variant.final.profile.switch requested=... active=... fallback=...
 ev=variant.final.share.send redact=... encrypt=...
 ```
 
-Feature coverage: navigation/render, engine ready/failed/retry, theme/palette/cache, home search/onboarding/readiness/collapse, tuning presets/reset/parameter editor/tuner, appearance theme/font/size/keys/preview, sound/vibration test lifecycle, language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/swipe/focus refresh, quick drag/reorder/hide/restore/preview, help/license open/read/failure, developer profile/autocorrect/share. Existing `ev=variant.final.*` names from the previous frontend are preserved; `betterkb analyze-logs` classifies them as settings UI events (section `settings`), and release gating is covered by `SettingsTelemetryTest` plus `FeaturePolicyTest`.
+Feature coverage: navigation/render, engine ready/failed/retry, theme/palette/cache, home search/onboarding/readiness/collapse, tuning presets/reset/parameter editor/tuner, appearance theme/font/size/keys/preview, sound/vibration test lifecycle, language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/swipe/focus refresh, local frequency-list picker/validation/storage/engine reload/rollback (`PRIVATE_PACK`, self-provided file stored only in app-private storage, outside support), quick drag/reorder/hide/restore/preview, help/license open/read/failure, developer profile/autocorrect/share. Existing `ev=variant.final.*` names from the previous frontend are preserved; `betterkb analyze-logs` classifies them as settings UI events (section `settings`), and release gating is covered by `SettingsTelemetryTest` plus `FeaturePolicyTest`.
 
 ## Tests and manual QA points
 
@@ -176,9 +174,9 @@ Automated JUnit coverage lives in `mobile/android/app/src/test/java/ru/betterkb/
 
 Manual QA on a device after CI install:
 1. Cold open: loading card, home three cards (`Theme/Typing/Sound`, RU `Как выглядит/Как печатает/Звук и вибрация`), onboarding checklist enable/select/test steps, test-input collapse after 1300ms and warning line.
-2. Appearance: theme cards and horizontal scroll position, 15 themes + System, font samples, size/text size/space label/icon style/transparent/boxed/hints, live typing bubble, fullscreen preview prev/next theme, system bars follow light/dark.
+2. Appearance: theme cards and horizontal scroll position, 16 open/original themes + System, font samples, size/text size/space label/icon style/transparent/boxed/hints, live typing bubble, fullscreen preview prev/next theme, system bars follow light/dark.
 3. Tuning: Strict/Balanced/Relaxed preset selection highlight, reset confirmation, parameter groups/accordion, bottom-sheet editor reset/done, tuner switch/apply/reset and incognito caption.
-4. Dictionary: three tabs, debounced search over cached lists, live horizontal swipe between tabs, add/exists/blocked/learned toasts, block/unblock/forget/forget-all, add/remove words reflected in tabs.
+4. Dictionary: three tabs, debounced search over cached lists, live horizontal swipe between tabs, add/exists/blocked/learned toasts, block/unblock/forget/forget-all, add/remove words reflected in tabs. Open «Локальный частотный список…»/«Local frequency list…»: verify the self-provided/outside-support copy, active language status, picker open/cancel, valid RU and EN lists, wrong-language/malformed/ZIP/BKD/too-large errors, replace, remove confirmation, built-in dictionary restored after removal, and that debug private profile disables the buttons.
 5. Quick actions: header mini placement preview updates in place, drag reorder, drop-zone hide, restore from hidden, action preview bottom sheet close.
 6. Sound: toggles, volume/haptic sliders disabled/live states, AudioTrack/ToneGenerator/Vibrator test result and release on leaving screen.
 7. Language/gestures: RU/EN selection, phonetic switch, layout info, one-handed segment; gesture switches.
@@ -187,7 +185,7 @@ Manual QA on a device after CI install:
 
 ## Risks and follow-ups
 
-- Visual regressions are guarded by keeping the same widget factory code, colors, strings, ids/anchors and layout params; final visual check still needs owner device pass because CI only builds and runs JVM/unit/instrumentation compile checks.
+- Visual regressions are guarded by keeping the same widget factory code, colors, strings, ids/anchors and layout params; final visual check still needs a manual device pass because CI only builds and runs JVM/unit/instrumentation compile checks.
 - Feature controllers are thin coordinators, with behavior split into focused section presenters. The largest sections are `TuningParamsSection` (525 lines, parameter catalog/formatting/editor glue) and `HomeChecklistSection` (510 lines, onboarding/readiness/failure card); both stay focused on one cohesive screen part and can be split further only if they grow again.
 - Profile switching still relies on `EngineHolder` process-global state; no engine/backend files were changed.
-- Local Gradle/device checks were intentionally not run on the owner machine; all verification is through CI (`check`, `android`, `gate`) and the owner device QA above.
+- Gradle and device verification runs through CI (`check`, `android`, `gate`) and the manual device QA above.

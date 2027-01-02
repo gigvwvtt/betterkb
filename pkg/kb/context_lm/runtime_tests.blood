@@ -243,6 +243,20 @@ test "q6 runtime context extraction folds Russian yo and resets at sentence ends
     assert canonical_candidate("en", "") is .None
 }
 
+test "q6 canonical candidate fast path preserves tokenizer normalization" {
+    assert canonical_candidate("ru", "елка") is .Some("елка")
+    assert canonical_candidate("ru", "слово2") is .Some("слово2")
+    assert canonical_candidate("ru", "ёлка") is .Some("елка")
+    assert canonical_candidate("en", "ёлка") is .Some("ёлка")
+    assert canonical_candidate("ru", "123") is .Some("123")
+    assert canonical_candidate("ru", "foo-bar") is .Some("foo-bar")
+    assert canonical_candidate("en", "don't") is .Some("don't")
+    assert canonical_candidate("en", "word.") is .Some("word")
+    assert canonical_candidate("ru", "Ёлка") is .Some("елка")
+    assert canonical_candidate("en", "Hello World") is .None
+    assert canonical_candidate("ru", " ") is .None
+}
+
 test "q6 runtime scoring exposes components and explicit trigram bigram unigram backoff" {
     let scoring_loaded = load_bytes_checked(encode_bytes(rt_tiny_model()), "en")
     let scoring_rm = match scoring_loaded.model {

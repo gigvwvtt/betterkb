@@ -1,5 +1,6 @@
 package ru.betterkb.mobile.settings.dictionary;
 
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -17,6 +18,7 @@ public final class DictionaryController extends SettingsFeature {
     private final DictionaryListSection list;
     private final DictionarySwipeSection swipe;
     private final DictionaryWordsSection words;
+    private final DictionaryPrivatePackSection privatePack;
 
     public DictionaryController(SettingsHost host, SettingsDependencies deps,
             SettingsPalette palette, SettingsUiKit ui) {
@@ -29,6 +31,7 @@ public final class DictionaryController extends SettingsFeature {
         list.setSwipe(swipe);
         words = new DictionaryWordsSection(this, tabs, list);
         list.setWords(words);
+        privatePack = new DictionaryPrivatePackSection(this);
     }
 
     @Override
@@ -38,6 +41,15 @@ public final class DictionaryController extends SettingsFeature {
         list.attach(palette, ui);
         swipe.attach(palette, ui);
         words.attach(palette, ui);
+        privatePack.attach(palette, ui);
+    }
+
+    public void onPrivatePackPicked(Uri uri) {
+        privatePack.onPicked(uri);
+    }
+
+    public void onPrivatePackCancelled() {
+        privatePack.onCancelled();
     }
 
     public void saveScrollPosition() {
@@ -67,6 +79,7 @@ public final class DictionaryController extends SettingsFeature {
 
     @Override
     public void onDestroy() {
+        privatePack.destroy();
         tabs.onDestroy();
         super.onDestroy();
     }
@@ -81,11 +94,12 @@ public final class DictionaryController extends SettingsFeature {
 
     @Override
     public Screen[] screens() {
-        return new Screen[]{Screen.DICTIONARY};
+        return new Screen[]{Screen.DICTIONARY, Screen.PRIVATE_PACK};
     }
 
     @Override
     public LinearLayout build(Screen screen) {
+        if (screen == Screen.PRIVATE_PACK) return privatePack.build();
         return list.buildDictionary();
     }
 }
