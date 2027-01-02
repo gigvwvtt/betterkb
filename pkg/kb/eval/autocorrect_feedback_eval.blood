@@ -1,0 +1,425 @@
+namespace kb.eval
+
+// Deterministic report-only replay for bounded opt-in autocorrect correction
+// feedback. The manifest uses only local fixture words and scenario names; no
+// raw user sentences or device logs are stored. Every scenario runs through the
+// real keyboard and feedback APIs for both legacy and unified scoring modes.
+
+pub const FEEDBACK_REPLAY_MANIFEST_PATH: str = "pkg/kb/eval/fixtures/feedback_replay.tsv";
+
+@derive(Copy, Eq)
+pub enum FeedbackReplayScenario {
+    Revert
+    Accept
+    Incognito
+    NoLearning
+    Bounds
+    Empty
+}
+
+pub struct FeedbackReplayCase {
+    pub id: str
+    pub lang: str
+    pub scenario: FeedbackReplayScenario
+    pub typed: str
+    pub candidate: str
+}
+
+pub struct FeedbackReplayMetrics {
+    pub cases: u64
+    pub passed: u64
+    pub revert_total: u64
+    pub revert_passed: u64
+    pub accept_total: u64
+    pub accept_passed: u64
+    pub privacy_total: u64
+    pub privacy_passed: u64
+    pub bounds_total: u64
+    pub bounds_passed: u64
+    pub empty_total: u64
+    pub empty_passed: u64
+}
+
+fn feedback_replay_scenario(raw: str) -> Option<FeedbackReplayScenario> {
+    if raw == "revert" {
+        .Some(.Revert)
+    } else if raw == "accept" {
+        .Some(.Accept)
+    } else if raw == "incognito" {
+        .Some(.Incognito)
+    } else if raw == "no_learning" {
+        .Some(.NoLearning)
+    } else if raw == "bounds" {
+        .Some(.Bounds)
+    } else if raw == "empty" {
+        .Some(.Empty)
+    } else {
+        .None
+    }
+}
+
+pub fn feedback_replay_scenario_name(scenario: FeedbackReplayScenario) -> str {
+    match scenario {
+        .Revert => "revert"
+        .Accept => "accept"
+        .Incognito => "incognito"
+        .NoLearning => "no_learning"
+        .Bounds => "bounds"
+        .Empty => "empty"
+    }
+}
+
+/// Parse the checked-in feedback replay manifest. Columns are tab-separated:
+/// `id lang scenario typed candidate`; blank and `#` lines are ignored.
+pub fn parse_feedback_replay_manifest(text: str) -> Vec<FeedbackReplayCase> {
+    let out: Vec<FeedbackReplayCase> = []
+    for line in text.lines() {
+        let s = line.trim()
+        if s.is_empty() || s.starts_with("#") {
+            continue
+        }
+        let p = s.split("\t")
+        if p.len() < 5 {
+            continue
+        }
+        if p[1] != "ru" && p[1] != "en" {
+            continue
+        }
+        let scenario = match feedback_replay_scenario(p[2].clone()) {
+            .Some(v) => v,
+            .None => continue,
+        }
+        if p[3].is_empty() || p[4].is_empty() {
+            continue
+        }
+        out.push(FeedbackReplayCase {
+            id: p[0].clone()
+            lang: p[1].clone()
+            scenario: scenario
+            typed: p[3].clone()
+            candidate: p[4].clone()
+        })
+    }
+    out
+}
+
+pub fn new_feedback_replay_metrics() -> FeedbackReplayMetrics {
+    FeedbackReplayMetrics {
+        cases: 0
+        passed: 0
+        revert_total: 0
+        revert_passed: 0
+        accept_total: 0
+        accept_passed: 0
+        privacy_total: 0
+        privacy_passed: 0
+        bounds_total: 0
+        bounds_passed: 0
+        empty_total: 0
+        empty_passed: 0
+    }
+}
+
+fn feedback_eval_lang(lang: str) -> kb.lang.Lang {
+    if lang == "en" {
+        .En
+    } else {
+        .Ru
+    }
+}
+
+fn feedback_replay_reset(mut k: kb.keyboard.Keyboard, lang: str, mode: kb.keyboard.AutocorrectScoringMode, enabled: bool) {
+    kb.keyboard.set_incognito(mut k, false)
+    kb.keyboard.set_input(mut k, 1, 0, 0)
+    kb.keyboard.set_language(mut k, feedback_eval_lang(lang))
+    reset_for_sweep(mut k)
+    k.autocorrect_scoring = mode
+    k.editor.set_text("")
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    k.feedback.entries.clear()
+    k.feedback.pending = .None
+    k.feedback.tick = 0
+    k.feedback.evictions = 0
+    k.feedback.writes = 0
+    kb.keyboard.set_correction_feedback_enabled(mut k, false)
+    kb.keyboard.set_correction_feedback_enabled(mut k, enabled)
+    kb.keyboard.history_clear(mut k)
+    kb.keyboard.clear_user_fixed(mut k)
+}
+
+fn feedback_replay_clear_editor(mut k: kb.keyboard.Keyboard) {
+    reset_for_sweep(mut k)
+    k.has_autocorrect = false
+    k.kept_typed = .None
+    kb.keyboard.history_clear(mut k)
+}
+
+fn feedback_replay_type(mut k: kb.keyboard.Keyboard, word: str) {
+    for c in word.chars() {
+        let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+    }
+}
+
+fn feedback_replay_space(mut k: kb.keyboard.Keyboard) {
+    let _ = kb.keyboard.tap_key(mut k, "space")
+}
+
+fn feedback_eval_index_word(i: u64) -> str {
+    let letters = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+    let a = std.text.from_scalar(kb.text.cp_index(letters, i % 33))
+    let b = std.text.from_scalar(kb.text.cp_index(letters, (i / 33) + 1))
+    "${a}${b}"
+}
+
+fn feedback_eval_close(actual: f64, expected: f64) -> bool {
+    actual > expected - 0.000001 && actual < expected + 0.000001
+}
+
+fn feedback_replay_revert(mut k: kb.keyboard.Keyboard, c: FeedbackReplayCase, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    feedback_replay_reset(mut k, c.lang.clone(), mode, true)
+    feedback_replay_type(mut k, c.typed.clone())
+    feedback_replay_space(mut k)
+    if kb.keyboard.text_of(k) != "${c.candidate} " {
+        return false
+    }
+    if kb.keyboard.toggle_current_word(mut k) != kb.keyboard.TOGGLE_REVERTED {
+        return false
+    }
+    if kb.keyboard.text_of(k) != "${c.typed} " {
+        return false
+    }
+    let suppressed = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
+    if !suppressed.matched || suppressed.negative == 0 || !suppressed.suppressed {
+        return false
+    }
+    kb.keyboard.clear_user_fixed(mut k)
+    feedback_replay_clear_editor(mut k)
+    feedback_replay_type(mut k, c.typed.clone())
+    feedback_replay_space(mut k)
+    kb.keyboard.text_of(k) == "${c.typed} " && !k.has_autocorrect
+}
+
+fn feedback_replay_accept(mut k: kb.keyboard.Keyboard, c: FeedbackReplayCase, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    feedback_replay_reset(mut k, c.lang.clone(), mode, true)
+    feedback_replay_type(mut k, c.typed.clone())
+    feedback_replay_space(mut k)
+    if kb.keyboard.text_of(k) != "${c.candidate} " {
+        return false
+    }
+    let scalar: u32 = if c.lang == "en" { 97u32 } else { 1072u32 }
+    kb.keyboard.insert_letter(mut k, scalar)
+    if k.feedback.pending is .Some(_) {
+        return false
+    }
+    let lookup = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
+    if !lookup.matched || lookup.positive == 0 || lookup.negative != 0 || lookup.suppressed {
+        return false
+    }
+    if lookup.adjustment <= 0.0 {
+        return false
+    }
+    if mode == .Unified {
+        let typed = kb.keyboard.TypedWord {
+            lc: c.typed.clone()
+            len: kb.text.char_count(c.typed.clone())
+            known: false
+            count: 0
+            rank_score: 0.0
+            log_freq: 0.0
+            user: false
+        }
+        let cand = kb.keyboard.CandidateWord {
+            word: c.candidate.clone()
+            lc: c.candidate.clone()
+            len: kb.text.char_count(c.candidate.clone())
+            cost: 6
+            count: 30000
+            rank_score: 0.8
+            log_freq: 0.8
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        let sc = kb.keyboard.unified_score_candidate(k, empty_unified_score_context(), typed, cand)
+        if sc.feedback_term <= 0.0 {
+            return false
+        }
+    } else if kb.keyboard.feedback_confidence_adjustment(k, c.typed.clone(), c.candidate.clone()) <= 0.0 {
+        return false
+    }
+    true
+}
+
+fn feedback_replay_privacy(mut k: kb.keyboard.Keyboard, c: FeedbackReplayCase, mode: kb.keyboard.AutocorrectScoringMode, incognito: bool) -> bool {
+    feedback_replay_reset(mut k, c.lang.clone(), mode, true)
+    if incognito {
+        kb.keyboard.set_incognito(mut k, true)
+    } else {
+        kb.keyboard.set_input(mut k, 1, 0, 16777216)
+    }
+    feedback_replay_type(mut k, c.typed.clone())
+    feedback_replay_space(mut k)
+    if k.has_autocorrect {
+        let _ = kb.keyboard.toggle_current_word(mut k)
+    }
+    if k.feedback.entries.len() != 0 || k.feedback.pending is .Some(_) || k.feedback.writes != 0 {
+        return false
+    }
+    if !kb.keyboard.correction_feedback_persistence_export(k).is_empty() {
+        return false
+    }
+    let lookup = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
+    !lookup.matched && lookup.adjustment == 0.0
+}
+
+fn feedback_replay_bounds(mut k: kb.keyboard.Keyboard, c: FeedbackReplayCase, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    feedback_replay_reset(mut k, c.lang.clone(), mode, true)
+    let p: u64 = 0
+    while p < 80 {
+        let _ = kb.keyboard.record_correction_feedback_positive(mut k, c.typed.clone(), c.candidate.clone(), "bounds")
+        p += 1
+    }
+    let capped = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
+    if capped.positive != kb.keyboard.FEEDBACK_MAX_COUNT {
+        return false
+    }
+    if !feedback_eval_close(capped.adjustment, kb.keyboard.FEEDBACK_MAX_BOOST) {
+        return false
+    }
+
+    kb.keyboard.clear_correction_feedback(mut k)
+    let q: u64 = 0
+    while q < 4 {
+        let _ = kb.keyboard.record_correction_feedback_positive(mut k, c.typed.clone(), c.candidate.clone(), "decay")
+        q += 1
+    }
+    let base = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
+    if base.positive != 4 || !feedback_eval_close(base.adjustment, kb.keyboard.FEEDBACK_MAX_BOOST) {
+        return false
+    }
+    k.feedback.tick = k.feedback.entries[0].last_update + kb.keyboard.FEEDBACK_DECAY_TICKS
+    let decayed = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
+    if decayed.positive != 2 || !feedback_eval_close(decayed.adjustment, 2.0 * kb.keyboard.FEEDBACK_POSITIVE_WEIGHT) {
+        return false
+    }
+    k.feedback.tick = k.feedback.entries[0].last_update + kb.keyboard.FEEDBACK_DECAY_TICKS * kb.keyboard.FEEDBACK_MAX_DECAY_SHIFT
+    let decayed_out = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
+    if decayed_out.positive != 0 || decayed_out.adjustment != 0.0 {
+        return false
+    }
+
+    kb.keyboard.clear_correction_feedback(mut k)
+    let i: u64 = 0
+    while i < kb.keyboard.FEEDBACK_MAX_ENTRIES {
+        let typed = feedback_eval_index_word(i)
+        let candidate = "${typed}я"
+        let _ = kb.keyboard.record_correction_feedback_positive(mut k, typed, candidate, "lru")
+        i += 1
+    }
+    if k.feedback.entries.len() != kb.keyboard.FEEDBACK_MAX_ENTRIES || k.feedback.evictions != 0 {
+        return false
+    }
+    let first_typed = feedback_eval_index_word(0)
+    let first_cand = "${first_typed}я"
+    let second_typed = feedback_eval_index_word(1)
+    let second_cand = "${second_typed}я"
+    if !kb.keyboard.feedback_lookup(k, first_typed.clone(), first_cand.clone()).matched {
+        return false
+    }
+    let _ = kb.keyboard.record_correction_feedback_positive(mut k, first_typed.clone(), first_cand.clone(), "touch")
+    let extra_typed = feedback_eval_index_word(kb.keyboard.FEEDBACK_MAX_ENTRIES)
+    let extra_cand = "${extra_typed}я"
+    let _ = kb.keyboard.record_correction_feedback_positive(mut k, extra_typed.clone(), extra_cand.clone(), "lru")
+    if k.feedback.entries.len() != kb.keyboard.FEEDBACK_MAX_ENTRIES || k.feedback.evictions != 1 {
+        return false
+    }
+    kb.keyboard.feedback_lookup(k, first_typed, first_cand).matched
+        && !kb.keyboard.feedback_lookup(k, second_typed, second_cand).matched
+        && kb.keyboard.feedback_lookup(k, extra_typed, extra_cand).matched
+}
+
+fn feedback_replay_empty(mut k: kb.keyboard.Keyboard, c: FeedbackReplayCase, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    feedback_replay_reset(mut k, c.lang.clone(), mode, false)
+    feedback_replay_type(mut k, c.typed.clone())
+    feedback_replay_space(mut k)
+    let off = kb.keyboard.text_of(k)
+    feedback_replay_reset(mut k, c.lang.clone(), mode, true)
+    let empty = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
+    if empty.matched || empty.adjustment != 0.0 || empty.suppressed {
+        return false
+    }
+    feedback_replay_type(mut k, c.typed.clone())
+    feedback_replay_space(mut k)
+    let on = kb.keyboard.text_of(k)
+    if off != on {
+        return false
+    }
+    k.feedback.entries.len() == 0
+}
+
+fn feedback_replay_case_ok(mut k: kb.keyboard.Keyboard, c: FeedbackReplayCase, mode: kb.keyboard.AutocorrectScoringMode) -> bool {
+    match c.scenario {
+        .Revert => feedback_replay_revert(mut k, c, mode)
+        .Accept => feedback_replay_accept(mut k, c, mode)
+        .Incognito => feedback_replay_privacy(mut k, c, mode, true)
+        .NoLearning => feedback_replay_privacy(mut k, c, mode, false)
+        .Bounds => feedback_replay_bounds(mut k, c, mode)
+        .Empty => feedback_replay_empty(mut k, c, mode)
+    }
+}
+
+/// Run every manifest scenario through the real keyboard and feedback APIs.
+/// The keyboard is reset from `c.lang`/`mode` per case; evaluation is
+/// deterministic and report-only.
+pub fn evaluate_feedback_replay(mut k: kb.keyboard.Keyboard, cases: Vec<FeedbackReplayCase>, mode: kb.keyboard.AutocorrectScoringMode) -> FeedbackReplayMetrics {
+    let mut_metrics = new_feedback_replay_metrics()
+    let i: u64 = 0
+    while i < cases.len() {
+        let c = cases[i].clone()
+        let ok = feedback_replay_case_ok(mut k, c.clone(), mode)
+        mut_metrics.cases += 1
+        if ok {
+            mut_metrics.passed += 1
+        }
+        match c.scenario {
+            .Revert => {
+                mut_metrics.revert_total += 1
+                if ok {
+                    mut_metrics.revert_passed += 1
+                }
+            }
+            .Accept => {
+                mut_metrics.accept_total += 1
+                if ok {
+                    mut_metrics.accept_passed += 1
+                }
+            }
+            .Incognito | .NoLearning => {
+                mut_metrics.privacy_total += 1
+                if ok {
+                    mut_metrics.privacy_passed += 1
+                }
+            }
+            .Bounds => {
+                mut_metrics.bounds_total += 1
+                if ok {
+                    mut_metrics.bounds_passed += 1
+                }
+            }
+            .Empty => {
+                mut_metrics.empty_total += 1
+                if ok {
+                    mut_metrics.empty_passed += 1
+                }
+            }
+        }
+        i += 1
+    }
+    mut_metrics
+}
+
+pub fn feedback_replay_line(mode: str, m: FeedbackReplayMetrics) -> str {
+    "autocorrect_feedback_eval mode=${mode} cases=${m.cases} passed=${m.passed} revert=${m.revert_passed}/${m.revert_total} accept=${m.accept_passed}/${m.accept_total} privacy=${m.privacy_passed}/${m.privacy_total} bounds=${m.bounds_passed}/${m.bounds_total} empty=${m.empty_passed}/${m.empty_total}\n"
+}
