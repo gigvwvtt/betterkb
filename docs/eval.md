@@ -130,23 +130,25 @@ Rerun locally from the repository root after building the CLI:
 
 ### Report-only CI baseline
 
-The first baseline comes from CI run
-[`53242999070`](https://github.com/gigvwvtt/betterkb/actions/runs/53242999070)
-on `2027-01-02`, commit `202f7e5`, using staged public CLI data (`build/data`).
-Brackets are 95% bootstrap confidence intervals. These values are a report-only
-snapshot, not a quality floor.
+The current baseline comes from CI run
+[`53264822375`](https://github.com/gigvwvtt/betterkb/actions/runs/53264822375)
+on `2027-01-02`, commit `2b5a160` (check job `164951910046`), using staged
+public CLI data (`build/data`). Brackets are 95% bootstrap confidence
+intervals. These values are a report-only snapshot, not a quality floor. The
+next-word rows match the earlier `202f7e5` snapshot; the typo rows reflect
+current `dev` autocorrect behavior.
 
 Typo metrics over `ru_spelling.tsv` (442 cases; 320 spelling and 122 `ё`):
 
 | Group | Rows | Corrected rate [CI] | Folded-`ё` ok rate [CI] | Kept | Wrong |
 |---|---:|---|---|---:|---:|
-| `all` | 442 | 0.2896 [0.2466, 0.3348] | 0.5543 [0.5068, 0.5995] | 281 | 33 |
-| `kind:spelling` | 320 | 0.4000 [0.3500, 0.4500] | 0.4000 [0.3500, 0.4500] | 164 | 28 |
-| `kind:yo` | 122 | 0.0000 [0.0000, 0.0000] | 0.9590 [0.9180, 0.9918] | 117 | 5 |
-| `domain:aranea` | 222 | 0.4054 [0.3423, 0.4730] | 0.5000 [0.4369, 0.5676] | 115 | 17 |
-| `domain:literature` | 63 | 0.1429 [0.0635, 0.2222] | 0.5397 [0.4127, 0.6508] | 45 | 9 |
-| `domain:news` | 58 | 0.0172 [0.0000, 0.0517] | 0.8103 [0.7069, 0.9138] | 57 | 0 |
-| `domain:social_media` | 54 | 0.2407 [0.1296, 0.3519] | 0.3519 [0.2407, 0.4815] | 35 | 6 |
+| `all` | 442 | 0.3100 [0.2670, 0.3552] | 0.5724 [0.5271, 0.6176] | 269 | 36 |
+| `kind:spelling` | 320 | 0.4281 [0.3781, 0.4750] | 0.4281 [0.3781, 0.4750] | 153 | 30 |
+| `kind:yo` | 122 | 0.0000 [0.0000, 0.0000] | 0.9508 [0.9098, 0.9836] | 116 | 6 |
+| `domain:aranea` | 222 | 0.4324 [0.3694, 0.5000] | 0.5270 [0.4640, 0.5901] | 107 | 19 |
+| `domain:literature` | 63 | 0.1746 [0.0794, 0.2698] | 0.5714 [0.4444, 0.6984] | 44 | 8 |
+| `domain:news` | 58 | 0.0172 [0.0000, 0.0517] | 0.7931 [0.6897, 0.8966] | 56 | 1 |
+| `domain:social_media` | 54 | 0.2593 [0.1481, 0.3889] | 0.3704 [0.2593, 0.5000] | 33 | 7 |
 | `domain:strategic_documents` | 45 | 0.3333 [0.2000, 0.4667] | 0.7556 [0.6222, 0.8667] | 29 | 1 |
 
 Next-word metrics over the 500-sentence held-out samples per language
