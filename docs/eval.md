@@ -434,6 +434,24 @@ decision eval` step and appends timing, typo partition/pipeline, context and
 protected-negative lines to `autocorrect-deferred-eval.log`. The default stays
 staged.
 
+Measured paired result (CI run 53301564910, head `82b8d94`, `build/data`):
+
+| Scoring / decision | Typo corrected | Typo wrong (present / absent) | Typo kept | Context RU untouched changed | Negatives RU / EN false | eval_external ms |
+|---|---:|---|---:|---:|---|---:|
+| legacy / staged | 137 | 36 (25 / 11) | 269 | 1 | 28 / 26 | 11436 |
+| legacy / deferred | 134 | 46 (28 / 18) | 262 | 1 | 29 / 26 | 12830 |
+| unified / staged | 141 | 36 (24 / 12) | 265 | 0 | 25 / 13 | 11183 |
+| unified / deferred | 144 | 40 (24 / 16) | 258 | 0 | 25 / 13 | 12610 |
+
+Deferred legacy loses 3 corrected rows, adds 10 wrong rows and 1 RU negative
+false correction at +12.2% eval time. Deferred unified adds 3 corrected rows
+and 3 folded-accepted rows, adds 4 wrong rows (all target-absent) and costs
++12.8% eval time, with protected negatives and context untouched-change counts
+unchanged. Accepted deferred rows log `pipeline="deferred_decision"`,
+`stage="deferred"`, `gate="deferred"`, and the debug event records the winning
+source stage. The measured wrong-exposure and latency regressions keep the
+default staged and deferred off.
+
 ### Correction feedback replay (opt-in, report-only)
 
 `pkg/kb/keyboard/autocorrect_feedback.blood` stores bounded session-only
