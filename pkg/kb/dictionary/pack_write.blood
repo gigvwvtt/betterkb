@@ -30,13 +30,13 @@ fn pack_ids_section(compressed: bool, v: Vec<u32>) -> std.bytes.Bytes {
 
 /// Legacy BKD1 encoder kept for compatibility tests and older callers.
 pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std.Malformed } {
-    generate_pack_bytes_format(lang, text, PACK_FORMAT_BKD1, false)
+    generate_pack_bytes_format(lang, text, PACK_FORMAT_BKD1, false)?
 }
 
 /// Current BKD2 encoder with compressed CSR id columns and 6-bit codes when
 /// the alphabet has at most 63 letters.
 pub fn generate_pack_bytes_v2(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std.Malformed } {
-    generate_pack_bytes_format(lang, text, PACK_FORMAT_BKD2, true)
+    generate_pack_bytes_format(lang, text, PACK_FORMAT_BKD2, true)?
 }
 
 pub fn generate_pack_bytes_format(lang: kb.lang.Lang, text: str, format: u8, prefer_6bit: bool) -> Vec<u8> fails { std.Malformed } {
@@ -149,7 +149,11 @@ pub fn generate_pack_bytes_format(lang: kb.lang.Lang, text: str, format: u8, pre
 
     let codes_sec = if codes_6bit {
         match pack_encode_codes_6bit(d.codes.view_of(), d.n_alpha) {
-            .Some(v) => v,
+            .Some(v) => {
+                let out = std.bytes.Bytes.with_capacity(v.len())
+                out.push_bytes(v.view_of())
+                out
+            },
             .None => {
                 fail pack_write_bad()
             },

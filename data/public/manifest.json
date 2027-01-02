@@ -228,7 +228,7 @@
       "path": "data/public/en_frequency.bkdict",
       "sha256": "08c7190abc67f9ce38aaa003ba13a9843937077b4cb4a1ad50a460d4e00f2032",
       "bytes": 8897157,
-      "format": "BKD1 immutable dictionary pack encoded from en_frequency.txt; deterministic little-endian layout with header and payload CRC-32C",
+      "format": "BKD2 immutable dictionary pack encoded from en_frequency.txt; deterministic little-endian layout with header and payload CRC-32C, delta/bit-packed CSR id columns and 6-bit codes when alphabet <= 63",
       "license": "Apache-2.0",
       "license_text": "data/licenses/public/Apache-2.0.txt",
       "source_ids": [
@@ -236,7 +236,7 @@
         "authored_betterkb"
       ],
       "attribution": "AOSP LatinIME English (US) combined wordlist, Apache-2.0; encoded by betterkb",
-      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to lowercase Latin letters, apostrophe and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD1 dictionary pack preserving entry ids and all index grids",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to lowercase Latin letters, apostrophe and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD2 dictionary pack preserving entry ids and all index grids",
       "generator": "pkg/kb/public_pack/generate.blood@1.0.0",
       "rows": 154733,
       "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt"
@@ -321,7 +321,7 @@
       "path": "data/public/ru_frequency.bkdict",
       "sha256": "7ec65b3d754da75b56af5f21d847dcd828ffa6d4ab961bc6e06c23213794782f",
       "bytes": 15707773,
-      "format": "BKD1 immutable dictionary pack encoded from ru_frequency.txt; deterministic little-endian layout with header and payload CRC-32C",
+      "format": "BKD2 immutable dictionary pack encoded from ru_frequency.txt; deterministic little-endian layout with header and payload CRC-32C, delta/bit-packed CSR id columns and 6-bit codes when alphabet <= 63",
       "license": "Apache-2.0",
       "license_text": "data/licenses/public/Apache-2.0.txt",
       "source_ids": [
@@ -329,7 +329,7 @@
         "authored_betterkb"
       ],
       "attribution": "AOSP LatinIME Russian combined wordlist, Apache-2.0; encoded by betterkb",
-      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to Russian letters and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD1 dictionary pack preserving entry ids and all index grids",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to Russian letters and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD2 dictionary pack preserving entry ids and all index grids",
       "generator": "pkg/kb/public_pack/generate.blood@1.0.0",
       "rows": 219518,
       "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt"
