@@ -1297,7 +1297,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         if known && known_morph_keep(k, typed_morph, cand.lc) {
             last_reason = .KnownMorphKept
             if log_on {
-                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), typed_lc.clone(), cand.lc, true)
+                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), typed_lc, cand.lc, true)
                 if mut_trace_emitted < 16u64 {
                     log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0)
                     mut_trace_emitted += 1
