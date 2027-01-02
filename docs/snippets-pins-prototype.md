@@ -112,27 +112,30 @@ local snippet store with explicit management:
 ## Verification and manual QA
 
 CI checks available without a device: Android JUnit (`SnippetsModelTest`,
-`QuickActionsPrefsTest`, `QuickActionsModelTest`, `ThemeCycleTest`,
-`StringsParityTest`), APK debug/release build, public asset checks, Blood
-tests untouched. Instrumentation tests compile in CI but need a device or
-emulator to run.
+`QuickActionsPrefsTest`, `QuickActionsModelTest`, `ThemePickerModelTest`,
+`ThemeCycleTest`, `StringsParityTest`), APK debug/release build, public asset
+checks, Blood tests untouched. Instrumentation tests compile in CI but need a
+device or emulator to run.
 
 Manual QA checklist after a debug install:
 
 1. Cold install: quick actions row still shows Clipboard, Editor, Launcher,
    Themes, Settings; Snippets appears under Hidden in Quick actions settings.
-   Hold magic and slide to Themes: verify the next theme applies inline with a
-   theme-name feedback popup, the keyboard stays visible, and no Appearance
-   screen opens (from Fresh the first step is System, then Graphite).
-2. Restore Snippets; hold magic and slide to Snippets; verify the in-place
+2. Hold magic and slide to Themes: verify the in-place two-column picker opens
+   with all themes plus System last, current theme checked, mini previews, and
+   no Appearance screen. Drag vertically to scroll, tap Close to return to
+   letters without changing the theme, then reopen and tap another theme
+   (including System in day and night mode); verify it applies, closes to
+   letters, keeps the keyboard visible, and shows theme-name feedback.
+3. Restore Snippets; hold magic and slide to Snippets; verify the in-place
    panel opens with the empty-state line.
-3. Open Clipboard, pin two entries with newlines/long text, then open Snippets;
+4. Open Clipboard, pin two entries with newlines/long text, then open Snippets;
    verify only pinned entries appear, cards show flattened bounded titles, and
    tap inserts the full text at the cursor and returns to letters.
-4. Drag vertically on a long pinned list; verify scrolling does not insert.
-5. Tap Close; verify letters mode returns. Verify Clear in Clipboard keeps
+5. Drag vertically on a long pinned list; verify scrolling does not insert.
+6. Tap Close; verify letters mode returns. Verify Clear in Clipboard keeps
    pinned entries and Snippets still shows them.
-6. Check EN and RU copy and the preview sheet for Snippets.
+7. Check EN and RU copy and the preview sheet for Snippets and Themes.
 
 ## Privacy and clean-room notes
 

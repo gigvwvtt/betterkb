@@ -23,6 +23,7 @@ import ru.betterkb.mobile.panels.EmojiPanel;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.panels.QuickActionsPanel;
 import ru.betterkb.mobile.panels.SnippetsPanel;
+import ru.betterkb.mobile.panels.ThemePickerPanel;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -58,6 +59,7 @@ final class KeyboardTouchRouter {
         EmojiPanel emojiPanel();
         ClipboardPanel clipboardPanel();
         SnippetsPanel snippetsPanel();
+        ThemePickerPanel themePickerPanel();
         QuickActionsPanel quickActions();
         KeyboardFeedback keyboardFeedback();
         PunctuationCycle punctuation();
@@ -380,6 +382,7 @@ final class KeyboardTouchRouter {
         host.emojiPanel().resetTouch();
         host.clipboardPanel().resetTouch();
         host.snippetsPanel().resetTouch();
+        host.themePickerPanel().resetTouch();
         punctFlickHandled = false;
         candidateFlickHandled = false;
         sideDeleteActive = false;
@@ -652,6 +655,7 @@ final class KeyboardTouchRouter {
         if (host.panelMode() != PanelMode.LETTERS && y < host.bottomRowTop()) {
             if (host.panelMode() == PanelMode.EMOJI) return host.emojiPanel().beginTouch(x, y);
             if (host.panelMode() == PanelMode.SNIPPETS) return host.snippetsPanel().beginTouch(x, y);
+            if (host.panelMode() == PanelMode.THEMES) return host.themePickerPanel().beginTouch(x, y);
             return host.clipboardPanel().beginTouch(x, y);
         }
         beginKeyTouch(x, y);
@@ -794,6 +798,9 @@ final class KeyboardTouchRouter {
         }
         if (host.snippetsPanel().hasPanelTouch()) {
             return host.snippetsPanel().moveTouch(x, y);
+        }
+        if (host.themePickerPanel().hasPanelTouch()) {
+            return host.themePickerPanel().moveTouch(x, y);
         }
         if (spaceMenuOpened) {
             return true;
@@ -1038,6 +1045,9 @@ final class KeyboardTouchRouter {
         }
         if (host.snippetsPanel().hasPanelTouch()) {
             return host.snippetsPanel().finishTouch(x, y);
+        }
+        if (host.themePickerPanel().hasPanelTouch()) {
+            return host.themePickerPanel().finishTouch(x, y);
         }
         if (spaceMenuOpened) {
             resetTouch();

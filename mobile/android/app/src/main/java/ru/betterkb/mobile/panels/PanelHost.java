@@ -23,4 +23,5 @@ public interface PanelHost {
     void afterChange();
     void showFeedback(String text);
     void setPanelMode(PanelMode mode);
+    boolean setTheme(String keyOrName);
 }

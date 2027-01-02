@@ -19,8 +19,10 @@
 - **Настройка вида**: маршрут `APPEARANCE` внутри `SettingsActivity` (тонкий
   хост) открывает живое интерактивное превью `KeyboardView`, темы, открытые
   шрифты, стиль значков, размер `XXS..XXL`, текстовый размер и параметры
-  клавиш. Быстрое действие «Темы» открывает маршрут напрямую, назад возвращает
-  к клавиатуре. Изменения применяются и сохраняются сразу, без перезапуска;
+  клавиш. Быстрое действие «Темы» открывает панель выбора темы прямо на
+  клавиатуре: две колонки карточек с превью, прокрутка перетаскиванием, Close
+  возвращает буквы, тап применяет тему. Маршрут `APPEARANCE` в
+  `SettingsActivity` по-прежнему открывается из «Вид → Настройка вида». Изменения применяются и сохраняются сразу, без перезапуска;
   старые удалённые значения темы/шрифта безопасно откатываются к
   `fresh`/`Manrope-Medium.ttf`.
 - **Отладка** `DebugActivity`: собирается только в debug-варианте
@@ -173,9 +175,11 @@ adb shell ime reset
 - **Режимы**: `123`/символы/`ABC`, знаки препинания, Enter (в многострочных полях `\n`, в остальных — действие поля или key event; см. [enter-key-actions.md](enter-key-actions.md)).
   Долгое нажатие буквы открывает панель акцентов, долгое нажатие точки
   открывает панель знаков препинания.
-- **Темы, шрифты, значки и размер**: «Вид → Настройка вида» или быстрое
-  действие «Темы» открывает маршрут `APPEARANCE` в `SettingsActivity` с живым
-  превью (назад из быстрого действия возвращает к клавиатуре). В каталоге
+- **Темы, шрифты, значки и размер**: «Вид → Настройка вида» открывает
+  маршрут `APPEARANCE` в `SettingsActivity` с живым превью, а быстрое действие
+  «Темы» открывает панель выбора темы поверх клавиатуры (системная тема и все
+  темы движка; тап применяет тему и возвращает буквы, Close закрывает панель).
+  В каталоге
   16 открытых/оригинальных тем (Catppuccin ×4, Nord, Dracula, Gruvbox ×2,
   Solarized ×2, Rosé Pine ×3, Fresh, Graphite и AMOLED) и системная тема с
   генератором `tools/gen_themes.py`, лицензиями в `data/licenses/themes/` и
@@ -220,9 +224,12 @@ adb shell ime reset
   (`Clipboard`, `Editor`, `Launcher`, `Themes`, `Settings`); палец ведёт к
   иконке, отпускание запускает действие, отпускание на magic или мимо
   отменяет. Набор и порядок кнопок настраиваются в «Быстрые действия».
-  Действие `Themes` переключает тему клавиатуры на следующую прямо в
-  клавиатуре (с короткой подсказкой имени темы) и не открывает экран
-  настроек; «Оформление» по-прежнему доступно из настроек. Скрытое по
+  Действие `Themes` открывает встроенную панель выбора темы: карточки в две
+  колонки с цветовым превью и названием, текущая тема отмечена галочкой,
+  вертикальное перетаскивание прокручивает список, `Close` возвращает буквы,
+  а тап применяет выбранную тему (системная тема разрешается по дню/ночи, как
+  в настройках) с короткой подсказкой и возвратом к буквам без открытия
+  экрана настроек; «Оформление» по-прежнему доступно из настроек. Скрытое по
   умолчанию действие `Snippets` (прототип в черновой ветке) открывает
   панель закреплённых сниппетов; см. [snippets-pins-prototype.md](snippets-pins-prototype.md).
 - **Сниппеты и закреплённые (прототип)**: закрепите запись в «Буфере
@@ -255,7 +262,8 @@ adb shell ime reset
 - **Настройка вида** (`SettingsActivity`, маршрут `APPEARANCE`): тема, шрифт,
   стиль значков, размер, текстовый размер, подсказки/прозрачность/boxed,
   живое интерактивное превью и полноэкранный предпросмотр; ссылка из
-  «Вид → Настройка вида» и из быстрого действия «Темы». Архитектура,
+  «Вид → Настройка вида»; быстрое действие «Темы» открывает отдельную
+  встроенную панель выбора темы на клавиатуре. Архитектура,
   паттерны, оптимизации и observability: [settings-frontend-architecture.md](settings-frontend-architecture.md).
 - **Инкогнито** — чекбокс в «Набор»; менеджер выученных слов в словаре.
 - **Тактильные тики** — чекбокс в «Звук» (по умолчанию выкл.) + длительность.
@@ -322,9 +330,9 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   input/            FlickGesture, TwoFingerGesture, TwoFingerTracker, PunctuationCycle,
                     Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/           EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
-                    ClipboardPanelState,
-                    QuickActionsPanel, EmojiCatalog, PanelHost, PanelMode,
-                    PanelColors, PanelTouchState
+                    ClipboardPanelState, SnippetsPanel, SnippetsModel,
+                    ThemePickerPanel, QuickActionsPanel, EmojiCatalog, PanelHost,
+                    PanelMode, PanelColors, PanelTouchState
   logging/          DebugLog, DebugLogConfig, LogSink, LogcatSink,
                     DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                     DebugMetrics, DebugLogExportCopier, DebugLogExport
@@ -333,7 +341,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
                     FeaturePolicy; feature-пакеты core/theme/ui/home/tuning/
                     appearance/sound/language/gestures/dictionary/quick/info/
                     developer
-  theme/            ThemeRoles
+  theme/            ThemeRoles, ThemePickerModel, ThemeResolver
   ui/               KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                     KeyboardCanvas, KeyPainter, CandidateStrip, KeyboardFeedback,
                     KeyboardAccessibility, KeyboardGeometry, KeyboardSize,

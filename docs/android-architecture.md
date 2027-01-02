@@ -163,7 +163,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 | Внешний вид клавиш/подсказок | `ui/KeyboardView.java`, `ui/KeyPainter.java`, `ui/KeyboardCanvas.java`, `theme/ThemeRoles.java` |
 | Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java`; ширины раскладок нормализованы в `pkg/kb/layout/layout_builders.blood` |
 | Жесты, флики, свайпы | `ui/KeyboardTouchRouter.java`, `input/FlickGesture.java`, `input/TwoFingerGesture.java`, `input/TwoFingerTracker.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
-| Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/QuickActionsPanel.java`, `panels/SnippetsPanel.java`, `panels/SnippetsModel.java` |
+| Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/QuickActionsPanel.java`, `panels/SnippetsPanel.java`, `panels/SnippetsModel.java`, `panels/ThemePickerPanel.java`, `theme/ThemePickerModel.java` |
 | Настройки | `SettingsActivity.java` (тонкий хост), `settings/core/*`, `settings/theme/*`, `settings/ui/*`, `settings/{home,tuning,appearance,sound,language,gestures,dictionary,quick,info,developer}/*`, `settings/TuningSettings.java`, `pkg/kb/config/settings.blood` |
 | Словарь и экспорт/импорт | `ui/DictionaryDialogs.java`, `ui/UiDialogs.java`, `engine/Engine.java`, `pkg/kb/dictionary/transfer.blood` |
 | IME-окно и системные бары | `BetterKbService.java`, `input/ImeTextMirror.java`, `input/ClipboardWatcher.java`, `ui/ImeWindowChrome.java`, `ui/EdgeToEdge.java` |
@@ -246,13 +246,17 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   (карточки, pin, свайп-удаление), `ClipboardPanelState` (чистое отображение
   заголовков карточек, hit-классификация и подсчёт закреплённых), `SnippetsPanel`
   (черновая панель закреплённых сниппетов), `SnippetsModel` (чистый фильтр
-  закреплённых записей и ограничение заголовка), `QuickActionsPanel`
+  закреплённых записей и ограничение заголовка), `ThemePickerPanel` (панель
+  выбора темы в две колонки), `ThemePickerModel` (чистый порядок тем,
+  выбранная тема, разрешение System и превью), `QuickActionsPanel`
   (hold-and-slide меню), `EmojiCatalog`.
 - **`input/`** — `FlickGesture`, `TwoFingerGesture`, `TwoFingerTracker`,
   `PunctuationCycle`, `Accents`, `HoldOptions`, `SwipeTrace`,
   `ImeTextMirror`, `InputFieldSession`, `ClipboardWatcher`.
 - **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст),
-  `ThemeCycle` (чистый выбор следующей темы для inline-переключения).
+  `ThemeResolver` (разрешение системной темы/дня-ночи), `ThemePickerModel`
+  (порядок тем, выбор, превью), `ThemeCycle` (чистый выбор следующей темы для
+  long-press переключения в debug-панели).
 - **`settings/`** — общие модели и настройки (`QuickActionsPrefs`,
   `HapticSettings`, `LicenseCatalog`, `TuningSettings`, `TuningCatalog`,
   `AutocorrectFeatureSettings`, `FeaturePolicy`) и frontend-модули:
@@ -284,7 +288,7 @@ ru/betterkb/mobile/
   panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
              EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
              ClipboardPanelState, SnippetsPanel, SnippetsModel,
-             QuickActionsPanel, EmojiCatalog
+             ThemePickerPanel, QuickActionsPanel, EmojiCatalog
   logging/   DebugLog, DebugLogConfig, LogSink, LogcatSink,
              DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
              DebugMetrics, DebugLogExportCopier, DebugLogExport
@@ -293,7 +297,7 @@ ru/betterkb/mobile/
              QuickActionsPrefs, HapticSettings, LicenseCatalog,
              TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
              FeaturePolicy
-  theme/     ThemeRoles, ThemeResolver, ThemeCycle
+  theme/     ThemeRoles, ThemeResolver, ThemePickerModel, ThemeCycle
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
              KeyboardCanvas, KeyPainter, KeySurfaceStyle, KeyLabelLayout,
              KeyHints, CandidateStrip, KeyFeedback, KeyboardFeedback,

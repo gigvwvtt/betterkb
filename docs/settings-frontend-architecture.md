@@ -125,14 +125,20 @@ ru/betterkb/mobile/settings/
 
 - Preference keys (`betterkb_ui`, `theme`, `keyboard_size`, `sound`, `vibrate`, `space_label`, `one_handed_side`, `quick_actions`, `language`, etc.), engine tuning keys, intent extras, anchors, content descriptions, RU/EN strings, and dirty-state gating are unchanged.
 - Developer/profiling sections, autocorrect feature flags and log share are still only reachable under `BuildConfig.DEBUG`; `SettingsActivity.navigate`/render and `SettingsSearchIndex` filter `DEVELOPER` entries in release, and `SettingsTelemetry` is a no-op when `DebugLog.isEnabled()` is false. Release never creates log files, share sheets, or raw typed-text telemetry.
-- The keyboard Themes quick action now cycles the next theme inline with a
-  short theme-name feedback and keeps the keyboard open; `KeyboardView.cycleTheme`
-  logs the `source`/`result` decision fields and the quick-action counters.
-  `UiDialogs.showThemes` remains for direct entry points such as the debug
-  toolbar tap: it opens Appearance by launching `SettingsActivity` with the
-  appearance route extra; back returns to the keyboard instead of stacking a
-  second screen. The classic `DebugActivity`, quick action intents,
-  `AutocorrectFeatureSettings`, `FeaturePolicy`, and `UiDialogs` entry points remain.
+- The keyboard Themes quick action opens the in-place two-column theme picker
+  over the keyboard (`PanelMode.THEMES`, `ThemePickerPanel` backed by pure
+  `ThemePickerModel`): all engine themes plus localized System last, selection
+  check, miniature palette swatches, vertical drag scroll, Close to letters,
+  and tap applying the theme through the shared System/night resolution and
+  persistent `theme` preference before returning to letters. Debug logs use
+  `ev=theme.picker.open/apply/close` with bounded key/count fields only; the
+  debug toolbar long-press still cycles via `ThemeCycle` and logs
+  `source=cycle`/`result`/`themes`. `UiDialogs.showThemes` remains for direct
+  entry points such as the debug toolbar tap: it opens Appearance by launching
+  `SettingsActivity` with the appearance route extra; back returns to the
+  keyboard instead of stacking a second screen. The classic `DebugActivity`,
+  quick action intents, `AutocorrectFeatureSettings`, `FeaturePolicy`, and
+  `UiDialogs` entry points remain.
 - Quick action `snippets` is an opt-in draft prototype (restored from Hidden):
   it opens an in-place panel over existing pinned clipboard entries, inserts
   the selected text, and logs only bounded length/counter fields in debug. See
@@ -181,7 +187,7 @@ Feature coverage: navigation/render, engine ready/failed/retry, theme/palette/ca
 ## Tests and manual QA points
 
 Automated JUnit coverage lives under `mobile/android/app/src/test/java/ru/betterkb/mobile/` (settings packages plus `theme/` and `panels/`):
-`SettingsNavigatorTest` (back stack/direction/anchor/scroll/release-gated restore), `SettingsTelemetryTest` (line format, timing metrics, bounded fields, silent disabled/release sink), `ThemePaletteCacheTest`, `ThemeStateTest`, `ThemeCycleTest`, `SettingsPaletteTest`, `HomeReadinessTest`, `SearchMatcherTest`, `SettingsSearchIndexTest` (debug gating/cache/filter), `DictionaryModelTest`, `QuickActionsModelTest`, `SnippetsModelTest`, `TuningMathTest`, `TuningSettingsTest` (UI toggle group wiring; now checks `TuningTextSection`/`TuningParamsSection` own the toggle-group references), `HapticSettingsTest`, `QuickActionsPrefsTest`, `AutocorrectFeatureSettingsTest`, `FeaturePolicyTest`, `StringsParityTest` (EN/RU parity and no Telegram wording).
+`SettingsNavigatorTest` (back stack/direction/anchor/scroll/release-gated restore), `SettingsTelemetryTest` (line format, timing metrics, bounded fields, silent disabled/release sink), `ThemePaletteCacheTest`, `ThemeStateTest`, `ThemeCycleTest`, `ThemePickerModelTest`, `SettingsPaletteTest`, `HomeReadinessTest`, `SearchMatcherTest`, `SettingsSearchIndexTest` (debug gating/cache/filter), `DictionaryModelTest`, `QuickActionsModelTest`, `SnippetsModelTest`, `TuningMathTest`, `TuningSettingsTest` (UI toggle group wiring; now checks `TuningTextSection`/`TuningParamsSection` own the toggle-group references), `HapticSettingsTest`, `QuickActionsPrefsTest`, `AutocorrectFeatureSettingsTest`, `FeaturePolicyTest`, `StringsParityTest` (EN/RU parity and no Telegram wording).
 
 Manual QA on a device after CI install:
 1. Cold open: loading card, home three cards (`Theme/Typing/Sound`, RU `Как выглядит/Как печатает/Звук и вибрация`), onboarding checklist enable/select/test steps, test-input collapse after 1300ms and warning line.
@@ -192,7 +198,7 @@ Manual QA on a device after CI install:
 6. Sound: toggles, volume/haptic sliders disabled/live states, AudioTrack/ToneGenerator/Vibrator test result and release on leaving screen.
 7. Language/gestures: RU/EN selection, phonetic switch, layout info, one-handed segment; gesture switches.
 8. Debug-only: Developer page appears only in debug APK; profile switch overlay/result/fallback; autocorrect profile/four switches; log share warning confirm/cancel, redaction/encryption toggles, password clear. Release build hides all of it and has no share sheet.
-9. Themes quick action from the keyboard cycles to the next theme inline with theme-name feedback and stays on the keyboard (no Appearance screen is opened); from Fresh the first press selects System (same light colors until night mode changes), the next press moves to Graphite. Appearance remains reachable in Settings, and the debug toolbar tap still opens Appearance with back returning to the keyboard; quick action Settings still opens Home.
+9. Themes quick action from the keyboard opens the in-place two-column picker over the keyboard (no Appearance screen is opened): all engine themes plus System last, current theme checked, vertical drag scroll, Close returns to letters without applying, tap applies the chosen theme (System resolves light/dark consistently) and closes back to letters while the keyboard stays visible. The debug toolbar tap still opens Appearance with back returning to the keyboard, its long-press still cycles via `ThemeCycle`, and quick action Settings still opens Home.
 
 ## Risks and follow-ups
 

@@ -5,5 +5,6 @@ public enum PanelMode {
     LETTERS,
     EMOJI,
     CLIPBOARD,
-    SNIPPETS
+    SNIPPETS,
+    THEMES
 }

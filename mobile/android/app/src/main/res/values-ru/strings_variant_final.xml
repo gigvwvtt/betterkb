@@ -629,7 +629,7 @@
     <string name="variant_final_quick_preview_clipboard_count">Записей в истории: %1$d</string>
     <string name="variant_final_quick_preview_editor_sample">Так выглядит поле ввода: текст можно поправить курсором и вернуть отменой.</string>
     <string name="variant_final_quick_preview_launcher_note">До шести приложений в один тап</string>
-    <string name="variant_final_quick_preview_themes_note">Переключает на следующую тему клавиатуры</string>
+    <string name="variant_final_quick_preview_themes_note">Открывает выбор темы; нажмите на тему, чтобы применить</string>
     <string name="variant_final_quick_preview_snippets_note">Открывает закреплённые сниппеты; нажмите, чтобы вставить</string>
     <string name="variant_final_quick_preview_snippets_count">Закреплённых сниппетов: %1$d</string>
     <string name="variant_final_quick_preview_snippets_empty">Закрепите запись в буфере, чтобы использовать её как сниппет</string>

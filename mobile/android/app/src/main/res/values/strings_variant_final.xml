@@ -629,7 +629,7 @@
     <string name="variant_final_quick_preview_clipboard_count">History entries: %1$d</string>
     <string name="variant_final_quick_preview_editor_sample">This is what the input field looks like: edit text with the cursor and undo changes.</string>
     <string name="variant_final_quick_preview_launcher_note">Up to six apps in one tap</string>
-    <string name="variant_final_quick_preview_themes_note">Cycles to the next keyboard theme</string>
+    <string name="variant_final_quick_preview_themes_note">Opens the theme picker; tap a theme to apply</string>
     <string name="variant_final_quick_preview_snippets_note">Opens pinned snippets; tap one to insert</string>
     <string name="variant_final_quick_preview_snippets_count">Pinned snippets: %1$d</string>
     <string name="variant_final_quick_preview_snippets_empty">Pin a clipboard item to reuse it as a snippet</string>

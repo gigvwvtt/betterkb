@@ -4,7 +4,7 @@ import ru.betterkb.mobile.engine.Engine;
 
 import java.util.List;
 
-/** Pure next-theme selection shared by inline quick-action theme cycling and tests. */
+/** Pure next-theme selection used by the debug toolbar long-press cycle and tests. */
 public final class ThemeCycle {
     private ThemeCycle() {
     }

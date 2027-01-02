@@ -23,6 +23,7 @@ import ru.betterkb.mobile.panels.PanelHost;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.panels.QuickActionsPanel;
 import ru.betterkb.mobile.panels.SnippetsPanel;
+import ru.betterkb.mobile.panels.ThemePickerPanel;
 import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
@@ -72,6 +73,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private final EmojiPanel emojiPanel;
     private final ClipboardPanel clipboardPanel;
     private final SnippetsPanel snippetsPanel;
+    private final ThemePickerPanel themePickerPanel;
     private final QuickActionsPanel quickActions;
     private PanelMode panelMode = PanelMode.LETTERS;
     private final int touchSlop;
@@ -123,6 +125,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         emojiPanel = new EmojiPanel(this);
         clipboardPanel = new ClipboardPanel(this);
         snippetsPanel = new SnippetsPanel(this);
+        themePickerPanel = new ThemePickerPanel(this);
         quickActions = new QuickActionsPanel(this);
         toolbarH = 0f;
         stripH = 30f * kit.density;
@@ -455,6 +458,11 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     @Override
+    public ThemePickerPanel themePickerPanel() {
+        return themePickerPanel;
+    }
+
+    @Override
     public QuickActionsPanel quickActions() {
         return quickActions;
     }
@@ -687,10 +695,6 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     public String cycleTheme() {
-        return cycleTheme("cycle");
-    }
-
-    public String cycleTheme(String source) {
         if (!isReady()) return "";
         List<Engine.Theme> list = engine.themes();
         String saved = savedThemePreference();
@@ -719,14 +723,9 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                     : engine.theme().name;
         }
         if (DebugLog.isEnabled()) {
-            String trigger = source == null || source.isEmpty() ? "cycle" : source;
             DebugMetrics.increment("state.theme.change");
-            if ("quick_action".equals(trigger)) {
-                DebugMetrics.increment("quick_action.themes.cycle");
-                DebugMetrics.increment("quick_action.themes.cycle." + result);
-            }
             DebugLog.i("betterkb.state", "ev=theme.change from=" + current
-                    + " to=" + engine.theme().key + " source=" + trigger
+                    + " to=" + engine.theme().key + " source=cycle"
                     + " result=" + result + " themes=" + list.size());
         }
         invalidate();
@@ -735,6 +734,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         return displayName == null ? "" : displayName;
     }
 
+    @Override
     public boolean setTheme(String keyOrName) {
         if (!isReady()) return false;
         String old = engine.theme().key;
@@ -1038,12 +1038,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             case "clipboard": setPanelMode(PanelMode.CLIPBOARD); break;
             case "editor": setPanelMode(PanelMode.LETTERS); listener.onOpenEditor(); break;
             case "launcher": setPanelMode(PanelMode.LETTERS); listener.onOpenLauncher(); break;
-            case "themes": {
-                setPanelMode(PanelMode.LETTERS);
-                String themeName = cycleTheme("quick_action");
-                if (!themeName.isEmpty()) showFeedback(themeName);
-                break;
-            }
+            case "themes": setPanelMode(PanelMode.THEMES); break;
             case "snippets": setPanelMode(PanelMode.SNIPPETS); break;
             case "settings": setPanelMode(PanelMode.LETTERS); listener.onOpenSettings(); break;
             default: break;
@@ -1088,6 +1083,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         emojiPanel.onModeChanged();
         clipboardPanel.onModeChanged();
         snippetsPanel.onModeChanged();
+        themePickerPanel.onModeChanged();
         if (DebugLog.isEnabled() && old != mode) {
             String name = mode.name().toLowerCase(java.util.Locale.US);
             DebugMetrics.increment("panel.open." + name);
