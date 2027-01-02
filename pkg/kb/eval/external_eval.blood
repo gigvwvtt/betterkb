@@ -3206,6 +3206,32 @@ pub fn ext_typo_winner_trace_line(row: ExtWinnerTraceCount) -> str {
     "ext_typo_winner_trace lang=${row.lang} group=${row.group} outcome=kept target=present probe=${row.probe} bucket=${row.bucket} stage=${row.stage} reason=${row.reason} final_gate=${row.final_gate} count=${row.count}\n"
 }
 
+pub fn ext_typo_scoring_summary_line(mode: str, report: ExtTypoReport) -> str {
+    let row = ext_partition_zero("ru", "all")
+    for r in report.partition_counts.clone() {
+        if r.lang == "ru" && r.group == "all" {
+            row = r
+            break
+        }
+    }
+    let q6_state = if row.q6_model_loaded { "present" } else { "absent" }
+    let out = "ext_autocorrect_scoring_eval lang=ru mode=${mode}"
+    out.push(" total_rows=${row.total_rows}")
+    out.push(" total_corrected=${row.total_corrected}")
+    out.push(" total_kept=${row.total_kept}")
+    out.push(" total_wrong=${row.total_wrong}")
+    out.push(" present_rows=${row.present_rows}")
+    out.push(" present_corrected=${row.present_corrected}")
+    out.push(" present_kept=${row.present_kept}")
+    out.push(" present_wrong=${row.present_wrong}")
+    out.push(" absent_rows=${row.absent_rows}")
+    out.push(" absent_corrected=${row.absent_corrected}")
+    out.push(" absent_kept=${row.absent_kept}")
+    out.push(" absent_wrong=${row.absent_wrong}")
+    out.push(" q6_model=${q6_state}\n")
+    out
+}
+
 pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let out = ""
     let stats = report.fixture.stats

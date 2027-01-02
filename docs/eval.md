@@ -266,6 +266,42 @@ Rerun locally from the repository root after building the CLI:
 ./build/betterkb eval external --help
 ```
 
+### Unified autocorrect scoring (opt-in)
+
+`pkg/kb/keyboard/autocorrect_scoring.blood` adds an opt-in unified scoring
+path selected by `Keyboard.autocorrect_scoring` (`legacy|unified`). The default
+stays `legacy`; existing golden fixtures, scorecards and the smoke contract are
+unchanged. Unified selection scores every candidate with Q6 context
+log-probability (active only when a Q6 model is loaded, the `context_model`
+flag is on and `context_before` is non-empty), spatial edit cost, dictionary
+word prior, a length/class-scaled correction prior and bounded user, learned,
+n-gram and learned-pair evidence. The typed word is scored as an explicit
+no-error candidate; acceptance requires the candidate-vs-no-error delta above a
+length/known-scaled threshold and the rival margin. Legacy rank/frequency and
+calibration floors are replaced by score and margin, while hard safety guards
+(shape/case, URL/path, blocked/user-fixed, incognito/field policy, morphology,
+proper-like OOV, short-length-edit, prefix/phrase/split/known-word guards)
+still run first.
+
+Paired report-only commands:
+
+```bash
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring legacy | grep '^ext_autocorrect_scoring_eval'
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified | grep '^ext_autocorrect_scoring_eval'
+./build/betterkb eval context-autocorrect --data-dir build/data --lang ru --mode unified --limit 120
+./build/betterkb eval context-autocorrect --data-dir build/data --lang en --mode unified --limit 120
+```
+
+`eval external` keeps its stable `ext_typo_eval` and related lines unchanged;
+the explicit scoring flag appends one compact `ext_autocorrect_scoring_eval`
+line. `eval context-autocorrect` builds a deterministic adjacent-transposition
+typo on the last token of committed Tatoeba held-out sentences, keeps the
+sentence prefix as Q6 context, runs the same typo isolated for `context_flip`
+counts, and evaluates untouched sentence tails plus protected local negatives
+for false-correction counts. It prints one `ctx_autocorrect_eval` line and no
+sentence text. CI runs both modes on both evaluations and appends the compact
+lines to the job summary (`autocorrect-scoring-eval.log`).
+
 ### Report-only CI baseline
 
 The current baseline comes from CI run

@@ -1,0 +1,79 @@
+namespace kb.eval
+
+// Context-bearing autocorrect eval tests: deterministic mutation, last-word
+// prefix extraction, protected negatives and report formatting.
+
+fn ctx_test_stats(rows: u64) -> ExtParseStats {
+    ExtParseStats {
+        lines: rows
+        comments: 0
+        blank: 0
+        malformed: 0
+        duplicates: 0
+        conflicts: 0
+        missing_author: 0
+        rows: rows
+    }
+}
+
+fn ctx_test_fixture(rows: Vec<ExtNextWordRow>) -> ExtNextWordFixture {
+    ExtNextWordFixture {
+        rows: rows.clone()
+        stats: ctx_test_stats(rows.len())
+        bytes: 0
+        sha256: "test"
+    }
+}
+
+test "context typo mutation is deterministic adjacent transposition" {
+    let a = context_typo_mutation("вечером", 7u64)
+    let b = context_typo_mutation("вечером", 7u64)
+    assert a is .Some(_)
+    match a {
+        .Some(v) => {
+            assert v != "вечером"
+            assert kb.text.char_count(v.clone()) == 7
+            assert v == (b ?? "")
+        }
+        .None => assert false,
+    }
+    assert context_typo_mutation("дом", 3u64) is .None
+    assert context_typo_mutation("аааа", 3u64) is .None
+    let parts = context_last_word("Привет, мир! ")
+    match parts {
+        .Some(p) => {
+            assert p.0 == "Привет, "
+            assert p.1 == "мир"
+        }
+        .None => assert false,
+    }
+    assert context_last_word("   ") is .None
+}
+
+test "context autocorrect eval reports deterministic counts and protected negatives" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", kb.eval.sweep_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        let rows: Vec<ExtNextWordRow> = []
+        rows.push(ExtNextWordRow { id: "t1", author: "a", text: "hello world" })
+        rows.push(ExtNextWordRow { id: "t2", author: "a", text: "the keyboard" })
+        rows.push(ExtNextWordRow { id: "t3", author: "a", text: "good friend" })
+        let fixture = ctx_test_fixture(rows)
+        let report = evaluate_context_autocorrect(mut k, "en", .Unified, "test", fixture, 10)
+        assert report.rows == 3
+        assert report.typos >= 1
+        assert report.corrected + report.kept + report.wrong == report.typos
+        assert report.isolated_corrected + report.isolated_kept + report.isolated_wrong == report.typos
+        assert report.context_flip <= report.typos
+        assert report.neg_total > 0
+        assert report.neg_wrong == 0
+        assert report.q6_model
+        let line = context_autocorrect_report_line(report)
+        assert line.starts_with("ctx_autocorrect_eval lang=en mode=unified")
+        assert line.contains("context_flip=")
+        assert line.contains("neg_kept=")
+        assert line.contains("q6_model=present")
+        assert line.contains("context_terms=true")
+    }
+}

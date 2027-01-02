@@ -206,6 +206,20 @@ enabled, structured events flow through `kb.logging`:
   state-driven candidate refreshes staged from pre-import text: `gate="state_load"`,
   `had_receipt`, `had_redo`, `had_pending`, `pending_items`, `refresh_items`.
   Emitted at debug level only, and only when something transient was present.
+- `src=autocorrect ev=scoring` (debug only, release-silent, unified mode) —
+  one line per scored candidate with `mode`, `q6_model`, `q6_flag`,
+  `context_empty`, `context_terms`, `typed`, `cand`, `typed_ctx_logp`,
+  `cand_ctx_logp`, `spatial`, `word_prior`, `class_prior`, `personal`,
+  `typed_no_error_score`, `candidate_score`, `margin`, `threshold`,
+  `rival_margin`, `correction_class`, `edits`, `accepted` and `gate`. The
+  per-word `src=autocorrect ev=scoring_decision` summary repeats the fields
+  for the selected or top candidate plus `runner`, `runner_score`,
+  `has_runner`, `accepted=true|false` and the selected/kept `gate` reason
+  (`accepted`, `unified_below_margin`, `unified_rival_margin`, or a hard-guard
+  reason). Metrics `autocorrect.unified.accepted` and
+  `autocorrect.unified.kept` count the unified decisions. Legacy mode emits
+  neither event; release logs stay silent because both events check debug
+  level first.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
   (`short`/`medium`/`long`/`extra_long`), candidate, edit/spatial/class costs,
   evidence/confidence and floors, rival margin/floor, accepted flag,

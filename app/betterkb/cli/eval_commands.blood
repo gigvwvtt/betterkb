@@ -425,6 +425,7 @@ fn eval_external_usage() -> str {
     s.push("  --model-en PATH          EN BKLM model (default <data-dir>/q6/q6_en.bin)\n")
     s.push("  --limit N                suggestion/rank limit (default ${kb.eval.EXT_DEFAULT_LIMIT})\n")
     s.push("  --max-targets N          production pipeline targets per sentence (default ${kb.eval.EXT_PIPELINE_MAX_TARGETS})\n")
+    s.push("  --autocorrect-scoring M  autocorrect scoring path: legacy|unified (default legacy)\n")
     s.push("  --help                   show this help\n")
     s
 }
@@ -450,6 +451,8 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let model_en = ""
     let limit = kb.eval.EXT_DEFAULT_LIMIT
     let max_targets = kb.eval.EXT_PIPELINE_MAX_TARGETS
+    let scoring = kb.keyboard.AutocorrectScoringMode.Legacy
+    let scoring_explicit = false
     let i = start
     while i < args.len() {
         let flag = args[i].clone()
@@ -490,6 +493,19 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
             i += 2
         } else if flag == "--max-targets" {
             max_targets = match eval_external_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--autocorrect-scoring" {
+            let parsed = kb.keyboard.parse_autocorrect_scoring_mode(args[i + 1].clone())
+            match parsed {
+                .Some(v) => {
+                    scoring = v
+                }
+                .None => {
+                    std.sys.Stdio.eprintln("eval external: --autocorrect-scoring expects legacy|unified")
+                    return 2
+                }
+            }
+            scoring_explicit = true
             i += 2
         } else {
             std.sys.Stdio.eprintln("eval external: unknown option: ${flag}")
@@ -534,8 +550,12 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     }
     kb.keyboard.set_language(mut typo_k, .Ru)
     kb.keyboard.set_incognito(mut typo_k, true)
+    typo_k.autocorrect_scoring = scoring
     let typo_report = kb.eval.evaluate_ext_typo(mut typo_k, typo_fixture)
-    out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report))?
+    out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report.clone()))?
+    if scoring_explicit {
+        out(kb.eval.ext_typo_scoring_summary_line(kb.keyboard.autocorrect_scoring_name(scoring), typo_report))?
+    }
 
     let langs: Vec<str> = []
     langs.push("ru")
@@ -644,6 +664,107 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     0
 }
 
+fn eval_context_autocorrect_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb eval context-autocorrect [options]\n\n")
+    s.push("Report-only context-bearing autocorrect evaluation over the committed\n")
+    s.push("Tatoeba held-out sentences. Prints one ctx_autocorrect_eval line.\n\n")
+    s.push("Options:\n")
+    s.push("  --lang ru|en             language fixture (default ru)\n")
+    s.push("  --mode legacy|unified    autocorrect scoring path (default legacy)\n")
+    s.push("  --fixture PATH           Tatoeba held-out fixture path\n")
+    s.push("  --data-dir DIR           public data directory (default data/public)\n")
+    s.push("  --limit N                sentence limit per section (default ${kb.eval.CTX_TYPO_DEFAULT_LIMIT})\n")
+    s.push("  --help                   show this help\n")
+    s
+}
+
+fn eval_context_autocorrect_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let lang = "ru"
+    let mode = kb.keyboard.AutocorrectScoringMode.Legacy
+    let fixture_path = kb.eval.EXT_TATOEBA_RU_FIXTURE
+    let fixture_explicit = false
+    let data_dir = "data/public"
+    let limit = kb.eval.CTX_TYPO_DEFAULT_LIMIT
+    let i = start
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--help" || flag == "-h" {
+            out(eval_context_autocorrect_usage())?
+            return 0
+        }
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("eval context-autocorrect: missing value for ${flag}")
+            return 2
+        }
+        if flag == "--lang" {
+            lang = args[i + 1].clone()
+            if lang != "ru" && lang != "en" {
+                std.sys.Stdio.eprintln("eval context-autocorrect: --lang expects ru|en")
+                return 2
+            }
+            i += 2
+        } else if flag == "--mode" {
+            match kb.keyboard.parse_autocorrect_scoring_mode(args[i + 1].clone()) {
+                .Some(v) => {
+                    mode = v
+                }
+                .None => {
+                    std.sys.Stdio.eprintln("eval context-autocorrect: --mode expects legacy|unified")
+                    return 2
+                }
+            }
+            i += 2
+        } else if flag == "--fixture" {
+            fixture_path = args[i + 1].clone()
+            fixture_explicit = true
+            i += 2
+        } else if flag == "--data-dir" {
+            data_dir = args[i + 1].clone()
+            i += 2
+        } else if flag == "--limit" {
+            limit = match eval_external_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("eval context-autocorrect: unknown option: ${flag}")
+            return 2
+        }
+    }
+    if !fixture_explicit {
+        fixture_path = if lang == "en" { kb.eval.EXT_TATOEBA_EN_FIXTURE } else { kb.eval.EXT_TATOEBA_RU_FIXTURE }
+    }
+    let fixture = try {
+        kb.eval.load_ext_nextword_fixture(fixture_path.clone())?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("eval context-autocorrect: cannot read fixture path=${fixture_path}")
+            return 1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("eval context-autocorrect: malformed fixture path=${fixture_path}")
+            return 1
+        }
+    }
+    let k = try {
+        kb.keyboard.load(data_dir.clone(), kb.eval.sweep_settings())?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("eval context-autocorrect: cannot load data dir path=${data_dir}")
+            return 1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("eval context-autocorrect: malformed data dir path=${data_dir}")
+            return 1
+        }
+    }
+    let lang_enum = if lang == "en" { kb.lang.Lang.En } else { kb.lang.Lang.Ru }
+    kb.keyboard.set_language(mut k, lang_enum)
+    kb.keyboard.set_incognito(mut k, true)
+    let report = kb.eval.evaluate_context_autocorrect(mut k, lang.clone(), mode, fixture_path.clone(), fixture, limit)
+    out(kb.eval.context_autocorrect_report_line(report))?
+    0
+}
+
 fn cmd_eval(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let sub = if mut_i + 1 < args.len() { args[mut_i + 1].clone() } else { "report" }
     if sub == "q6" {
@@ -651,6 +772,9 @@ fn cmd_eval(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Env, std.sys.Stdio
     }
     if sub == "external" {
         return eval_external_command(args, mut_i + 2)?
+    }
+    if sub == "context-autocorrect" {
+        return eval_context_autocorrect_command(args, mut_i + 2)?
     }
     if sub == "golden" {
         let update = mut_i + 2 < args.len() && args[mut_i + 2] == "--update"

@@ -1,0 +1,309 @@
+namespace kb.eval
+
+// Context-bearing autocorrect evaluation derived from the committed Tatoeba
+// held-out sentence fixture. Each sentence yields a deterministic adjacent
+// transposition typo on its last token (preserving the sentence prefix as Q6
+// context), the same typo in isolated mode for context-flip counts, and the
+// untouched sentence as a protected negative. No sentence text is printed.
+
+pub const CTX_TYPO_SALT: str = "betterkb-context-typo-v1"
+pub const CTX_TYPO_DEFAULT_LIMIT: u64 = 120
+
+pub struct CtxAutocorrectReport {
+    pub lang: str
+    pub mode: str
+    pub fixture_path: str
+    pub rows: u64
+    pub typos: u64
+    pub corrected: u64
+    pub kept: u64
+    pub wrong: u64
+    pub isolated_corrected: u64
+    pub isolated_kept: u64
+    pub isolated_wrong: u64
+    pub context_flip: u64
+    pub neg_total: u64
+    pub neg_kept: u64
+    pub neg_wrong: u64
+    pub q6_model: bool
+    pub context_terms: bool
+}
+
+fn ctx_sentence_stop(c: u32) -> bool {
+    c == 46u32 || c == 33u32 || c == 63u32 || c == 8230u32
+        || c == 34u32 || c == 39u32 || c == 187u32 || c == 171u32
+        || c == 41u32 || c == 40u32
+}
+
+/// Last lowercase letter-only token and the raw prefix before it.
+pub fn context_last_word(sentence: str) -> Option<(str, str)> {
+    let cs = kb.text.to_chars(sentence.clone())
+    let n = cs.len()
+    let mut_end = n
+    while mut_end > 0 {
+        let c = cs[mut_end - 1]
+        if kb.text.is_ws_cp(c) || ctx_sentence_stop(c) {
+            mut_end -= 1
+        } else {
+            break
+        }
+    }
+    if mut_end == 0 {
+        return .None
+    }
+    let mut_start = mut_end
+    while mut_start > 0 {
+        let c = cs[mut_start - 1]
+        if kb.text.is_letter_cp(c) {
+            mut_start -= 1
+        } else {
+            break
+        }
+    }
+    if mut_start == mut_end {
+        return .None
+    }
+    let word = kb.text.char_slice(sentence.clone(), mut_start, mut_end)
+    let prefix = kb.text.char_slice(sentence, 0, mut_start)
+    .Some((prefix, word))
+}
+
+/// Deterministic adjacent transposition selected by `hash`. Returns None when
+/// the word is too short or every adjacent pair is identical.
+pub fn context_typo_mutation(word: str, hash: u64) -> Option<str> {
+    let cs = kb.text.to_chars(word.clone())
+    let n = cs.len()
+    if n < 4 {
+        return .None
+    }
+    let mut_p: u64 = n - 1
+    let start = hash % (n - 1)
+    let mut_off: u64 = 0
+    let mut_found = false
+    while mut_off < n - 1 {
+        let p = (start + mut_off) % (n - 1)
+        if cs[p] != cs[p + 1] {
+            mut_p = p
+            mut_found = true
+            break
+        }
+        mut_off += 1
+    }
+    if !mut_found {
+        return .None
+    }
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        if i == mut_p {
+            std.text.push_scalar(mut out, cs[mut_p + 1])
+        } else if i == mut_p + 1 {
+            std.text.push_scalar(mut out, cs[mut_p])
+        } else {
+            std.text.push_scalar(mut out, cs[i])
+        }
+        i += 1
+    }
+    if out == word {
+        .None
+    } else {
+        .Some(out)
+    }
+}
+
+fn ctx_dict_has(k: kb.keyboard.Keyboard, lc: str) -> bool {
+    match k.lang {
+        .Ru => k.ru_dict.lookup(lc) is .Some(_)
+        .En => k.en_dict.lookup(lc) is .Some(_)
+    }
+}
+
+fn ctx_outcome(result: str, prefix: str, expected: str, typed: str) -> u64 {
+    if result == "${prefix}${expected}" {
+        0u64
+    } else if result == "${prefix}${typed}" {
+        1u64
+    } else {
+        2u64
+    }
+}
+
+fn ctx_local_negatives(lang: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if lang == "en" {
+        out.push("HELLO")
+        out.push("iPhone")
+        out.push("keyboard")
+        out.push("there")
+        out.push("word")
+        out.push("https://example.com")
+    } else {
+        out.push("ЛЗУ")
+        out.push("ОЗУ")
+        out.push("ГОСТ")
+        out.push("предположим")
+        out.push("пользователь")
+        out.push("можешь")
+        out.push("https://example.com")
+    }
+    out
+}
+
+pub fn evaluate_context_autocorrect(mut k: kb.keyboard.Keyboard, lang: str, mode: kb.keyboard.AutocorrectScoringMode, fixture_path: str, fixture: ExtNextWordFixture, limit: u64) -> CtxAutocorrectReport {
+    let cap = if limit == 0 { CTX_TYPO_DEFAULT_LIMIT } else { limit }
+    let report = CtxAutocorrectReport {
+        lang: lang.clone()
+        mode: kb.keyboard.autocorrect_scoring_name(mode)
+        fixture_path: fixture_path.clone()
+        rows: fixture.rows.len()
+        typos: 0
+        corrected: 0
+        kept: 0
+        wrong: 0
+        isolated_corrected: 0
+        isolated_kept: 0
+        isolated_wrong: 0
+        context_flip: 0
+        neg_total: 0
+        neg_kept: 0
+        neg_wrong: 0
+        q6_model: false
+        context_terms: false
+    }
+    k.autocorrect_scoring = mode
+    match k.lang {
+        .Ru => {
+            report.q6_model = k.q6_ru is .Some(_)
+        }
+        .En => {
+            report.q6_model = k.q6_en is .Some(_)
+        }
+    }
+    report.context_terms = report.q6_model && k.settings.context_model
+    for row in fixture.rows.clone() {
+        if report.typos >= cap {
+            break
+        }
+        let parts = match context_last_word(row.text.clone()) {
+            .Some(v) => v
+            .None => continue,
+        }
+        let prefix = parts.0
+        let word = parts.1
+        if prefix.trim().is_empty() || kb.text.char_count(word.clone()) < 5 {
+            continue
+        }
+        if word != kb.text.lower(word.clone()) {
+            continue
+        }
+        if !ctx_dict_has(k, word.clone()) {
+            continue
+        }
+        let h = kb.context_lm.sentence_hash(row.text.clone(), CTX_TYPO_SALT)
+        let typed = match context_typo_mutation(word.clone(), h) {
+            .Some(v) => v
+            .None => continue,
+        }
+        if typed == word || ctx_dict_has(k, typed.clone()) {
+            continue
+        }
+        report.typos += 1
+        reset_for_sweep(mut k)
+        let input_ctx = "${prefix}${typed}"
+        k.editor.set_text(input_ctx.clone())
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let result_ctx = k.editor.text.clone()
+        let outcome_ctx = ctx_outcome(result_ctx, prefix.clone(), word.clone(), typed.clone())
+        if outcome_ctx == 0u64 {
+            report.corrected += 1
+        } else if outcome_ctx == 1u64 {
+            report.kept += 1
+        } else {
+            report.wrong += 1
+        }
+        reset_for_sweep(mut k)
+        k.editor.set_text(typed.clone())
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let result_iso = k.editor.text.clone()
+        let outcome_iso = ctx_outcome(result_iso, "", word.clone(), typed.clone())
+        if outcome_iso == 0u64 {
+            report.isolated_corrected += 1
+        } else if outcome_iso == 1u64 {
+            report.isolated_kept += 1
+        } else {
+            report.isolated_wrong += 1
+        }
+        if outcome_ctx != outcome_iso {
+            report.context_flip += 1
+        }
+    }
+    // Untouched sentence tails are protected negatives.
+    let neg_seen: u64 = 0
+    for row in fixture.rows.clone() {
+        if neg_seen >= cap {
+            break
+        }
+        let parts = match context_last_word(row.text.clone()) {
+            .Some(v) => v
+            .None => continue,
+        }
+        let prefix = parts.0
+        let word = parts.1
+        if prefix.trim().is_empty() || !ctx_dict_has(k, kb.text.lower(word.clone())) {
+            continue
+        }
+        let lc = kb.text.lower(word.clone())
+        if lc != word {
+            continue
+        }
+        neg_seen += 1
+        reset_for_sweep(mut k)
+        let input_ctx = "${prefix}${word}"
+        k.editor.set_text(input_ctx.clone())
+        let _ = kb.keyboard.commit_current_word(mut k)
+        report.neg_total += 1
+        if k.editor.text == input_ctx {
+            report.neg_kept += 1
+        } else {
+            report.neg_wrong += 1
+        }
+    }
+    let neg_prefix = if lang == "en" { "this " } else { "это " }
+    for token in ctx_local_negatives(lang) {
+        reset_for_sweep(mut k)
+        let input_ctx = "${neg_prefix}${token}"
+        k.editor.set_text(input_ctx.clone())
+        let _ = kb.keyboard.commit_current_word(mut k)
+        report.neg_total += 1
+        if k.editor.text == input_ctx {
+            report.neg_kept += 1
+        } else {
+            report.neg_wrong += 1
+        }
+    }
+    report
+}
+
+pub fn context_autocorrect_report_line(report: CtxAutocorrectReport) -> str {
+    let q6_state = if report.q6_model { "present" } else { "absent" }
+    let ctx_state = if report.context_terms { "true" } else { "false" }
+    let out = "ctx_autocorrect_eval lang=${report.lang} mode=${report.mode}"
+    out.push(" fixture=${report.fixture_path}")
+    out.push(" rows=${report.rows}")
+    out.push(" typos=${report.typos}")
+    out.push(" corrected=${report.corrected}")
+    out.push(" kept=${report.kept}")
+    out.push(" wrong=${report.wrong}")
+    out.push(" corrected_rate_tenths=${rate_tenths(report.corrected, report.typos)}")
+    out.push(" isolated_corrected=${report.isolated_corrected}")
+    out.push(" isolated_kept=${report.isolated_kept}")
+    out.push(" isolated_wrong=${report.isolated_wrong}")
+    out.push(" context_flip=${report.context_flip}")
+    out.push(" neg_total=${report.neg_total}")
+    out.push(" neg_kept=${report.neg_kept}")
+    out.push(" neg_wrong=${report.neg_wrong}")
+    out.push(" q6_model=${q6_state}")
+    out.push(" context_terms=${ctx_state}")
+    out.push("\n")
+    out
+}

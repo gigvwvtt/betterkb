@@ -145,6 +145,21 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" external-eval.log
 
+      - name: Autocorrect scoring eval legacy vs unified (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Autocorrect scoring legacy vs unified (report-only)"
+            echo '```'
+            for mode in legacy unified; do
+              ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" | grep '^ext_autocorrect_scoring_eval'
+              for lang in ru en; do
+                ./build/betterkb eval context-autocorrect --data-dir build/data --lang "$lang" --mode "$mode" --limit 120
+              done
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-scoring-eval.log
+
       - name: CLI latency probe (report-only)
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data
