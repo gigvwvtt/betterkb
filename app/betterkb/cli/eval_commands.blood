@@ -692,7 +692,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let verifier_rows: Vec<kb.eval.ExtVerifierRow> = []
     let typo_report = kb.eval.evaluate_ext_typo_tap_sim(mut typo_k, typo_fixture, tap_sim, mut tap_collector)
     for row in typo_report.verifier_rows.clone() {
-        verifier_rows.push(row)
+        verifier_rows.push(row.clone())
     }
     out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report.clone()))?
     if scoring_explicit {
@@ -775,7 +775,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         let ctx_fixture = kb.eval.ext_build_context_fixture(lang.clone(), fixture.rows.clone())
         let ctx_report = kb.eval.evaluate_ext_context_tap_sim(mut pk, lang.clone(), ctx_fixture, tap_sim, mut tap_collector)
         for row in ctx_report.verifier_rows.clone() {
-            verifier_rows.push(row)
+            verifier_rows.push(row.clone())
         }
         out(kb.eval.ext_context_report_lines(lang.clone(), ctx_report))?
 
@@ -794,7 +794,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         }
         let ctx_v2_report = kb.eval.evaluate_ext_context_v2_tap_sim(mut pk, lang.clone(), ctx_v2_fixture, tap_sim, mut tap_collector)
         for row in ctx_v2_report.verifier_rows.clone() {
-            verifier_rows.push(row)
+            verifier_rows.push(row.clone())
         }
         out(kb.eval.ext_context_v2_report_lines(lang.clone(), ctx_v2_report))?
 
@@ -830,7 +830,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         let neg_report = kb.eval.evaluate_ext_negatives_tap_sim(mut pk, lang.clone(), neg_loaded.0, existing_negatives, tap_sim, mut tap_collector)
         let existing_rows = neg_report.existing_rows
         for row in neg_report.verifier_rows.clone() {
-            verifier_rows.push(row)
+            verifier_rows.push(row.clone())
         }
         out(kb.eval.ext_negative_report_lines(lang.clone(), neg_report, neg_loaded.3, neg_loaded.2, existing_rows))?
 
@@ -849,7 +849,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         }
         let hard_report = kb.eval.evaluate_ext_hard_negatives_tap_sim(mut pk, lang.clone(), hard_loaded.0, tap_sim, mut tap_collector)
         for row in hard_report.verifier_rows.clone() {
-            verifier_rows.push(row)
+            verifier_rows.push(row.clone())
         }
         out(kb.eval.ext_hard_negative_report_lines(lang.clone(), hard_report, hard_loaded.3, hard_loaded.2))?
     }

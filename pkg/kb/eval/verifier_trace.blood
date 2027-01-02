@@ -116,7 +116,7 @@ pub fn ext_verifier_row_from_lines(lines: Vec<str>, id: str, scope: str, lang: s
             if status == "ok" {
                 mut_shape_saw_ok = true
             } else if mut_shape_status != "ok" {
-                mut_shape_status = status
+                mut_shape_status = status.clone()
             }
             let matched = kb.log_analysis.fu64(fields.clone(), "shape_matched")
             let term = kb.log_analysis.ff64(fields.clone(), "shape_term")
