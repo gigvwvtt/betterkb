@@ -95,7 +95,7 @@ No automatic migration rule is required for `0.0.29` or `0.0.30`.
 
 | Area | Current state | Recommendation |
 |---|---|---|
-| `pkg/kb/context_lm/format.blood` CRC-32 and LEB128 | Custom table CRC-32 and canonical LEB128 varint. | Replace CRC-32 with `std.hash.crc32` after the fixed test vector check. Keep LEB128 custom because no compatible upstream varint exists. |
+| `pkg/kb/context_lm/format.blood` CRC-32 and LEB128 | CRC-32 already uses `std.hash.crc32` (fixed vector `"123456789" -> 0xCBF43926` in context_lm tests; pack CRCs use `std.hash.crc32c`). Canonical LEB128 encoding and strict decoding remain local. | No CRC change. `std.bind.scalars` has `varint_len`, `put_u64_varint` and `read_uleb128`, and `std.bind.pack` has canonical `u64` codecs, but `read_uleb128` accepts overlong encodings. Keep the strict local reader unless we wrap it with canonicality checks and tests. |
 | FNV-1a sites | `context_lm/tokenize.blood`, `nextword/nextword.blood`, `dictionary/word_index.blood` keep explicit FNV-1a loops finalized with `std.hash.mix64`. | Optionally use `std.hash.fnv1a`/`Fnv64` after asserting identical persisted hashes. Morphology uses FNV-1, not FNV-1a. |
 | Little-endian parsing | `morphology/morphology.blood` and optional next-word model adapters keep local `le32` helpers. | Replace with `std.bytes.load_u32_le` and keep bounds checks. |
 | Optional historical container parser in `pkg/kb/assets/` | Custom TOC parser not covered by `pkg/zip` or `pkg/tar`. | Keep isolated; it is not part of the public data pack. |
@@ -112,4 +112,8 @@ verification. CI job `android` builds debug and release APKs, verifies public
 and license assets, runs JUnit and compiles instrumentation tests. The
 `gate` job requires both to pass. The upstream pin checks above were read-only
 inspections of the upstream repository and release metadata; the pinned
-installer is exercised by CI.
+installer is exercised by CI. Stdlib capability claims in section 5 and the
+mapping notes in [memory-architecture.md](memory-architecture.md) and
+[dictionary-pack-format.md](dictionary-pack-format.md) were verified against
+pinned Blood `v0.0.30` source (commit
+`c28f09053cb2fdabfd3bd6ee6aa8222ad3614309`).

@@ -126,12 +126,15 @@ are marked rare (`weight == 0`) rather than dropped.
 
 ## Mapping note
 
-Blood 0.0.30 exposes `std.sys.Fs.mmap_ro_os` as a linear `std.ReadMap` and
-`std.MmapTableBacking` as a non-linear read-only view without a public close
-operation; `Dict` is a non-linear value shared across the keyboard engine. The
-v1 loader therefore reads the pack once into an owned flat buffer and serves all
-reads through the same bounds-checked `pack_*` accessors. `packed=true`,
-`mapped=false` and `mapped_bytes=0` make that explicit; pack bytes are counted
-in `pack_bytes` and in heap `total_bytes`. The on-disk layout is already flat
-and section-addressed so a future public non-linear mapping handle can replace
-the buffer without changing the format or the accessors.
+Blood 0.0.30 exposes `std.sys.Fs.mmap_ro_os` and `mmap_ro_fd` as linear
+`std.ReadMap` handles. `std.MmapTableBacking` is a non-linear read-only view
+built with `from_map`; it wraps the internal `std.rt.ReadView`, which is hidden
+from `std.sig`, and exposes no public `close`, `slice` or `view_of`. Public
+zero-copy access is linear only. Because `Dict` is shared and lends borrowed
+`[u8]` and `str` slices, the v1 loader reads the pack once into an owned flat
+buffer and serves reads through the same bounds-checked `pack_*` accessors.
+`packed=true`, `mapped=false` and `mapped_bytes=0` make that explicit; pack
+bytes are counted in `pack_bytes` and in heap `total_bytes`. The on-disk layout
+is flat and section-addressed, so adopting mapping requires a view-owning or
+copy-on-read accessor redesign, or a public non-linear handle; the format does
+not need to change.
