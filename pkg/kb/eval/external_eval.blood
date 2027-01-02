@@ -3206,9 +3206,6 @@ pub fn ext_typo_winner_trace_line(row: ExtWinnerTraceCount) -> str {
     "ext_typo_winner_trace lang=${row.lang} group=${row.group} outcome=kept target=present probe=${row.probe} bucket=${row.bucket} stage=${row.stage} reason=${row.reason} final_gate=${row.final_gate} count=${row.count}\n"
 }
 
-pub fn ext_typo_scoring_summary_line(mode: str, report: ExtTypoReport) -> str {
-    let row = ext_partition_zero("ru", "all")
-    for r in report.partition_counts.clone() {
 fn ext_find_scoring_partition(rows: Vec<ExtPartitionCount>) -> ExtPartitionCount {
     for r in rows {
         if r.lang == "ru" && r.group == "all" {

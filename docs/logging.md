@@ -217,12 +217,16 @@ enabled, structured events flow through `kb.logging`:
   `has_runner`, `accepted=true|false` and the selected/kept `gate` reason
   (`accepted`, `unified_below_margin`, `unified_rival_margin`, or a hard-guard
   reason). Metrics `autocorrect.unified.accepted` and
-  `autocorrect.unified.kept` count the unified decisions. Legacy mode emits
-  neither event; release logs stay silent because both events check debug
-  level first.
-- `src=autocorrect ev=calibration` — typed word, known flag, bucket
-  (`short`/`medium`/`long`/`extra_long`), candidate, edit/spatial/class costs,
-  evidence/confidence and floors, rival margin/floor, accepted flag,
+  `autocorrect.unified.kept` count the unified decisions. Unified passes also
+  emit bounded `src=autocorrect ev=candidate_trace` lines and one
+  `src=autocorrect ev=calibration` line carrying the unified score fields
+  (`typed_no_error_score`, `candidate_score`, `margin`, `threshold`,
+  `rival_margin`) so candidate/winner attribution stays populated. Legacy mode
+  emits neither scoring event; release logs stay silent because every event
+  checks debug level first.
+- `src=autocorrect ev=calibration` — in legacy mode: typed word, known flag,
+  bucket (`short`/`medium`/`long`/`extra_long`), candidate, edit/spatial/class
+  costs, evidence/confidence and floors, rival margin/floor, accepted flag,
   `gate` reason, `feature_profile` and `features`; metric
   `autocorrect.calibration` counts the decision path.
 - `src=autocorrect ev=user_fixed` — typed spelling, candidate, and the

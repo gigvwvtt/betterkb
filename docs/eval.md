@@ -286,20 +286,20 @@ still run first.
 Paired report-only commands:
 
 ```bash
-./build/betterkb eval external --data-dir build/data --autocorrect-scoring legacy | grep '^ext_autocorrect_scoring_eval'
-./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified | grep '^ext_autocorrect_scoring_eval'
-./build/betterkb eval context-autocorrect --data-dir build/data --lang ru --mode unified --limit 120
-./build/betterkb eval context-autocorrect --data-dir build/data --lang en --mode unified --limit 120
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring legacy | grep -E '^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|negative_eval|negative_summary)'
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified | grep -E '^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|negative_eval|negative_summary)'
 ```
 
 `eval external` keeps its stable `ext_typo_eval` and related lines unchanged;
-the explicit scoring flag appends one compact `ext_autocorrect_scoring_eval`
-line. `eval context-autocorrect` builds a deterministic adjacent-transposition
-typo on the last token of committed Tatoeba held-out sentences, keeps the
-sentence prefix as Q6 context, runs the same typo isolated for `context_flip`
-counts, and evaluates untouched sentence tails plus protected local negatives
-for false-correction counts. It prints one `ctx_autocorrect_eval` line and no
-sentence text. CI runs both modes on both evaluations and appends the compact
+the explicit scoring flag sets `Keyboard.autocorrect_scoring` for the typo,
+context-typo, next-word pipeline and protected-negative evaluations and appends
+one compact `ext_autocorrect_scoring_eval` line for the isolated word-pair
+partition. The context-bearing `ext_context_typo_eval` and
+`ext_context_typo_family` lines evaluate the trailing target token with
+non-empty `context_before` from the pinned Tatoeba held-out sentences, and
+`ext_negative_eval`/`ext_negative_summary` evaluate the protected negatives.
+CI runs both scoring modes on the same external evaluation and appends the
+paired `ext_typo_eval`, context typo, negative, attribution-presence and timing
 lines to the job summary (`autocorrect-scoring-eval.log`).
 
 ### Report-only CI baseline
@@ -814,8 +814,8 @@ third-party corpus data for normal PR checks.
   `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`,
   `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`,
   `ext_typo_absent_source_eval`, `ext_context_typo_eval`,
-  `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary` and
-  `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
+  `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary`,
+  `ext_autocorrect_scoring_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
   metric counts/rates, bootstrap CI fields, deterministic split groups and
   counts-only kept-row gate, stage, candidate-probe, winner-trace,
   morphology-guard, no-candidate target-coverage, absent-target public-source,

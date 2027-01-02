@@ -536,6 +536,43 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
     }
 }
 
+fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top: CandidateWord, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str, sc: UnifiedCandidateScore, accepted_count: u64) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "autocorrect", "calibration", [
+        kb.logging.text("mode", autocorrect_scoring_name(ctx.mode)),
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("source", source),
+        kb.logging.uint("accepted_count", accepted_count),
+        kb.logging.text("typed", typed.lc.clone()),
+        kb.logging.flag("known", typed.known),
+        kb.logging.uint("len", typed.len),
+        kb.logging.text("cand", top.word.clone()),
+        kb.logging.uint("edit_cost", top.cost),
+        kb.logging.flag("q6_model", ctx.q6_present),
+        kb.logging.flag("q6_flag", ctx.q6_flag),
+        kb.logging.flag("context_empty", ctx.context_empty),
+        kb.logging.flag("context_terms", ctx.context_terms),
+        kb.logging.float("typed_ctx_logp", ctx.typed_ctx_logp),
+        kb.logging.float("cand_ctx_logp", sc.ctx_logp),
+        kb.logging.float("spatial", sc.spatial_term),
+        kb.logging.float("word_prior", sc.word_prior),
+        kb.logging.float("class_prior", sc.class_prior),
+        kb.logging.float("personal", sc.personal_term),
+        kb.logging.float("typed_no_error_score", ctx.typed_score),
+        kb.logging.float("candidate_score", sc.total),
+        kb.logging.float("margin", sc.delta),
+        kb.logging.float("threshold", sc.threshold),
+        kb.logging.float("rival_margin", sc.rival_margin),
+        kb.logging.text("runner", runner_word),
+        kb.logging.flag("has_runner", has_runner),
+        kb.logging.float("runner_score", runner_score),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.text("gate", reason),
+    ]);
+}
+
 fn unified_better(cand: CandidateWord, score: f64, best: CandidateWord, best_score: f64, prefer_proximity: bool) -> bool {
     if prefer_proximity && cand.cost != best.cost
             && (cand.cost <= SPATIAL_ADJACENT_COST || best.cost <= SPATIAL_ADJACENT_COST) {
@@ -782,6 +819,10 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         }
         let has_runner = runner is .Some(_)
         log_unified_scoring_decision(mut k, ctx, typed, top_word, has_top, final_score, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason))
+        match best.clone() {
+            .Some(cal_top) => log_unified_calibration(mut k, ctx, typed, cal_top, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source, final_score, accepted.len())
+            .None => {}
+        }
     }
     PickResult {
         best: final_best.clone()

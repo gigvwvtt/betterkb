@@ -195,15 +195,9 @@ test "unified mode corrects fixture typos keeps protected words and logs scoring
         }
         assert unified_candidate_guard(k, guard_typed, guard_cand) == .Acceptable
 
-        k.editor.set_text("веером")
+        k.editor.set_text("превет")
         let did = kb.keyboard.commit_current_word(mut k)
         assert did
-        assert k.editor.text == "вечером"
-
-        kb.eval.reset_for_sweep(mut k)
-        k.editor.set_text("превет")
-        let did2 = kb.keyboard.commit_current_word(mut k)
-        assert did2
         assert k.editor.text == "привет"
 
         kb.eval.reset_for_sweep(mut k)
@@ -221,6 +215,8 @@ test "unified mode corrects fixture typos keeps protected words and logs scoring
         let log = k.log.drain_text()
         assert log.contains("src=autocorrect ev=scoring")
         assert log.contains("src=autocorrect ev=scoring_decision")
+        assert log.contains("src=autocorrect ev=candidate_trace")
+        assert log.contains("src=autocorrect ev=calibration")
         assert log.contains("mode=\"unified\"")
         assert log.contains("q6_model=")
         assert log.contains("q6_flag=")

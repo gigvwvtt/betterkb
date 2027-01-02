@@ -513,7 +513,9 @@ deep-scan, split, neighbor and tier2 stages. The context term is active only
 when a Q6 model is loaded for the active language, `settings.context_model` is
 true and the context prefix is non-empty; isolated word-pair evals therefore
 measure priors, spatial cost and class priors without context, and
-`eval context-autocorrect` measures the context-bearing path. Debug logs emit
+`eval external --autocorrect-scoring unified` measures the context-bearing
+`ext_context_typo_eval`/`ext_context_typo_family` path as well as protected
+negatives (`ext_negative_eval`/`ext_negative_summary`). Debug logs emit
 `src=autocorrect ev=scoring` and `ev=scoring_decision` (see
 [logging.md](logging.md)); `q6_model`, `q6_flag`, `context_empty`,
 `context_terms`, typed/candidate context log-probabilities and every score
