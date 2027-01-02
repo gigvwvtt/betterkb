@@ -110,12 +110,59 @@ pub struct ExtStageCount {
     pub count: u64,
 }
 
+pub struct ExtCoverageSample {
+    pub kind: str
+    pub lang: str
+    pub target_present: bool
+    pub target_user: bool
+    pub target_rare_only: bool
+    pub target_zero_count: bool
+    pub edit_dist: u64
+    pub typed_len: u64
+    pub target_len: u64
+    pub neighbor_eligible: bool
+}
+
+pub struct ExtCoverageCount {
+    pub lang: str
+    pub group: str
+    pub rows: u64,
+    pub target_present: u64,
+    pub target_absent: u64,
+    pub target_user: u64,
+    pub target_rare_only: u64,
+    pub target_zero_count: u64,
+    pub dist_0: u64,
+    pub dist_1: u64,
+    pub dist_2: u64,
+    pub dist_3plus: u64,
+    pub present_dist_0: u64,
+    pub present_dist_1: u64,
+    pub present_dist_2: u64,
+    pub present_dist_3plus: u64,
+    pub absent_dist_0: u64,
+    pub absent_dist_1: u64,
+    pub absent_dist_2: u64,
+    pub absent_dist_3plus: u64,
+    pub same_len: u64,
+    pub target_longer: u64,
+    pub target_shorter: u64,
+    pub typed_len_le4: u64,
+    pub typed_len_5_8: u64,
+    pub typed_len_ge9: u64,
+    pub target_len_le4: u64,
+    pub target_len_5_8: u64,
+    pub target_len_ge9: u64,
+    pub neighbor_eligible: u64,
+}
+
 pub struct ExtTypoReport {
     pub fixture: ExtTypoFixture,
     pub results: Vec<ExtTypoResult>,
     pub groups: Vec<ExtTypoGroup>,
     pub gate_counts: Vec<ExtGateCount>,
     pub stage_counts: Vec<ExtStageCount>,
+    pub coverage_counts: Vec<ExtCoverageCount>,
 }
 
 @derive(Copy)
@@ -458,9 +505,10 @@ fn ext_stage_presence(hits: u64) -> str {
     }
 }
 
-pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>, capture: bool) -> (Vec<ExtTypoResult>, Vec<ExtKeptAttr>) {
+pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>, capture: bool) -> (Vec<ExtTypoResult>, Vec<ExtKeptAttr>, Vec<ExtCoverageSample>) {
     let out: Vec<ExtTypoResult> = []
     let attrs: Vec<ExtKeptAttr> = []
+    let coverage: Vec<ExtCoverageSample> = []
     if capture {
         kb.keyboard.enable_log(mut k, .Debug, 64)
     }
@@ -533,6 +581,54 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     }
                 }
                 let gate_label = if gate.is_empty() { "unknown" } else { gate.clone() }
+                if gate_label == "no_candidate" {
+                    let expected_lc = kb.text.lower(c.expected.clone())
+                    let target_id: Option<u64> = match k.lang {
+                        .Ru => k.ru_dict.lookup(expected_lc.clone()),
+                        .En => k.en_dict.lookup(expected_lc.clone()),
+                    }
+                    let target_present = target_id is .Some(_)
+                    let target_user = false
+                    let target_rare_only = false
+                    let target_zero_count = false
+                    match target_id {
+                        .Some(id) => {
+                            let user = match k.lang {
+                                .Ru => k.ru_dict.entry_user(id),
+                                .En => k.en_dict.entry_user(id),
+                            }
+                            let rare_only = match k.lang {
+                                .Ru => k.ru_dict.entry_rare_only(id),
+                                .En => k.en_dict.entry_rare_only(id),
+                            }
+                            let count = match k.lang {
+                                .Ru => k.ru_dict.entry_count(id),
+                                .En => k.en_dict.entry_count(id),
+                            }
+                            target_user = user
+                            target_rare_only = rare_only
+                            target_zero_count = count == 0
+                        }
+                        .None => {}
+                    }
+                    let edit_dist = kb.keyboard.plain_edit_count(c.typed.clone(), c.expected.clone())
+                    let typed_len = kb.text.char_count(c.typed.clone())
+                    let target_len = kb.text.char_count(c.expected.clone())
+                    let target_eligible = target_present && (!target_rare_only || target_user) && (!target_zero_count || target_user)
+                    let neighbor_eligible = target_eligible && edit_dist == 1u64 && typed_len == target_len && typed_len >= 5u64
+                    coverage.push(ExtCoverageSample {
+                        kind: c.kind.clone()
+                        lang: k.lang.code()
+                        target_present: target_present
+                        target_user: target_user
+                        target_rare_only: target_rare_only
+                        target_zero_count: target_zero_count
+                        edit_dist: edit_dist
+                        typed_len: typed_len
+                        target_len: target_len
+                        neighbor_eligible: neighbor_eligible
+                    })
+                }
                 attrs.push(ExtKeptAttr {
                     domain: c.domain.clone()
                     kind: c.kind.clone()
@@ -553,11 +649,11 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
     if capture {
         kb.keyboard.disable_log(mut k)
     }
-    (out, attrs)
+    (out, attrs, coverage)
 }
 
 pub fn evaluate_ext_typo_cases(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>) -> Vec<ExtTypoResult> {
-    let (out, _attrs) = evaluate_ext_typo_cases_attributed(mut k, cases, false)
+    let (out, _attrs, _coverage) = evaluate_ext_typo_cases_attributed(mut k, cases, false)
     out
 }
 
@@ -690,6 +786,158 @@ fn ext_build_attribution(attrs: Vec<ExtKeptAttr>) -> (Vec<ExtGateCount>, Vec<Ext
     (gate_rows, stage_rows)
 }
 
+fn ext_coverage_zero(lang: str, group: str) -> ExtCoverageCount {
+    ExtCoverageCount {
+        lang: lang.clone()
+        group: group.clone()
+        rows: 0,
+        target_present: 0,
+        target_absent: 0,
+        target_user: 0,
+        target_rare_only: 0,
+        target_zero_count: 0,
+        dist_0: 0,
+        dist_1: 0,
+        dist_2: 0,
+        dist_3plus: 0,
+        present_dist_0: 0,
+        present_dist_1: 0,
+        present_dist_2: 0,
+        present_dist_3plus: 0,
+        absent_dist_0: 0,
+        absent_dist_1: 0,
+        absent_dist_2: 0,
+        absent_dist_3plus: 0,
+        same_len: 0,
+        target_longer: 0,
+        target_shorter: 0,
+        typed_len_le4: 0,
+        typed_len_5_8: 0,
+        typed_len_ge9: 0,
+        target_len_le4: 0,
+        target_len_5_8: 0,
+        target_len_ge9: 0,
+        neighbor_eligible: 0,
+    }
+}
+
+fn ext_coverage_add(mut row: ExtCoverageCount, s: ExtCoverageSample) {
+    row.rows += 1
+    if s.target_present {
+        row.target_present += 1
+    } else {
+        row.target_absent += 1
+    }
+    if s.target_user {
+        row.target_user += 1
+    }
+    if s.target_rare_only {
+        row.target_rare_only += 1
+    }
+    if s.target_zero_count {
+        row.target_zero_count += 1
+    }
+    if s.edit_dist == 0u64 {
+        row.dist_0 += 1
+        if s.target_present {
+            row.present_dist_0 += 1
+        } else {
+            row.absent_dist_0 += 1
+        }
+    } else if s.edit_dist == 1u64 {
+        row.dist_1 += 1
+        if s.target_present {
+            row.present_dist_1 += 1
+        } else {
+            row.absent_dist_1 += 1
+        }
+    } else if s.edit_dist == 2u64 {
+        row.dist_2 += 1
+        if s.target_present {
+            row.present_dist_2 += 1
+        } else {
+            row.absent_dist_2 += 1
+        }
+    } else {
+        row.dist_3plus += 1
+        if s.target_present {
+            row.present_dist_3plus += 1
+        } else {
+            row.absent_dist_3plus += 1
+        }
+    }
+    if s.typed_len == s.target_len {
+        row.same_len += 1
+    } else if s.target_len > s.typed_len {
+        row.target_longer += 1
+    } else {
+        row.target_shorter += 1
+    }
+    if s.typed_len <= 4u64 {
+        row.typed_len_le4 += 1
+    } else if s.typed_len <= 8u64 {
+        row.typed_len_5_8 += 1
+    } else {
+        row.typed_len_ge9 += 1
+    }
+    if s.target_len <= 4u64 {
+        row.target_len_le4 += 1
+    } else if s.target_len <= 8u64 {
+        row.target_len_5_8 += 1
+    } else {
+        row.target_len_ge9 += 1
+    }
+    if s.neighbor_eligible {
+        row.neighbor_eligible += 1
+    }
+}
+
+fn ext_coverage_row_for(lang: str, group: str, samples: [ExtCoverageSample]) -> ExtCoverageCount {
+    let row = ext_coverage_zero(lang, group)
+    for s in samples {
+        if s.lang != lang {
+            continue
+        }
+        let kind_label = "kind:${s.kind}"
+        if group != "all" && group != kind_label {
+            continue
+        }
+        ext_coverage_add(mut row, s)
+    }
+    row
+}
+
+fn ext_build_coverage(samples: Vec<ExtCoverageSample>) -> Vec<ExtCoverageCount> {
+    let keys: Set<str> = Set.new()
+    let labels: Vec<str> = []
+    let sample_view: [ExtCoverageSample] = samples.view_of()
+    for s in sample_view {
+        let all_key = "${s.lang}\tall"
+        if !keys.contains(all_key.clone()) {
+            let _ = keys.insert(all_key.clone())
+            labels.push(all_key)
+        }
+        let kind_label = "kind:${s.kind}"
+        let kind_key = "${s.lang}\t${kind_label}"
+        if !keys.contains(kind_key.clone()) {
+            let _ = keys.insert(kind_key.clone())
+            labels.push(kind_key)
+        }
+    }
+    labels.sort()
+    let rows: Vec<ExtCoverageCount> = []
+    for key in labels {
+        let parts = key.split("\t")
+        if parts.len() != 2 {
+            continue
+        }
+        let lang = parts[0].clone()
+        let group = parts[1].clone()
+        rows.push(ext_coverage_row_for(lang, group, samples.view_of()))
+    }
+    rows
+}
+
 pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult>) -> ExtTypoReport {
     let groups: Vec<ExtTypoGroup> = []
     groups.push(ext_typo_group("all", results.clone()))
@@ -728,15 +976,17 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         groups: groups,
         gate_counts: [],
         stage_counts: [],
+        coverage_counts: [],
     }
 }
 
 pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -> ExtTypoReport {
-    let (results, attrs) = evaluate_ext_typo_cases_attributed(mut k, fixture.cases.clone(), true)
+    let (results, attrs, coverage) = evaluate_ext_typo_cases_attributed(mut k, fixture.cases.clone(), true)
     let report = build_ext_typo_report(fixture, results)
     let attr = ext_build_attribution(attrs)
     report.gate_counts = attr.0
     report.stage_counts = attr.1
+    report.coverage_counts = ext_build_coverage(coverage)
     report
 }
 
@@ -1259,6 +1509,39 @@ pub fn ext_typo_stage_line(row: ExtStageCount) -> str {
     "ext_typo_stage_eval lang=ru group=${row.group} outcome=kept stage=${row.stage} state=${row.state} gate=${row.gate} count=${row.count}\n"
 }
 
+pub fn ext_typo_coverage_line(row: ExtCoverageCount) -> str {
+    let out = "ext_typo_coverage_eval lang=${row.lang} group=${row.group} outcome=kept gate=no_candidate"
+    out.push(" rows=${row.rows}")
+    out.push(" target_present=${row.target_present}")
+    out.push(" target_absent=${row.target_absent}")
+    out.push(" target_user=${row.target_user}")
+    out.push(" target_rare_only=${row.target_rare_only}")
+    out.push(" target_zero_count=${row.target_zero_count}")
+    out.push(" dist_0=${row.dist_0}")
+    out.push(" dist_1=${row.dist_1}")
+    out.push(" dist_2=${row.dist_2}")
+    out.push(" dist_3plus=${row.dist_3plus}")
+    out.push(" present_dist_0=${row.present_dist_0}")
+    out.push(" present_dist_1=${row.present_dist_1}")
+    out.push(" present_dist_2=${row.present_dist_2}")
+    out.push(" present_dist_3plus=${row.present_dist_3plus}")
+    out.push(" absent_dist_0=${row.absent_dist_0}")
+    out.push(" absent_dist_1=${row.absent_dist_1}")
+    out.push(" absent_dist_2=${row.absent_dist_2}")
+    out.push(" absent_dist_3plus=${row.absent_dist_3plus}")
+    out.push(" same_len=${row.same_len}")
+    out.push(" target_longer=${row.target_longer}")
+    out.push(" target_shorter=${row.target_shorter}")
+    out.push(" typed_len_le4=${row.typed_len_le4}")
+    out.push(" typed_len_5_8=${row.typed_len_5_8}")
+    out.push(" typed_len_ge9=${row.typed_len_ge9}")
+    out.push(" target_len_le4=${row.target_len_le4}")
+    out.push(" target_len_5_8=${row.target_len_5_8}")
+    out.push(" target_len_ge9=${row.target_len_ge9}")
+    out.push(" neighbor_eligible=${row.neighbor_eligible}\n")
+    out
+}
+
 pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let out = ""
     let stats = report.fixture.stats
@@ -1266,6 +1549,7 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let sha = report.fixture.sha256.clone()
     let gate_counts = report.gate_counts.clone()
     let stage_counts = report.stage_counts.clone()
+    let coverage_counts = report.coverage_counts.clone()
     for group in report.groups {
         out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
     }
@@ -1274,6 +1558,9 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     }
     for row in stage_counts {
         out.push(ext_typo_stage_line(row))
+    }
+    for row in coverage_counts {
+        out.push(ext_typo_coverage_line(row))
     }
     out
 }
