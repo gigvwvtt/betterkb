@@ -1,0 +1,375 @@
+namespace kb.eval
+
+// Opt-in deterministic synthetic tap simulation for the external eval suite.
+// The default `off` profile leaves every eval path on the plain text-setup
+// route with no tap coordinates. Enabled profiles type each eligible target
+// token through the real production tap path (`kb.keyboard.tap_key_at`) with
+// rotating key-spacing noise from `noise_offset` and an optional fixed
+// normalized bias, so tap-dependent spatial/gate mechanisms receive the same
+// `word_tap_x`/`word_tap_y` input as device taps. No raw typed, expected or
+// candidate text enters the diagnostics.
+
+pub const TAP_SIM_MAX_RADIUS: f64 = 2.0
+pub const TAP_SIM_MAX_BIAS: f64 = 2.0
+
+@derive(Copy, Eq)
+pub enum TapSimMode {
+    Off
+    Center
+    Noise
+    Bias
+}
+
+@derive(Copy)
+pub struct TapSimConfig {
+    pub mode: TapSimMode
+    pub radius: f64
+    pub bias_x: f64
+    pub bias_y: f64
+}
+
+pub fn tap_sim_off() -> TapSimConfig {
+    TapSimConfig {
+        mode: .Off
+        radius: 0.0
+        bias_x: 0.0
+        bias_y: 0.0
+    }
+}
+
+pub fn tap_sim_is_on(c: TapSimConfig) -> bool {
+    c.mode != .Off
+}
+
+pub fn tap_sim_mode_name(c: TapSimConfig) -> str {
+    match c.mode {
+        .Off => "off"
+        .Center => "center"
+        .Noise => "noise"
+        .Bias => "bias"
+    }
+}
+
+pub fn tap_sim_profile_name(c: TapSimConfig) -> str {
+    match c.mode {
+        .Off => "off"
+        .Center => "center"
+        .Noise => "noise:${kb.log_analysis.fmt_fixed(c.radius, 4)}"
+        .Bias => "bias:${kb.log_analysis.fmt_fixed(c.bias_x, 4)}:${kb.log_analysis.fmt_fixed(c.bias_y, 4)}:${kb.log_analysis.fmt_fixed(c.radius, 4)}"
+    }
+}
+
+fn tap_sim_parse_f64(raw: str, min: f64, max: f64) -> Option<f64> {
+    let v = std.num.parse_f64(raw.trim()) catch {
+        std.Malformed { .. } => {
+            return .None
+        }
+    }
+    if v != v || v < min || v > max {
+        .None
+    } else {
+        .Some(v)
+    }
+}
+
+/// Parse `off`, `center`, `noise:<radius>` or `bias:<dx>:<dy>:<radius>`.
+/// Radius must be within [0, TAP_SIM_MAX_RADIUS], bias within
+/// [-TAP_SIM_MAX_BIAS, TAP_SIM_MAX_BIAS]; NaN, infinities and malformed
+/// values are rejected.
+pub fn tap_sim_parse(raw: str) -> Option<TapSimConfig> {
+    let s = kb.text.lower(raw.trim())
+    if s == "off" {
+        return .Some(tap_sim_off())
+    }
+    if s == "center" {
+        return .Some(TapSimConfig {
+            mode: .Center
+            radius: 0.0
+            bias_x: 0.0
+            bias_y: 0.0
+        })
+    }
+    let parts = s.split(":")
+    if parts.len() == 2u64 && parts[0] == "noise" {
+        let radius = match tap_sim_parse_f64(parts[1].clone(), 0.0, TAP_SIM_MAX_RADIUS) {
+            .Some(v) => v
+            .None => return .None
+        }
+        return .Some(TapSimConfig {
+            mode: .Noise
+            radius: radius
+            bias_x: 0.0
+            bias_y: 0.0
+        })
+    }
+    if parts.len() == 4u64 && parts[0] == "bias" {
+        let bx = match tap_sim_parse_f64(parts[1].clone(), 0.0 - TAP_SIM_MAX_BIAS, TAP_SIM_MAX_BIAS) {
+            .Some(v) => v
+            .None => return .None
+        }
+        let by = match tap_sim_parse_f64(parts[2].clone(), 0.0 - TAP_SIM_MAX_BIAS, TAP_SIM_MAX_BIAS) {
+            .Some(v) => v
+            .None => return .None
+        }
+        let radius = match tap_sim_parse_f64(parts[3].clone(), 0.0, TAP_SIM_MAX_RADIUS) {
+            .Some(v) => v
+            .None => return .None
+        }
+        return .Some(TapSimConfig {
+            mode: .Bias
+            radius: radius
+            bias_x: bx
+            bias_y: by
+        })
+    }
+    .None
+}
+
+/// Empty string when the token can be typed by real letter-key taps with one
+/// tap coordinate per character; otherwise a stable counts-only skip reason:
+/// `empty`, `non_letter`, `uppercase` or `missing_letter`.
+pub fn tap_sim_support_reason(k: kb.keyboard.Keyboard, token: str) -> str {
+    if token.is_empty() {
+        return "empty"
+    }
+    let id = kb.keyboard.spatial_gate_layout_id(k)
+    for ch in token.chars() {
+        let cp: u32 = ch
+        if !kb.text.is_letter_cp(cp) {
+            return "non_letter"
+        }
+        if cp != kb.text.lower_cp(cp) {
+            return "uppercase"
+        }
+        let label = std.text.from_scalar(ch)
+        match kb.layout.letter_metrics(id, label) {
+            .Some(m) => {
+                if m.2 <= 0.0 || m.3 <= 0.0 {
+                    return "missing_letter"
+                }
+            }
+            .None => return "missing_letter"
+        }
+    }
+    ""
+}
+
+/// Type `token` through production letter taps with rotating deterministic
+/// noise and the configured bias. Returns the number of tapped characters.
+pub fn tap_sim_type_token(mut k: kb.keyboard.Keyboard, token: str, c: TapSimConfig) -> u64 {
+    let i: u64 = 0
+    for ch in token.chars() {
+        let off = noise_offset(c.radius, i)
+        let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), c.bias_x + off.0, c.bias_y + off.1)
+        i += 1
+    }
+    i
+}
+
+/// Counts-only diagnostics collector keyed by lang/scope/split plus a metric
+/// name. Maps keep every metric additive and deterministic without raw text.
+pub struct TapSimCollector {
+    pub config: TapSimConfig
+    pub counts: Map<str, u64>
+}
+
+pub fn new_tap_sim_collector(config: TapSimConfig) -> TapSimCollector {
+    TapSimCollector {
+        config: config
+        counts: Map.new()
+    }
+}
+
+pub fn tap_sim_is_empty(c: TapSimCollector) -> bool {
+    c.counts.keys().len() == 0u64
+}
+
+fn tap_sim_key(lang: str, scope: str, split: str, metric: str) -> str {
+    "${lang}\t${scope}\t${split}\t${metric}"
+}
+
+pub fn tap_sim_add(mut c: TapSimCollector, lang: str, scope: str, split: str, metric: str, delta: u64) {
+    let key = tap_sim_key(lang, scope, split, metric)
+    let old: u64 = c.counts.lookup(key.clone()) ?? 0
+    c.counts.insert(key, old + delta)
+}
+
+fn tap_sim_max(mut c: TapSimCollector, lang: str, scope: str, split: str, metric: str, value: u64) {
+    let key = tap_sim_key(lang, scope, split, metric)
+    let old: u64 = c.counts.lookup(key.clone()) ?? 0
+    if value > old {
+        c.counts.insert(key, value)
+    }
+}
+
+pub fn tap_sim_add_skip(mut c: TapSimCollector, lang: str, scope: str, split: str, reason: str) {
+    tap_sim_add(mut c, lang, scope, split, "skip:${reason}", 1)
+}
+
+pub fn tap_sim_add_outcome(mut c: TapSimCollector, lang: str, scope: str, split: str, outcome: str) {
+    tap_sim_add(mut c, lang, scope, split, "outcome:${outcome}", 1)
+}
+
+/// Record taps, spatial gate decision, tap-bias/geometry/noise-habits state
+/// and shape-likelihood diagnostics before the word is committed. The shape
+/// evaluator is pure on dev and is not wired into production scoring here, so
+/// the emitted shape line marks `integration=absent`.
+pub fn tap_sim_record_pre_commit(mut k: kb.keyboard.Keyboard, mut c: TapSimCollector, lang: str, scope: str, split: str, token: str, taps: u64) {
+    tap_sim_add(mut c, lang, scope, split, "rows", 1)
+    tap_sim_add(mut c, lang, scope, split, "taps", taps)
+
+    let gate = kb.keyboard.spatial_gate_eval(k, token.clone())
+    if gate.raw_dist2 >= 0.0 {
+        tap_sim_add(mut c, lang, scope, split, "gate_active", 1)
+        tap_sim_add(mut c, lang, scope, split, "gate_samples", taps)
+        if gate.allowed {
+            tap_sim_add(mut c, lang, scope, split, "gate_allowed", 1)
+        } else {
+            tap_sim_add(mut c, lang, scope, split, "gate_blocked", 1)
+        }
+    } else {
+        tap_sim_add(mut c, lang, scope, split, "gate_bypass", 1)
+    }
+
+    if kb.keyboard.tap_bias_active(k.tap_bias) {
+        tap_sim_add(mut c, lang, scope, split, "bias_active_rows", 1)
+    }
+    tap_sim_max(mut c, lang, scope, split, "bias_samples_max", k.tap_bias.samples)
+
+    if k.tap_geometry_enabled {
+        tap_sim_add(mut c, lang, scope, split, "geom_enabled_rows", 1)
+    }
+    if gate.geometry_used {
+        tap_sim_add(mut c, lang, scope, split, "geom_used_rows", 1)
+    }
+    tap_sim_max(mut c, lang, scope, split, "geom_labels_max", k.tap_geometry.labels.len())
+    let active_labels = kb.keyboard.tap_geometry_active_labels(k.tap_geometry)
+    tap_sim_max(mut c, lang, scope, split, "geom_active_labels_max", active_labels)
+
+    if k.settings.noise_habits {
+        tap_sim_add(mut c, lang, scope, split, "habits_enabled_rows", 1)
+    }
+    if gate.noise_habits_used {
+        tap_sim_add(mut c, lang, scope, split, "habits_used_rows", 1)
+    }
+    let habits = kb.keyboard.noise_habits_summary(k.noise_habits)
+    if habits.active {
+        tap_sim_add(mut c, lang, scope, split, "habits_active_rows", 1)
+    }
+    tap_sim_max(mut c, lang, scope, split, "habits_samples_max", habits.samples)
+
+    let id = kb.keyboard.spatial_gate_layout_id(k)
+    let shape = kb.keyboard.shape_likelihood_eval(id, token, k.word_tap_x.view_of(), k.word_tap_y.view_of(), kb.keyboard.fresh_shape_likelihood_params())
+    let status = kb.keyboard.shape_likelihood_status_name(shape.status)
+    tap_sim_add(mut c, lang, scope, split, "shape_rows", 1)
+    tap_sim_add(mut c, lang, scope, split, "shape_status:${status}", 1)
+    tap_sim_add(mut c, lang, scope, split, "shape_matched", shape.matched)
+    tap_sim_add(mut c, lang, scope, split, "shape_skipped", shape.skipped)
+    if shape.valid && shape.per_tap_likelihood > 0.0 {
+        tap_sim_add(mut c, lang, scope, split, "shape_term_nonzero", 1)
+    } else {
+        tap_sim_add(mut c, lang, scope, split, "shape_term_zero", 1)
+    }
+}
+
+pub fn ext_tap_sim_config_line(c: TapSimConfig) -> str {
+    "ext_tap_sim_config profile=${tap_sim_profile_name(c)} mode=${tap_sim_mode_name(c)} radius=${kb.log_analysis.fmt_fixed(c.radius, 4)} bias_x=${kb.log_analysis.fmt_fixed(c.bias_x, 4)} bias_y=${kb.log_analysis.fmt_fixed(c.bias_y, 4)} default_off=false\n"
+}
+
+fn tap_sim_metric(c: TapSimCollector, lang: str, scope: str, split: str, metric: str) -> u64 {
+    c.counts.lookup(tap_sim_key(lang, scope, split, metric)) ?? 0
+}
+
+fn tap_sim_bool(v: bool) -> str {
+    if v {
+        "true"
+    } else {
+        "false"
+    }
+}
+
+/// Render counts-only `ext_tap_sim_*` lines for every observed lang/scope/split
+/// group. Raw typed, expected or candidate text never enters this output.
+pub fn ext_tap_sim_lines(c: TapSimCollector) -> str {
+    let out = ""
+    let keys = c.counts.keys()
+    keys.sort()
+    let seen: Set<str> = Set.new()
+    let groups: Vec<str> = []
+    for key in keys.clone() {
+        let p = key.split("\t")
+        if p.len() < 4u64 {
+            continue
+        }
+        let g = "${p[0]}\t${p[1]}\t${p[2]}"
+        if !seen.contains(g.clone()) {
+            let _ = seen.insert(g.clone())
+            groups.push(g)
+        }
+    }
+    for g in groups {
+        let p = g.split("\t")
+        if p.len() != 3u64 {
+            continue
+        }
+        let lang = p[0].clone()
+        let scope = p[1].clone()
+        let split = p[2].clone()
+        let rows = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "rows")
+        let taps = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "taps")
+        out.push("ext_tap_sim_taps lang=${lang} scope=${scope} split=${split} rows=${rows} taps=${taps}\n")
+
+        let gate_active = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "gate_active")
+        let gate_samples = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "gate_samples")
+        let gate_allowed = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "gate_allowed")
+        let gate_blocked = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "gate_blocked")
+        let gate_bypass = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "gate_bypass")
+        out.push("ext_tap_sim_gate lang=${lang} scope=${scope} split=${split} active=${gate_active} samples=${gate_samples} allowed=${gate_allowed} blocked=${gate_blocked} bypass=${gate_bypass}\n")
+
+        let bias_active = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "bias_active_rows") > 0u64
+        let bias_samples = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "bias_samples_max")
+        let geom_enabled = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "geom_enabled_rows") > 0u64
+        let geom_used = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "geom_used_rows")
+        let geom_labels = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "geom_labels_max")
+        let geom_active_labels = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "geom_active_labels_max")
+        let habits_enabled = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "habits_enabled_rows") > 0u64
+        let habits_active = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "habits_active_rows") > 0u64
+        let habits_used = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "habits_used_rows")
+        let habits_samples = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "habits_samples_max")
+        out.push("ext_tap_sim_state lang=${lang} scope=${scope} split=${split} tap_bias_active=${tap_sim_bool(bias_active)} tap_bias_samples=${bias_samples} tap_geometry_enabled=${tap_sim_bool(geom_enabled)} tap_geometry_active=${tap_sim_bool(geom_active_labels > 0u64)} tap_geometry_labels=${geom_labels} tap_geometry_used_rows=${geom_used} noise_habits_enabled=${tap_sim_bool(habits_enabled)} noise_habits_active=${tap_sim_bool(habits_active)} noise_habits_samples=${habits_samples} noise_habits_used_rows=${habits_used}\n")
+
+        let shape_rows = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_rows")
+        let s_ok = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_status:ok")
+        let s_empty = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_status:empty")
+        let s_len = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_status:length_mismatch")
+        let s_long = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_status:too_long")
+        let s_nogeo = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_status:no_geometry")
+        let matched = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_matched")
+        let skipped = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_skipped")
+        let term_nz = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_term_nonzero")
+        let term_zero = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "shape_term_zero")
+        out.push("ext_tap_sim_shape lang=${lang} scope=${scope} split=${split} rows=${shape_rows} integration=absent status_ok=${s_ok} status_empty=${s_empty} status_length_mismatch=${s_len} status_too_long=${s_long} status_no_geometry=${s_nogeo} matched_letters=${matched} skipped_letters=${skipped} term_nonzero=${term_nz} term_zero=${term_zero}\n")
+
+        let delivered = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "outcome:target_delivered")
+        let wrong = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "outcome:wrong_rewrite")
+        let kept = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "outcome:kept")
+        let neg_ok = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "outcome:negative_preserved")
+        let false_corr = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "outcome:false_correction")
+        let other = tap_sim_metric(c, lang.clone(), scope.clone(), split.clone(), "outcome:other")
+        out.push("ext_tap_sim_outcome lang=${lang} scope=${scope} split=${split} rows=${rows} target_delivered=${delivered} wrong_rewrite=${wrong} kept=${kept} negative_preserved=${neg_ok} false_correction=${false_corr} other=${other}\n")
+    }
+    let skip_keys = c.counts.keys()
+    skip_keys.sort()
+    for key in skip_keys {
+        let kp = key.split("\t")
+        if kp.len() != 4u64 {
+            continue
+        }
+        if !kp[3].starts_with("skip:") {
+            continue
+        }
+        let reason = kb.text.char_slice(kp[3].clone(), 5u64, kb.text.char_count(kp[3].clone()))
+        out.push("ext_tap_sim_skip lang=${kp[0]} scope=${kp[1]} split=${kp[2]} reason=${reason} count=${c.counts.lookup(key) ?? 0}\n")
+    }
+    out
+}

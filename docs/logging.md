@@ -1232,3 +1232,21 @@ classifies these lines as UI events/counts and keeps the existing
 - Tool: `python3 tools/pull_debug_logs.py --self-test`; `tools/LogDecrypt.java`
   is exercised from `DebugLogCryptoTest` in CI. The log analyzer is Blood code
   tested by `blood test` and has no Python counterpart.
+
+### Eval tap-simulation diagnostics
+
+`betterkb eval external --tap-sim <profile>` writes counts-only
+`ext_tap_sim_*` lines to CLI stdout; it adds no runtime log events and leaves
+release/diagnostic logging gates unchanged. Typing during a tap-sim run still
+goes through the existing debug-only `src=typing ev=tap` and autocorrect events
+(which contain words in debug builds), and the eval drains those lines per case
+as it already does. New diagnostic lines contain only stable enum names and
+counts: profile/mode/radius/bias, rows, taps, gate active/samples/allowed/
+blocked/bypass, tap-bias/geometry/noise-habits live state, shape-likelihood
+status/matched/nonzero counts, skip reasons and outcome buckets. Use
+`ext_tap_sim_gate ... active=`/`samples=` and `ext_tap_sim_shape ... term_nonzero=`
+to prove the tap-dependent mechanism activated; zero activation means
+`MECHANISM_NOT_ACTIVE`, not "no gain". Unit assertions live in
+`pkg/kb/eval/tap_sim_tests.blood` (tap coordinates, gate allowed/blocked,
+context prefix, unsupported skips, counts-only output, logging silence when
+the log is disabled) and `app/betterkb/tests/eval_tests.blood` (CLI usage).

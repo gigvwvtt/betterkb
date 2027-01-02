@@ -38,6 +38,8 @@ test "eval external usage documents report-only options" {
     assert usage.contains("--autocorrect-scoring-variant")
     assert usage.contains("--autocorrect-pool")
     assert usage.contains("--autocorrect-guard")
+    assert usage.contains("--tap-sim")
+    assert usage.contains("off|center|noise:<radius>|bias:<dx>:<dy>:<radius>")
     assert usage.contains("Report-only")
 }
 

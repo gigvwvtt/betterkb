@@ -1,0 +1,257 @@
+namespace kb.eval
+
+// Deterministic tests for the opt-in external-eval tap simulation: profile
+// parsing, production tap path length/geometry, spatial gate and shape
+// activation, context prefix handling, tap bias/geometry/noise-habits
+// observation, unsupported-token skips and counts-only diagnostics.
+
+fn tap_sim_test_config(raw: str) -> TapSimConfig {
+    match tap_sim_parse(raw) {
+        .Some(v) => v
+        .None => {
+            assert false
+            tap_sim_off()
+        }
+    }
+}
+
+fn tap_sim_test_ru_keyboard() -> kb.keyboard.Keyboard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+    kb.keyboard.set_language(mut k, .Ru)
+    kb.keyboard.set_incognito(mut k, true)
+    k
+}
+
+test "tap sim parses profiles and rejects malformed values" {
+    let off = tap_sim_test_config("off")
+    assert off.mode == .Off && !tap_sim_is_on(off) && tap_sim_profile_name(off) == "off"
+    let center = tap_sim_test_config("center")
+    assert center.mode == .Center && tap_sim_is_on(center) && center.radius == 0.0
+    let noise = tap_sim_test_config("noise:0.60")
+    assert noise.mode == .Noise && noise.radius == 0.60 && noise.bias_x == 0.0
+    let bias = tap_sim_test_config("bias:0.25:-0.10:0.31")
+    assert bias.mode == .Bias && bias.bias_x == 0.25 && bias.bias_y == 0.0 - 0.10 && bias.radius == 0.31
+    assert tap_sim_parse("").is_none()
+    assert tap_sim_parse("noise:-0.1").is_none()
+    assert tap_sim_parse("noise:2.5").is_none()
+    assert tap_sim_parse("noise:nan").is_none()
+    assert tap_sim_parse("noise:inf").is_none()
+    assert tap_sim_parse("bias:0.2:0.1").is_none()
+    assert tap_sim_parse("bias:3.0:0.0:0.1").is_none()
+    assert tap_sim_parse("unknown").is_none()
+    let cfg_line = ext_tap_sim_config_line(bias)
+    assert cfg_line.contains("ext_tap_sim_config profile=bias:0.2500:-0.1000:0.3100 mode=bias")
+    assert cfg_line.contains("default_off=false") && !cfg_line.contains("превет")
+}
+
+test "tap sim off keeps the set_text path with no taps or diagnostics" {
+    provide { std.sys.Host } {
+        let k = tap_sim_test_ru_keyboard()?
+        let sim = tap_sim_off()
+        let collect = new_tap_sim_collector(sim)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "превет", expected: "привет" })
+        let fixture = ExtTypoFixture {
+            cases: cases.clone()
+            stats: ExtParseStats { lines: 1, comments: 0, blank: 0, malformed: 0, duplicates: 0, conflicts: 0, missing_author: 0, rows: 1 }
+            bytes: 0
+            sha256: "test"
+        }
+        let report = evaluate_ext_typo_tap_sim(mut k, fixture.clone(), sim, mut collect)
+        assert report.results.len() == 1
+        assert tap_sim_is_empty(collect)
+        assert ext_tap_sim_lines(collect) == ""
+        assert k.word_tap_x.is_empty() && k.word_tap_y.is_empty()
+
+        let baseline = tap_sim_test_ru_keyboard()?
+        let baseline_report = evaluate_ext_typo(mut baseline, fixture)
+        assert baseline_report.results.len() == 1
+        assert baseline_report.results[0].exact == report.results[0].exact
+        assert baseline_report.results[0].kept == report.results[0].kept
+        assert baseline_report.results[0].wrong == report.results[0].wrong
+        assert baseline.word_tap_x.is_empty() && baseline.word_tap_y.is_empty()
+    }
+}
+
+test "tap sim types through production key geometry and activates gate and shape" {
+    provide { std.sys.Host } {
+        let k = tap_sim_test_ru_keyboard()?
+        let center = tap_sim_test_config("center")
+        reset_for_sweep(mut k)
+        let taps = tap_sim_type_token(mut k, "превет", center)
+        assert taps == 6u64
+        assert k.word_tap_x.len() == 6u64 && k.word_tap_y.len() == 6u64
+        assert kb.keyboard.text_of(k) == "превет"
+        let gate = kb.keyboard.spatial_gate_eval(k, "превет")
+        assert gate.raw_dist2 >= 0.0 && gate.raw_dist2 < 0.000001
+        assert gate.allowed
+        let shape = kb.keyboard.shape_likelihood_eval_default(.Ru, "превет", k.word_tap_x.view_of(), k.word_tap_y.view_of())
+        assert shape.valid && shape.matched == 6u64 && shape.status == .Ok
+        assert shape.per_tap_likelihood > 0.0
+
+        let noise = tap_sim_test_config("noise:0.60")
+        reset_for_sweep(mut k)
+        let noise_taps = tap_sim_type_token(mut k, "превет", noise)
+        assert noise_taps == 6u64 && k.word_tap_x.len() == 6u64
+        let noisy = kb.keyboard.spatial_gate_eval(k, "превет")
+        assert noisy.raw_dist2 > kb.keyboard.SPATIAL_GATE_MAX_AVG_DIST2
+        assert !noisy.allowed
+        let noisy_shape = kb.keyboard.shape_likelihood_eval_default(.Ru, "превет", k.word_tap_x.view_of(), k.word_tap_y.view_of())
+        assert noisy_shape.valid && noisy_shape.per_tap_likelihood > 0.0 && noisy_shape.per_tap_likelihood < shape.per_tap_likelihood
+
+        let bias = tap_sim_test_config("bias:0.25:0.0:0.13")
+        reset_for_sweep(mut k)
+        let _ = tap_sim_type_token(mut k, "превет", bias)
+        let biased_gate = kb.keyboard.spatial_gate_eval(k, "превет")
+        assert biased_gate.raw_dist2 > 0.07
+
+        // Same profile produces identical tap coordinates and gate distance.
+        reset_for_sweep(mut k)
+        let _ = tap_sim_type_token(mut k, "превет", noise)
+        let repeat = kb.keyboard.spatial_gate_eval(k, "превет")
+        assert repeat.raw_dist2 == noisy.raw_dist2 && repeat.allowed == noisy.allowed
+    }
+}
+
+test "tap sim context prefix is set by text and only the target token is tapped" {
+    provide { std.sys.Host } {
+        let k = tap_sim_test_ru_keyboard()?
+        let center = tap_sim_test_config("center")
+        reset_for_sweep(mut k)
+        k.editor.set_text("привет ")
+        let taps = tap_sim_type_token(mut k, "превет", center)
+        assert taps == 6u64 && k.word_tap_x.len() == 6u64
+        assert kb.keyboard.text_of(k) == "привет превет"
+        let gate = kb.keyboard.spatial_gate_eval(k, "превет")
+        assert gate.raw_dist2 >= 0.0 && gate.allowed
+        let did = kb.keyboard.commit_current_word(mut k)
+        assert did || kb.keyboard.text_of(k) == "привет превет"
+        assert kb.keyboard.text_of(k).starts_with("привет ")
+
+        let rows: Vec<ExtNextWordRow> = []
+        rows.push(ExtNextWordRow { id: "1", author: "alice", text: "привет слово город работа" })
+        rows.push(ExtNextWordRow { id: "2", author: "bob", text: "мама папа город работа" })
+        let fixture = ext_build_context_fixture("ru", rows)
+        let collect = new_tap_sim_collector(center)
+        let report = evaluate_ext_context_tap_sim(mut k, "ru", fixture.clone(), center, mut collect)
+        assert report.total_cases == 16u64
+        let lines = ext_tap_sim_lines(collect)
+        assert lines.contains("ext_tap_sim_taps lang=ru scope=context split=")
+        assert lines.contains("ext_tap_sim_gate lang=ru scope=context")
+        assert lines.contains("ext_tap_sim_shape lang=ru scope=context")
+        assert lines.contains("integration=absent")
+        assert lines.contains("ext_tap_sim_outcome lang=ru scope=context")
+        assert lines.contains("target_delivered=") && lines.contains("negative_preserved=")
+        assert !lines.contains("привет") && !lines.contains("слово") && !lines.contains("превет") && !lines.contains("typed=")
+
+        // Same fixture and profile give byte-identical diagnostic lines.
+        let k2 = tap_sim_test_ru_keyboard()?
+        let collect2 = new_tap_sim_collector(center)
+        let _ = evaluate_ext_context_tap_sim(mut k2, "ru", fixture, center, mut collect2)
+        assert ext_tap_sim_lines(collect2) == lines
+    }
+}
+
+test "tap sim observations activate tap bias, tap geometry and noise habits" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, false)
+        kb.keyboard.set_input(mut k, 1, 0, 0)
+        k.settings.autocorrect = false
+        k.settings.noise_habits = false
+        k.tap_geometry_enabled = true
+        k.spatial_gate_enabled = true
+        let bias = tap_sim_test_config("bias:0.25:0.0:0.55")
+        let words: Vec<str> = ["привет", "вечером", "слово", "собака", "молоко", "мир", "да", "на", "веером"]
+        let pass: u64 = 0
+        while pass < 8u64 {
+            for word in words.view_of() {
+                reset_for_sweep(mut k)
+                let _ = tap_sim_type_token(mut k, word, bias)
+                let _ = kb.keyboard.tap_key(mut k, "space")
+            }
+            pass += 1
+        }
+        assert k.tap_bias.samples >= kb.keyboard.TAP_BIAS_MIN_SAMPLES
+        assert kb.keyboard.tap_bias_active(k.tap_bias)
+        assert kb.keyboard.tap_geometry_active_labels(k.tap_geometry) > 0u64
+        reset_for_sweep(mut k)
+        let _ = tap_sim_type_token(mut k, "слово", bias)
+        let gate = kb.keyboard.spatial_gate_eval(k, "слово")
+        assert gate.raw_dist2 >= 0.0 && gate.active && gate.samples >= kb.keyboard.TAP_BIAS_MIN_SAMPLES
+        assert gate.geometry_used && gate.geometry_labels > 0u64
+        assert !gate.raw_allowed && gate.dist2 > 0.0
+
+        let hk = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut hk, .Ru)
+        kb.keyboard.set_incognito(mut hk, false)
+        kb.keyboard.set_input(mut hk, 1, 0, 0)
+        hk.settings.autocorrect = false
+        kb.keyboard.set_noise_habits_enabled(mut hk, true)
+        hk.tap_geometry_enabled = false
+        hk.tap_bias = kb.keyboard.new_tap_bias()
+        let noise = tap_sim_test_config("noise:0.55")
+        let hp: u64 = 0
+        while hp < 3u64 {
+            for word in words.view_of() {
+                reset_for_sweep(mut hk)
+                let _ = tap_sim_type_token(mut hk, word, noise)
+                let _ = kb.keyboard.tap_key(mut hk, "space")
+            }
+            hp += 1
+        }
+        let habits = kb.keyboard.noise_habits_summary(hk.noise_habits)
+        assert habits.samples >= kb.keyboard.NOISE_HABITS_MIN_SAMPLES && habits.active
+        hk.tap_bias = kb.keyboard.new_tap_bias()
+        reset_for_sweep(mut hk)
+        let _ = tap_sim_type_token(mut hk, "превет", noise)
+        let hgate = kb.keyboard.spatial_gate_eval(hk, "превет")
+        assert hgate.raw_dist2 >= 0.0 && hgate.noise_habits_used
+        assert hgate.raw_allowed && !hgate.allowed
+    }
+}
+
+test "tap sim counts unsupported token skips and emits counts-only outcomes" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        let center = tap_sim_test_config("center")
+        let collect = new_tap_sim_collector(center)
+        let cases: Vec<ExtNegativeCase> = []
+        cases.push(ExtNegativeCase { lang: "en", category: "valid_words", word: "well-known" })
+        cases.push(ExtNegativeCase { lang: "en", category: "valid_words", word: "don't" })
+        cases.push(ExtNegativeCase { lang: "en", category: "names", word: "ёжик" })
+        cases.push(ExtNegativeCase { lang: "en", category: "valid_words", word: "hello" })
+        let report = evaluate_ext_hard_negatives_tap_sim(mut k, "en", cases, center, mut collect)
+        assert report.total_rows == 1u64
+        let lines = ext_tap_sim_lines(collect)
+        assert lines.contains("ext_tap_sim_skip lang=en scope=hard_negative split=")
+        assert lines.contains("reason=non_letter count=2")
+        assert lines.contains("reason=missing_letter count=1")
+        assert lines.contains("ext_tap_sim_taps lang=en scope=hard_negative split=")
+        assert lines.contains("rows=1 taps=5")
+        assert lines.contains("ext_tap_sim_gate lang=en scope=hard_negative split=") && lines.contains("active=1 samples=5")
+        assert lines.contains("ext_tap_sim_shape lang=en scope=hard_negative split=")
+        assert lines.contains("status_ok=1") && lines.contains("matched_letters=5") && lines.contains("term_nonzero=1")
+        assert lines.contains("ext_tap_sim_outcome lang=en scope=hard_negative split=")
+        assert lines.contains("negative_preserved=") && lines.contains("false_correction=")
+        assert !lines.contains("well-known") && !lines.contains("don't") && !lines.contains("ёжик") && !lines.contains("hello")
+        assert !lines.contains("typed=") && !lines.contains("expected=") && !lines.contains("cand=")
+    }
+}
+
+test "tap sim helpers stay silent when logging is disabled" {
+    provide { std.sys.Host } {
+        let k = tap_sim_test_ru_keyboard()?
+        let center = tap_sim_test_config("center")
+        reset_for_sweep(mut k)
+        let _ = tap_sim_type_token(mut k, "превет", center)
+        assert k.log.drain_lines().len() == 0u64
+        let collect = new_tap_sim_collector(center)
+        tap_sim_record_pre_commit(mut k, mut collect, "ru", "probe", "dev", "превет", 6u64)
+        let lines = ext_tap_sim_lines(collect)
+        assert !lines.contains("превет") && !lines.contains("typed=") && !lines.contains("expected=")
+    }
+}
