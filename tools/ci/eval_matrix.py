@@ -56,7 +56,7 @@ def _default_knob_provenance(name: str) -> str:
     if name == "deep_on_empty":
         return "RE-I 11f86b7..8f997e3 manual port; retained default-off; D2 staged and D3 deferred"
     if name in ("scoring_variant",):
-        return "core unified variants plus RE-J shape variants; RE-K combo lane 3e78508 tracked separately"
+        return "core unified variants plus RE-K combos merged in 0adbdc6 and RE-J shape variants"
     if name in ("tap_profile", "tap_bias", "tap_geometry", "noise_habits"):
         return "core tap state plus RE-S d4ef9dd adapter seam; tap-dependent rows require tap signal"
     if name == "morphology_guard" or name.startswith("morph_"):
@@ -65,7 +65,7 @@ def _default_knob_provenance(name: str) -> str:
         return "RE-U guard audit; diagnostic default-on experiment toggle only, release default locked on"
     if name in ("scoring_mode", "pool", "decision"):
         return "core design axis"
-    return "core dev base 3f9352c"
+    return "core dev base 6492ef9"
 
 
 def _default_knob_status(name: str, meta: Dict[str, Any]) -> str:

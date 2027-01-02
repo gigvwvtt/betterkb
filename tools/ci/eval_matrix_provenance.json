@@ -1,6 +1,6 @@
 {
   "schema": "betterkb-eval-matrix-provenance-v1",
-  "base": "3f9352c1529fa2482bd0642387b1ac5f456dfedb",
+  "base": "6492ef9bb54f06fe886bb9025e1a389beab00d36",
   "policy": "No arm is deleted for a negative or null result. Every arm stays default-off or diagnostic-only, while production Legacy defaults remain locked on.",
   "patches": [
     {
@@ -92,9 +92,9 @@
       "axis": "scoring_variant",
       "default": "default",
       "levels": "combo_raw035_ev2,combo_raw040_ctxrel15_mrel04_ev2,combo_raw045_ctxrel15_mrel04_ev2,combo_raw045_ctxrel20_mrel06_ev2",
-      "status": "ACTIVE_LANE_COORDINATE",
-      "provenance": "branch t3/re-k-promotion-combo-experiment head 3e78508",
-      "disposition": "Active RE-K lane owns these combos; registry records them and the matrix does not duplicate their implementation."
+      "status": "MERGED_BASELINE_LANE_COORDINATE",
+      "provenance": "branch t3/re-k-promotion-combo-experiment head 3e78508 merged as 0adbdc6",
+      "disposition": "RE-K combos are valid scoring_variant levels in the current baseline; the matrix records them in the registry and does not duplicate their implementation."
     },
     {
       "id": "arm.re_q_morph_correctness",

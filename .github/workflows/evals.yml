@@ -264,6 +264,10 @@ jobs:
               grep -E '^autocorrect_experiment_state |^ext_typo_eval lang=ru group=(all|split:dev|split:val) |^ext_context_v2_split lang=(ru|en) split=(dev|val) |^ext_negative_summary |^ext_hard_negative_summary |^ext_activation_total .* mechanism=(morph_oov_strict|deep_scan_trigger|commit_scan_cap) ' "autocorrect-experiment-${label}.log" || true
               grep -E '^ext_candidate_score_audit_total lang=(ru|en) scope=(typo|context_v2) split=devval family=all outcome=(exact|folded|folded_kept|wrong|kept|negative_safe|negative_false_correction) ' "autocorrect-experiment-${label}.log" || true
             done
+            echo "autocorrect_experiment_section label=morph-oov-strict-cli spec=unified-default+morph_variant=oov_strict"
+            timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-scoring-variant default --autocorrect-morph-variant oov_strict > "autocorrect-experiment-morph-oov-strict-cli.log"
+            grep -E '^autocorrect_morph_variant_config |^autocorrect_experiment_state |^ext_typo_eval lang=ru group=(all|split:dev|split:val) |^ext_context_v2_split lang=(ru|en) split=(dev|val) |^ext_negative_summary |^ext_hard_negative_summary |^ext_activation_total .* mechanism=morph_oov_strict ' "autocorrect-experiment-morph-oov-strict-cli.log" || true
+            grep -E '^ext_candidate_score_audit_total lang=(ru|en) scope=(typo|context_v2) split=devval family=all outcome=(exact|folded|folded_kept|wrong|kept|negative_safe|negative_false_correction) ' "autocorrect-experiment-morph-oov-strict-cli.log" || true
             for variant in "--calibration strict" "--calibration relaxed" "--feature-profile safe" "--feature-profile legacy" "--calibration relaxed --feature-profile safe"; do
               label=$(echo "$variant" | tr ' -' '__' | tr -cd 'a-zA-Z0-9_')
               echo "autocorrect_sensitivity_section variant=${variant}"

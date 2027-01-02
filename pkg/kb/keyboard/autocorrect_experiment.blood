@@ -50,7 +50,7 @@ fn exp_enum_knob(name: str, default_value: str, levels: str, description: str) -
 pub fn experiment_knob_descriptors() -> Vec<ExperimentKnobDescriptor> {
     let out: Vec<ExperimentKnobDescriptor> = []
     out.push(exp_enum_knob("scoring_mode", "legacy", "legacy,unified", "autocorrect scoring path"))
-    out.push(exp_enum_knob("scoring_variant", "default", "default,base,lift_lo,lift_hi,lift_margin,lift_spatial,lift_thresh,old_fix,raw_s035,raw_s050,raw_s070,raw_s085,raw_c035_s050,lift_s050,ctxclip_mild_s040,ctxclip_strong_s020,ctxclip_strong_s040,ctxaux_s020,ctxcombo_s020,ctxcombo_s040,evshort2,evshort3,evshort3_far10l7,evshort3_far8l5,evfar10l7,evfar8l5,shape_default,shape_rank,shape_rank_evshort2", "named unified parameter preset alias"))
+    out.push(exp_enum_knob("scoring_variant", "default", "default,base,lift_lo,lift_hi,lift_margin,lift_spatial,lift_thresh,old_fix,raw_s035,raw_s050,raw_s070,raw_s085,raw_c035_s050,lift_s050,ctxclip_mild_s040,ctxclip_strong_s020,ctxclip_strong_s040,ctxaux_s020,ctxcombo_s020,ctxcombo_s040,evshort2,evshort3,evshort3_far10l7,evshort3_far8l5,evfar10l7,evfar8l5,combo_raw035_ev2,combo_raw040_ctxrel15_mrel04_ev2,combo_raw045_ctxrel15_mrel04_ev2,combo_raw045_ctxrel20_mrel06_ev2,combo_raw040_ctxrel15_mrel04_sup_ev2,combo_raw045_ctxrel15_mrel04_sup_ev2,combo_raw045_ctxrel20_mrel06_sup_ev2,shape_default,shape_rank,shape_rank_evshort2", "named unified parameter preset alias"))
     out.push(exp_enum_knob("morph_variant", "default", "default,oov_strict", "opt-in morphology OOV-strict guard variant"))
     out.push(exp_toggle_knob("deep_scan_trigger", "off", "trigger deep scan when shallow accepts nothing (D9)"))
     out.push(exp_toggle_knob("commit_scan_cap", "off", "raise commit tier-1 scan cap to 12000 (D10)"))
@@ -149,13 +149,13 @@ fn exp_registry_provenance(name: str) -> str {
     if name == "deep_scan_trigger" { return "c3d63dd + 5adfc2d ported as default-off knob; D9" }
     if name == "commit_scan_cap" { return "8392f1e + 96c9078 ported as default-off knob; D10" }
     if name == "feature_profile" || name == "calibration_preset" { return "22cb6ee sensitivity flags plus tuning preset/profile APIs" }
-    if name == "scoring_variant" { return "core unified variants plus RE-J shape variants; RE-K combo lane 3e78508 tracked separately" }
+    if name == "scoring_variant" { return "core unified variants plus RE-K combos merged in 0adbdc6 and RE-J shape variants" }
     if name == "tap_profile" || name == "tap_bias" || name == "tap_geometry" || name == "noise_habits" { return "core tap state plus RE-S d4ef9dd adapter seam; tap-dependent rows require tap signal" }
     if name == "morphology_guard" || name == "morphology_early_guard" || name == "morphology_post_guard" || name == "morph_lexicon" || name == "morph_rules" || name == "morph_yo" || name == "known_morph_guard" { return "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant" }
     if name == "feedback" || name == "autolearn" || name == "context_source" { return "RE-U feedback/autolearn/context axes; report-only session switches" }
     if name.ends_with("_guard") || name == "guard_preset" || name == "spatial_gate" { return "RE-U guard audit; diagnostic default-on experiment toggle only, release default locked on" }
     if name == "scoring_mode" || name == "pool" || name == "decision" { return "core design axis" }
-    "core dev base 1ac868e"
+    "core dev base 6492ef9"
 }
 
 pub fn experiment_registry_text() -> str {
