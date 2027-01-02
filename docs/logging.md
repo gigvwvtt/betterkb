@@ -280,6 +280,20 @@ enabled, structured events flow through `kb.logging`:
   state-driven candidate refreshes staged from pre-import text: `gate="state_load"`,
   `had_receipt`, `had_redo`, `had_pending`, `pending_items`, `refresh_items`.
   Emitted at debug level only, and only when something transient was present.
+- `eval external --verifier-trace PATH` writes counts-only
+  `ext_verifier_trace` header and `ext_verifier_row` lines. Rows are parsed
+  from the debug-only autocorrect events above (`decision`,
+  `scoring_decision`, `availability`, `morph_guard`, optional `deep_on_empty`,
+  `context_resolution`, `tap_bias_gate`, `tap_geometry_apply`, optional shape
+  scoring fields) and carry a synthetic hash id plus finite labels: scope,
+  language, dev/val/test split, outcome, gate, gate family, stage, source,
+  target state, typed length/known class, family/category, taps, shape status
+  and activation flags, spatial active flag, deep/deep-on-empty flags, morph
+  guard point, guard/evidence flags and threshold/rival pass. The trace flag
+  only changes file output; debug logging stays temporary inside evaluation and
+  release logging stays silent. No raw typed, expected, candidate or context
+  text enters the trace. See `docs/eval.md` for the spec schema and verifier
+  verdict classes.
 - `src=autocorrect ev=scoring` (debug only, release-silent, unified mode) —
   one line per scored candidate with `mode`, `variant_mode`, `spatial_mode`,
   `ctx_weight`, `spatial_weight`, `q6_model`, `q6_flag`, `context_empty`,

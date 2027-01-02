@@ -36,6 +36,7 @@ touch or swipe corpus is copied into the repository.
 | `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences, clean-room protected negatives and expanded context/hard-negative fixtures: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval plus committed v2 context typo fixture parser/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`, `ext_context_v2_split`, `ext_context_v2_tuning`, `ext_negative_eval`, `ext_negative_summary`, `ext_hard_negative_eval`, `ext_hard_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total`, `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`, `ext_scoring_diag` and `ext_nextword_eval key=value` lines. |
 | `scoring_diag.blood` | Bounded counts-only aggregation of debug-only unified scoring events for report-only evaluation: parses `src=autocorrect ev=scoring_decision` and the matching final `ev=decision` gate, then emits `ext_scoring_diag` lines grouped by scope, language, family, deterministic split and outcome. Fields cover candidate counts, accepted gates, context terms and floor/OOV counts, margin and rival pass counts, means and fixed-bucket histograms. No raw word text. |
 | `candidate_score_audit.blood` | Bounded counts-only candidate scoring/filter/final-gate attribution for both legacy and unified reports. Parses debug-only `ev=decision`, `ev=calibration` and `ev=candidate_trace` lines for typo, context, context-v2 typo/negative and protected/hard-negative rows and emits `ext_candidate_score_audit` lines for `dev`/`val`/`devval` splits only. Fixed axes cover final gate, gate family, target candidate trace/winner state, candidate source/type, correction class, typed class/length, shape guard, candidate raw touch cost, context activity/length/spatial cross-tabs, threshold/evidence/rival pass, score margins/ratios and scoring components. Raw typed, expected and candidate text never enters output. |
+| `verifier_trace.blood` | Counts-only per-row expected-change trace rows (`ext_verifier_row`) and trace header (`ext_verifier_trace`) emitted by `eval external --verifier-trace PATH`. Each row carries a stable 16-hex synthetic id, scope/language/dev-val split, finite outcome class (`ok`/`kept`/`wrong`/`negative_kept`/`false_correction`), final gate/gate-family/stage/source, target/winner state, typed length/known class, family/category and mechanism activation fields (`taps`, `shape_status`, `shape_active`, `shape_rank_delta`, `spatial_active`, `tap_state`, `deep_attempted`, `deep_on_empty_attempted/found/reason`, `morph_guard/point`, `guard_blocked`, `evidence_active`, threshold/rival pass). No raw typed, expected, candidate or context text can enter a row. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -1081,6 +1082,109 @@ summary. Blood tests in `candidate_score_audit_tests.blood` assert parser
 fields, counts-only output, deterministic ordering, dev/val filtering and
 absence of raw text.
 
+### Expected-change verifier (hypothesis trace and executable spec)
+
+`eval external` accepts `--verifier-trace PATH`. When set it writes one
+counts-only trace file after the existing `ext_*` output; stdout and existing
+formats stay unchanged. The file starts with one header line and then one
+`ext_verifier_row` line per evaluated row across `typo`, `context`,
+`context_v2`, `negative`, `hard_negative` and `protected` scopes, for `ru`/`en`
+and deterministic `dev`/`val`/`test` splits:
+
+```
+ext_verifier_trace schema=betterkb.eval.verifier_trace.v1 label=<mode>-<variant> mode=... variant=... pool=... decision=... guard=... rows=N
+ext_verifier_row id=<16-hex> scope=... lang=... split=... outcome=... exact=... folded=... gate=... gate_family=... stage=... source=... target_state=... has_candidate=... has_winner=... winner=... typed_len=... typed_known=... family=... category=... scoring=... pool=... taps=... shape_status=... shape_active=... shape_rank_delta=... spatial_active=... tap_state=... deep_attempted=... deep_on_empty_attempted=... deep_on_empty_found=... deep_on_empty_reason=... morph_guard=... morph_point=... guard_blocked=... evidence_active=... threshold_pass=... rival_pass=...
+```
+
+Outcome is per row and includes folded `е`/`ё` delivery: `ok` means the
+expected target was delivered (`exact` or `folded`), `kept` means the typed word
+was preserved without delivery, `wrong` means a non-target rewrite, and on
+negative rows `negative_kept` means the negative was preserved while
+`false_correction` means it was changed. Each id is `sha256(scope, lang,
+family, split, local fixture row key)[:16]`; raw text is used only for local
+matching and never written. `test` rows are present in the trace but excluded
+by the verifier unless a spec explicitly selects them and `--include-test` is
+passed. Existing curated protected negatives have no fixture split metadata and
+use fixed `split=dev`. Mechanism fields are parsed from existing debug events
+(`decision`, `scoring_decision`, `availability`, `morph_guard`,
+`deep_on_empty`, `tap_bias_gate`, `tap_geometry_apply`, optional shape fields)
+plus the actual word-tap count captured before commit; a row without a shape
+field reports `shape_status=absent`, and a text-synced `set_text` path reports
+`taps=0`. `scoring=unified`, `pool`, `decision`, `guard` and variant are also in
+the trace header and checked against the spec.
+
+`tools/ci/eval_verifier.py` is a Python 3 stdlib verifier with `--self-test`:
+
+```bash
+python3 tools/ci/eval_verifier.py \
+  --baseline baseline.trace --candidate candidate.trace \
+  --spec tools/eval_specs/unified_raw_s035_vs_default.json \
+  --json verifier-result.json
+```
+
+A spec is JSON with `schema=betterkb.eval.verifier.v1`, `baseline`/`candidate`
+labels and config (`mode`, `variant`, `pool`, `decision`, `guard`), `selection`
+(`splits` default `["dev","val"]`, optional `scopes`/`langs`), optional
+`mechanism` activation constraints, `expected_change`, `invariants` and
+`unexpected_flips`. `expected_change` has a `selector` matched against baseline
+rows, a `require` selector matched against candidate rows, `min_expected_rows`
+and `min_achieved`; a change is achieved only when the candidate row satisfies
+`require` and its outcome differs from baseline. `mechanism.activation`
+constraints evaluate an aggregate (`sum`, `count_true`, `count_eq`, `max`,
+`min`, `distinct_count`) of a trace field against a numeric threshold; optional
+`detail_by` prints failure distributions (for example `shape_status` and
+`taps`) and `row_active_field` tags per-row inactive reasons. Invariants default
+to zero allowed recall drop, wrong-rewrite increase and false-correction
+increase, checked per scope and overall; `unexpected_flips` counts outcome
+changes outside the expected selector (with optional `allow` baseline/candidate
+selectors).
+
+Verdict classes and exit codes:
+
+| Verdict | Exit | Meaning |
+|---|---:|---|
+| `PASS_EXPECTED_CHANGE` | 0 | Activation passed, expected transitions met the minimum, all invariants passed and no unexpected flips occurred. |
+| `REJECT_MECHANISM_NOT_ACTIVE` | 1 | A declared activation constraint failed (for example `taps=0` or `shape_status=length_mismatch`). Decided before outcome comparison; reasons and detail distributions are printed. |
+| `REJECT_NO_EXPECTED_CHANGE` | 1 | Activation passed but fewer than `min_achieved` expected rows delivered the required outcome; unchanged rows are grouped by final gate/gate family/stage/source, missing candidate/winner, guard blocked or per-row mechanism inactive. |
+| `REJECT_TRADEOFF` | 1 | Expected gains met the minimum, but wrong-rewrite or false-correction invariants increased. Exact deltas, new false-correction/wrong-rewrite rows and accepting gate/source branches are listed. |
+| `REJECT_REGRESSION` | 1 | Recall dropped or invariants increased without sufficient expected gain. |
+| `REJECT_UNEXPECTED_FLIPS` | 1 | Outcome changed on rows outside the expected selector beyond the allowed maximum. |
+| `VERIFY_INVALID` | 2 | Malformed trace/spec, raw-text or non-finite token in a trace, config/label mismatch, row-set mismatch, or a test split without `--include-test`. |
+
+The text output states what a user would get on these offline fixture inputs
+and why (achieved/not-achieved expected rows, ordinary kept rows by blocking
+branch, new false corrections and wrong rewrites with gate/source, mechanism
+activation failure). It also labels the scope: this is a counts-only offline
+fixture check on dev/val rows, not a real IME/tap/device measurement. No raw
+fixture text is emitted. Exit code 0 only on PASS; all rejections exit 1 and
+invalid input exits 2.
+
+Example specs live in `tools/eval_specs/`:
+`unified_raw_s035_vs_default.json` (expects tradeoff with exact
+false-correction counts), `unified_evshort2_vs_default.json` (expected
+false-correction reduction), `shape_rank_vs_raw_s035.json` (mechanism
+activation requires `taps>0`, `shape_status=ok` and `shape_active>0`) and
+`unified_deep_on_empty_vs_default.json`. Reproduced trace pairs under
+`tools/eval_specs/reproduced/` document the text-synced shape failure
+(`taps=0`, `shape_status=length_mismatch`, `REJECT_MECHANISM_NOT_ACTIVE`) and a
+deep-on-empty tradeoff (`kept` long typo rows recovered, wrong and
+false-correction counts increased, `REJECT_TRADEOFF`). They are synthetic
+fixture reproductions, not live measurements; when tap-aware eval simulation
+supplies real synthetic taps, regenerate traces with `--verifier-trace` and
+rerun the same specs so shape/spatial activation is proven on real tap counts
+instead of the no-tap `set_text` path.
+
+The manual `evals.yml` suite `scoring` writes traces for `legacy`,
+`unified-default`, `unified-raw_s035` and `unified-evshort2`, then runs the
+verifier on the real trace pairs and the two reproduced pairs. This step is
+report-only: each verdict and its exit code are appended to the job summary
+and `verifier-summary.log`, the JSON results and traces are uploaded with the
+scoring diagnostics artifact, and a rejection does not fail the workflow. CI
+(`ci.yml` self-test tooling) runs `tools/ci/eval_verifier.py --self-test`
+covering PASS, mechanism-not-active (shape-like), tradeoff (deep-on-empty-like),
+no expected change, negative/protected regression, unexpected flips, raw-text
+and malformed traces, and spec/config validation.
+
 ### Report-only no_candidate coverage baseline
 
 The kept `no_candidate` target-coverage snapshot comes from CI run
@@ -1310,7 +1414,7 @@ as the current measurement for a change.
 | Workflow | Trigger | What it runs |
 |---|---|---|
 | `.github/workflows/ci.yml` | Pull request to `dev`, push to `dev`, manual | Jobs `check`, `android` and `gate`. `check` runs Blood check, tests, lint, JNI signature parity, tool self-tests, morphology verification, CLI build, public asset verification, CLI smoke tests and an optional report-only benchmark gate on manual dispatch. `android` builds debug and release APKs, checks public APK assets, runs Android unit tests and compiles instrumentation tests. `gate` requires both jobs to succeed. |
-| `.github/workflows/evals.yml` | Manual (`workflow_dispatch`) | Builds the CLI and staged public data once, then runs the selected report-only evaluation jobs in parallel: `suite=all` (default) or one of `external_q6` (Public Q6 next-word eval + External eval fixtures), `scoring` (Autocorrect scoring legacy vs unified variants + diagnostics upload), `pool` (Autocorrect candidate pool eval), `deferred` (Autocorrect deferred decision eval), `guard` (Autocorrect safety guard experiment + Hard-negative attribution baseline + diagnostics upload), `replays` (Tap geometry paired eval, feedback replay, noise habits replay, row disposition funnel) and `latency` (CLI latency probe). Each suite publishes its own job summary and logs; the `scoring` and `guard` jobs upload the same diagnostics artifacts as the previous check-job steps. |
+| `.github/workflows/evals.yml` | Manual (`workflow_dispatch`) | Builds the CLI and staged public data once, then runs the selected report-only evaluation jobs in parallel: `suite=all` (default) or one of `external_q6` (Public Q6 next-word eval + External eval fixtures), `scoring` (Autocorrect scoring legacy vs unified variants, report-only expected-change verifier, diagnostics upload), `pool` (Autocorrect candidate pool eval), `deferred` (Autocorrect deferred decision eval), `guard` (Autocorrect safety guard experiment + Hard-negative attribution baseline + diagnostics upload), `replays` (Tap geometry paired eval, feedback replay, noise habits replay, row disposition funnel) and `latency` (CLI latency probe). Each suite publishes its own job summary and logs; the `scoring` and `guard` jobs upload the same diagnostics artifacts as the previous check-job steps. |
 | `.github/workflows/bench.yml` | Manual | Builds current and optional `compare_ref` CLI and cdylib on `ubuntu-24.04`, runs engine and interaction suites, publishes summary and trend artifacts. Optional `threshold_pct` with `compare_ref` turns on the trend gate. |
 | `.github/workflows/android-bench.yml` | Manual | Builds debug APKs, runs instrumentation benchmarks on an API 35 x86_64 emulator with ARM translation, and compares optional `compare_ref` results. |
 | `.github/workflows/android-e2e.yml` | Manual | Runs Maestro flows on an API 35 x86_64 emulator with ARM translation using the debug APK and `DebugActivity`. |
@@ -1359,7 +1463,8 @@ gh workflow run evals.yml --ref <branch> -f suite=scoring
   `ext_candidate_audit`, `ext_candidate_pool_eval`, `ext_row_funnel`,
   `ext_row_funnel_summary`, `ext_row_funnel_total`,
   `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`,
-  `ext_scoring_diag`, `autocorrect_scoring_variant_params` and
+  `ext_scoring_diag`, `autocorrect_scoring_variant_params`,
+  `ext_verifier_trace`/`ext_verifier_row` (only with `--verifier-trace`) and
   `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
   metric counts/rates, bootstrap CI fields, deterministic split groups and
   counts-only kept-row gate, stage, candidate-probe, winner-trace,
