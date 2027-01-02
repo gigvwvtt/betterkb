@@ -42,7 +42,7 @@ on:
         type: string
         default: "6291456"
       experiment:
-        description: "Experiment mode: none or a q6-experiments preset"
+        description: "Experiment mode: none, newsru-slice, or a q6-experiments preset"
         type: string
         default: "none"
       experiment_sample_mod:
@@ -53,6 +53,22 @@ on:
         description: "Experiment eval suggestion limit"
         type: string
         default: "10"
+      slice_years:
+        description: "NEWSru slice: comma-separated sitemap years"
+        type: string
+        default: "2000,2005,2010,2015,2021"
+      slice_per_year:
+        description: "NEWSru slice: max articles per year"
+        type: string
+        default: "200"
+      slice_sleep:
+        description: "NEWSru slice: polite delay between article requests (seconds)"
+        type: string
+        default: "1.0"
+      slice_holdout_mod:
+        description: "NEWSru slice: article-level held-out modulus (1 of N articles)"
+        type: string
+        default: "5"
       kn_discount_bigram:
         description: "Kneser-Ney bigram discount (0 = count-of-counts estimate)"
         type: string
@@ -568,8 +584,183 @@ jobs:
             build/q6/ru/meta.json
             build/q6/en/meta.json
 
+  newsru_slice:
+    if: inputs.experiment == 'newsru-slice'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      SLICE_YEARS: ${{ inputs.slice_years }}
+      SLICE_PER_YEAR: ${{ inputs.slice_per_year }}
+      SLICE_SLEEP: ${{ inputs.slice_sleep }}
+      SLICE_HOLDOUT_MOD: ${{ inputs.slice_holdout_mod }}
+      SAMPLE_MOD: ${{ inputs.experiment_sample_mod }}
+      LIMIT: ${{ inputs.experiment_limit }}
+      RU_VOCAB_SIZE: ${{ inputs.ru_vocab_size }}
+      RU_TOP_K_BIGRAM: ${{ inputs.ru_top_k_bigram }}
+      RU_TOP_K_TRIGRAM: ${{ inputs.ru_top_k_trigram }}
+      MAX_BIGRAM_ENTRIES: ${{ inputs.max_bigram_entries }}
+      MAX_TRIGRAM_ENTRIES: ${{ inputs.max_trigram_entries }}
+      MAX_BYTES: ${{ inputs.max_bytes }}
+      KN_DISCOUNT_BIGRAM: ${{ inputs.kn_discount_bigram }}
+      KN_DISCOUNT_TRIGRAM: ${{ inputs.kn_discount_trigram }}
+      CLASS_WEIGHT_BIGRAM: ${{ inputs.class_weight_bigram }}
+      CLASS_WEIGHT_TRIGRAM: ${{ inputs.class_weight_trigram }}
+      CLASS_OOV_MASS: ${{ inputs.class_oov_mass }}
+      MORPHOLOGY_DIR: data/open_morphology
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Clang and GNU time
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang time
+
+      - name: Setup Blood
+        uses: ./.github/actions/setup-blood
+
+      - name: Build CLI
+        run: |
+          set -euo pipefail
+          mkdir -p build/q6/newsru
+          (cd app/betterkb && blood build -o ../../build/betterkb)
+          ./build/betterkb version | tr -d '\n' > build/q6/newsru/betterkb-version.txt
+          blood --version | head -n 1 | tr -d '\n' > build/q6/newsru/blood-version.txt
+
+      - name: Log NEWSru slice settings
+        run: |
+          set -euo pipefail
+          echo "source= NEWSru.com archive https://www.newsru.com/ license=CC-BY-4.0 sitemaps=https://www.newsru.com/sitemap/sitemapYYYY.xml"
+          echo "config= experiment=${EXPERIMENT:-newsru-slice} years=${SLICE_YEARS} per_year=${SLICE_PER_YEAR} sleep_s=${SLICE_SLEEP} holdout_mod=${SLICE_HOLDOUT_MOD} sample_mod=${SAMPLE_MOD} limit=${LIMIT} ru_vocab_size=${RU_VOCAB_SIZE} ru_top_k_bigram=${RU_TOP_K_BIGRAM} ru_top_k_trigram=${RU_TOP_K_TRIGRAM} max_bigram_entries=${MAX_BIGRAM_ENTRIES} max_trigram_entries=${MAX_TRIGRAM_ENTRIES} max_bytes=${MAX_BYTES} morphology_dir=${MORPHOLOGY_DIR}"
+
+      - name: Fetch polite NEWSru archive slice
+        run: |
+          set -euo pipefail
+          run_date=$(date -u +%F)
+          /usr/bin/time -v -o build/q6/newsru/fetch-time.txt \
+            tools/fetch_newsru_slice.sh \
+              --out-dir build/q6/newsru \
+              --years "$SLICE_YEARS" \
+              --per-year "$SLICE_PER_YEAR" \
+              --sleep "$SLICE_SLEEP" \
+              --salt betterkb-q6-newsru-v1 \
+              --run-date "$run_date" \
+              --betterkb ./build/betterkb
+          head -n 8 build/q6/newsru/fetch-time.txt
+
+      - name: Extract NEWSru slice sentences
+        run: |
+          set -euo pipefail
+          run_date=$(date -u +%F)
+          /usr/bin/time -v -o build/q6/newsru/prep-time.txt \
+            ./build/betterkb prep-newsru \
+              --manifest build/q6/newsru/manifest.tsv \
+              --out-dir build/q6/newsru/out \
+              --holdout-mod "$SLICE_HOLDOUT_MOD" \
+              --holdout-salt betterkb-q6-newsru-v1 \
+              --run-date "$run_date" \
+            | tee build/q6/newsru/prep-report.txt
+          jq -e . build/q6/newsru/out/meta.json > /dev/null
+          head -n 8 build/q6/newsru/prep-time.txt
+
+      - name: Generate NEWSru slice Q6 model
+        run: |
+          set -euo pipefail
+          run_date=$(date -u +%F)
+          start=$(date +%s%N)
+          /usr/bin/time -v -o build/q6/newsru/gen-time.txt \
+            ./build/betterkb gen-ngrams \
+              --input build/q6/newsru/out/train.txt \
+              --lang ru \
+              --out build/q6/newsru/out/q6_ru_newsru_slice.bin \
+              --format-version 3 \
+              --vocab-size "$RU_VOCAB_SIZE" \
+              --top-k-bigram "$RU_TOP_K_BIGRAM" \
+              --top-k-trigram "$RU_TOP_K_TRIGRAM" \
+              --holdout-mod 0 \
+              --max-bigram-entries "$MAX_BIGRAM_ENTRIES" \
+              --max-trigram-entries "$MAX_TRIGRAM_ENTRIES" \
+              --max-bytes "$MAX_BYTES" \
+              --max-rss-mb 1024 \
+              --kn-discount-bigram "$KN_DISCOUNT_BIGRAM" \
+              --kn-discount-trigram "$KN_DISCOUNT_TRIGRAM" \
+              --class-weight-bigram "$CLASS_WEIGHT_BIGRAM" \
+              --class-weight-trigram "$CLASS_WEIGHT_TRIGRAM" \
+              --class-oov-mass "$CLASS_OOV_MASS" \
+              --morphology-dir "$MORPHOLOGY_DIR" \
+              --meta corpus=NEWSru.com \
+              --meta source_snapshot="$run_date" \
+              --meta source_license=CC-BY-4.0 \
+              --meta attribution_url=https://www.newsru.com/ \
+            | tee build/q6/newsru/out/gen-report.txt
+          end=$(date +%s%N)
+          wall_ms=$(( (end - start) / 1000000 ))
+          echo "ev=newsru.generate wall_ms=${wall_ms} wall_s=$(( wall_ms / 1000 ))" | tee build/q6/newsru/out/gen-wall.txt
+          bytes=$(wc -c < build/q6/newsru/out/q6_ru_newsru_slice.bin | tr -d ' ')
+          sha=$(sha256sum build/q6/newsru/out/q6_ru_newsru_slice.bin | awk '{ print $1 }')
+          echo "ev=newsru.model file=build/q6/newsru/out/q6_ru_newsru_slice.bin bytes=${bytes} sha256=${sha} max_bytes=${MAX_BYTES}"
+          if [ "$MAX_BYTES" -gt 0 ] && [ "$bytes" -gt "$MAX_BYTES" ]; then
+            echo "newsru slice model is ${bytes} bytes, over the ${MAX_BYTES} byte guard" >&2
+            exit 1
+          fi
+          head -n 8 build/q6/newsru/gen-time.txt
+
+      - name: Evaluate NEWSru held-out and Tatoeba baseline
+        run: |
+          set -euo pipefail
+          ./build/betterkb eval q6 \
+            --lang ru \
+            --model build/q6/newsru/out/q6_ru_newsru_slice.bin \
+            --corpus build/q6/newsru/out/heldout.txt \
+            --sample-mod "$SAMPLE_MOD" \
+            --limit "$LIMIT" \
+            | tee build/q6/newsru/out/eval-newsru-model.txt
+          ./build/betterkb eval q6 \
+            --lang ru \
+            --model data/public/q6/q6_ru.bin \
+            --corpus build/q6/newsru/out/heldout.txt \
+            --sample-mod "$SAMPLE_MOD" \
+            --limit "$LIMIT" \
+            | tee build/q6/newsru/out/eval-tatoeba-baseline.txt
+          {
+            echo "## NEWSru slice Q6 experiment"
+            echo
+            echo '```'
+            cat build/q6/newsru/out/prep-report.txt
+            echo '```'
+            echo
+            echo '```'
+            cat build/q6/newsru/out/eval-newsru-model.txt
+            cat build/q6/newsru/out/eval-tatoeba-baseline.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload NEWSru slice reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: q6-newsru-slice
+          path: |
+            build/q6/newsru/out/meta.json
+            build/q6/newsru/out/attribution.tsv
+            build/q6/newsru/out/rejected.tsv
+            build/q6/newsru/out/gen-report.txt
+            build/q6/newsru/out/gen-wall.txt
+            build/q6/newsru/out/eval-newsru-model.txt
+            build/q6/newsru/out/eval-tatoeba-baseline.txt
+            build/q6/newsru/prep-report.txt
+            build/q6/newsru/prep-time.txt
+            build/q6/newsru/gen-time.txt
+            build/q6/newsru/fetch-time.txt
+            build/q6/newsru/fetch-summary.txt
+            build/q6/newsru/manifest.tsv
+            build/q6/newsru/sitemaps.tsv
+            build/q6/newsru/urls.tsv
+          retention-days: 14
+          if-no-files-found: error
+
   ru_experiments:
-    if: inputs.experiment != 'none'
+    if: inputs.experiment != 'none' && inputs.experiment != 'newsru-slice'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
