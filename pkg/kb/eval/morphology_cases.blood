@@ -46,6 +46,7 @@ pub fn morphology_cases() -> Vec<EvalCase> {
     out.push(morph_typo("ru", "morph_typo_ru", "превет", "привет"))
     out.push(morph_typo("ru", "morph_typo_ru", "сабака", "собака"))
     out.push(morph_typo("ru", "morph_typo_ru", "веером", "вечером"))
+    out.push(morph_typo("ru", "morph_typo_ru", "делаетс", "делается"))
     out.push(morph_typo("en", "morph_typo_en", "helllo", "hello"))
     out.push(morph_typo("en", "morph_typo_en", "occured", "occurred"))
     out.push(morph_typo("en", "morph_typo_en", "runing", "running"))

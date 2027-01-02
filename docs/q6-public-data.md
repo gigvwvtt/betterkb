@@ -19,7 +19,7 @@ about 9.28 MiB (RU model 6,077,979 bytes, EN model 3,562,359 bytes). Both
 models satisfy the 6,291,456-byte per-model guard and use BKLM v3 with baked
 interpolated absolute-discount Kneser-Ney smoothing, continuation-count
 unigrams and morphology/suffix class backoff. Class rules come from the
-authored clean-room `data/open_morphology/` tables (104 RU rules, 21 EN rules;
+authored clean-room `data/open_morphology/` tables (105 RU rules, 31 EN rules;
 `class_rules=morphology-rules-v1`). Auto count-of-counts discounts are stored
 in metadata (`discount_bigram_q16` 42876 RU / 32383 EN,
 `discount_trigram_q16` 34675 RU / 6553 EN); class weights are 0.35/0.45 and

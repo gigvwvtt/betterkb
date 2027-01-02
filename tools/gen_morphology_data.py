@@ -506,7 +506,11 @@ def select_lexicon(cands: dict[str, int], limit: int, preserve: set[str]) -> lis
     return sorted(chosen)
 
 
-def build_ru_tables(sources_dir: Path) -> tuple[list[tuple], list[str], dict]:
+RU_WORD_LIMIT = 40000
+RU_STEM_LIMIT = 20000
+
+
+def build_ru_tables(sources_dir: Path) -> tuple[list[tuple], list[str], list[str], dict]:
     ru_source = source_by_id("aosp_latinime_ru")
     hun_source = source_by_id("hunspell_ru_ru")
     aosp = parse_aosp_words(sources_dir / ru_source["file"], "ru")
@@ -516,13 +520,12 @@ def build_ru_tables(sources_dir: Path) -> tuple[list[tuple], list[str], dict]:
         if word not in weights:
             weights[word] = 1
     rules = normalized_rules(RU_SUFFIXES)
-    cands: dict[str, int] = {}
+    word_cands: dict[str, int] = dict(weights)
+    stem_cands: dict[str, int] = {}
     for word, weight in weights.items():
-        if weight > cands.get(word, 0):
-            cands[word] = weight
         for stem in derive_stems(word, rules):
-            if weight > cands.get(stem, 0):
-                cands[stem] = weight
+            if weight > stem_cands.get(stem, 0):
+                stem_cands[stem] = weight
     hyphen_all = sorted(w for w in weights if "-" in w)
     yo_all = sorted(
         (w for w in weights if "ё" in w),
@@ -530,17 +533,23 @@ def build_ru_tables(sources_dir: Path) -> tuple[list[tuple], list[str], dict]:
     )
     preserve: set[str] = set(RU_CLOSED_WORDS)
     preserve.update(hyphen_all[:1600])
-    preserve.update(yo_all[:2400])
-    lex = select_lexicon(cands, 40000, preserve)
+    # Every public word spelled with `ё` is an explicit real-word entry. The
+    # guard protects only these spellings, never an arbitrary e->yo rewrite.
+    preserve.update(yo_all)
+    words = select_lexicon(word_cands, RU_WORD_LIMIT, preserve)
+    stems = select_lexicon(stem_cands, RU_STEM_LIMIT, set())
     guard_rules = normalized_rules(RU_SUFFIXES + RU_GUARD_SUFFIXES)
     stats = {
         "source_words": len(weights),
-        "candidates": len(cands),
-        "lexicon": len(lex),
+        "word_candidates": len(word_cands),
+        "stem_candidates": len(stem_cands),
+        "words": len(words),
+        "stems": len(stems),
+        "lexicon": len(words) + len(stems),
         "hyphen_source": len(hyphen_all),
         "yo_source": len(yo_all),
     }
-    return guard_rules, lex, stats
+    return guard_rules, words, stems, stats
 
 
 def build_en_tables(sources_dir: Path) -> tuple[list[tuple], list[str], list[tuple], list[tuple], dict]:
@@ -610,13 +619,19 @@ def rules_text(title: str, license_note: str, rules: list[tuple]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def lexicon_text(title: str, license_note: str, words: list[str]) -> str:
+def lexicon_text(title: str, license_note: str, words: list[str], stems: list[str] | None = None) -> str:
     lines = [
         f"# {title}",
         f"# {license_note}",
-        "# one lowercase public-derived word or stem per line",
     ]
-    lines.extend(words)
+    if stems is None:
+        lines.append("# one lowercase public-derived word per line")
+        lines.extend(words)
+        return "\n".join(lines) + "\n"
+    lines.append("# columns: kind\\ttoken; kind=word is a public whole word, kind=stem is a derived stem")
+    entries = [("word", w) for w in words] + [("stem", s) for s in stems]
+    entries.sort(key=lambda kv: (kv[1], kv[0]))
+    lines.extend(f"{kind}\t{token}" for kind, token in entries)
     return "\n".join(lines) + "\n"
 
 
@@ -665,11 +680,48 @@ def encode_filter(words: list[str]) -> bytes:
     return bytes(out)
 
 
+def encode_lexicon_filter(words: list[str], stems: list[str]) -> bytes:
+    word_hashes = sorted({fnv1a32(w) for w in words})
+    stem_hashes = sorted({fnv1a32(w) for w in stems})
+    out = bytearray(b"BKMS\x02\x00\x00\x00")
+    out += len(word_hashes).to_bytes(4, "little")
+    for h in word_hashes:
+        out += h.to_bytes(4, "little")
+    out += len(stem_hashes).to_bytes(4, "little")
+    for h in stem_hashes:
+        out += h.to_bytes(4, "little")
+    return bytes(out)
+
+
+def decode_lexicon_filter(data: bytes) -> tuple[list[int], list[int]]:
+    if len(data) < 16 or data[:4] != b"BKMS" or data[4] != 2:
+        raise ValueError("bad lexicon filter header")
+    word_count = int.from_bytes(data[8:12], "little")
+    word_end = 12 + word_count * 4
+    if word_end + 4 > len(data):
+        raise ValueError("truncated word section")
+    word_hashes = [
+        int.from_bytes(data[12 + i * 4 : 16 + i * 4], "little")
+        for i in range(word_count)
+    ]
+    stem_count = int.from_bytes(data[word_end : word_end + 4], "little")
+    stem_start = word_end + 4
+    if stem_start + stem_count * 4 != len(data):
+        raise ValueError("bad stem section length")
+    stem_hashes = [
+        int.from_bytes(data[stem_start + i * 4 : stem_start + 4 + i * 4], "little")
+        for i in range(stem_count)
+    ]
+    if word_hashes != sorted(set(word_hashes)) or stem_hashes != sorted(set(stem_hashes)):
+        raise ValueError("unsorted filter hashes")
+    return word_hashes, stem_hashes
+
+
 def write_outputs(out_dir: Path, sources_dir: Path) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     lic_dir = out_dir / "licenses"
     lic_dir.mkdir(parents=True, exist_ok=True)
-    ru_rules, ru_lex, ru_stats = build_ru_tables(sources_dir)
+    ru_rules, ru_words, ru_stems, ru_stats = build_ru_tables(sources_dir)
     en_rules, en_lex, en_irregular, en_contractions, en_stats = build_en_tables(sources_dir)
 
     files: dict[str, str] = {
@@ -682,7 +734,8 @@ def write_outputs(out_dir: Path, sources_dir: Path) -> dict:
             "betterkb Russian morphology lexicon (public-derived, compact).",
             "Derived from AOSP LatinIME ru_wordlist.combined.gz (Apache-2.0) "
             "and LibreOffice Hunspell ru_RU.dic (BSD-like); see manifest.json.",
-            ru_lex,
+            ru_words,
+            ru_stems,
         ),
         "en_rules.tsv": rules_text(
             "betterkb English conservative morphology rule pack (authored, MIT).",
@@ -701,8 +754,8 @@ def write_outputs(out_dir: Path, sources_dir: Path) -> dict:
     for name, text in files.items():
         (out_dir / name).write_text(text, encoding="utf-8", newline="\n")
     binary_files = {
-        "ru_lexicon.bin": encode_filter(ru_lex),
-        "en_lexicon.bin": encode_filter(en_lex),
+        "ru_lexicon.bin": encode_lexicon_filter(ru_words, ru_stems),
+        "en_lexicon.bin": encode_lexicon_filter(en_lex, []),
     }
     for name, data in binary_files.items():
         (out_dir / name).write_bytes(data)
@@ -721,7 +774,7 @@ def write_outputs(out_dir: Path, sources_dir: Path) -> dict:
     outputs = []
     row_counts = {
         "ru_rules.tsv": len(ru_rules),
-        "ru_lexicon.tsv": len(ru_lex),
+        "ru_lexicon.tsv": len(ru_words) + len(ru_stems),
         "en_rules.tsv": len(en_rules),
         "en_lexicon.tsv": len(en_lex),
         "en_irregular.tsv": len(en_irregular),
@@ -738,16 +791,20 @@ def write_outputs(out_dir: Path, sources_dir: Path) -> dict:
                 "MIT (authored selection) with Apache-2.0/SCOWL or BSD-like source notices"
             ),
         })
+    binary_rows = {
+        "ru_lexicon.bin": len(ru_words) + len(ru_stems),
+        "en_lexicon.bin": len(en_lex),
+    }
     for name in sorted(binary_files):
         data = binary_files[name]
-        rows = len(ru_lex) if name == "ru_lexicon.bin" else len(en_lex)
         outputs.append({
             "path": name,
-            "format": "BKMS v1: magic BKMS, version u8=1, 3 reserved bytes, "
-                      "count u32 LE, sorted FNV-1a 32-bit hashes u32 LE",
+            "format": "BKMS v2: magic BKMS, version u8=2, 3 reserved zero bytes, "
+                      "word count u32 LE + sorted FNV-1a 32-bit word hashes, "
+                      "stem count u32 LE + sorted FNV-1a 32-bit stem hashes",
             "sha256": sha256_bytes(data),
             "bytes": len(data),
-            "rows": rows,
+            "rows": binary_rows[name],
             "license": "MIT (compilation from public-derived word table; upstream notices retained)",
         })
     manifest = {
@@ -819,6 +876,42 @@ def verify_manifest(out_dir: Path) -> int:
     if not manifest.get("public_sources_only"):
         print("manifest is not marked public_sources_only")
         errors += 1
+    by_path = {o["path"]: o for o in manifest.get("outputs", [])}
+    for tsv_name, bin_name in (
+        ("ru_lexicon.tsv", "ru_lexicon.bin"),
+        ("en_lexicon.tsv", "en_lexicon.bin"),
+    ):
+        try:
+            rows = 0
+            words: list[str] = []
+            stems: list[str] = []
+            for line in (out_dir / tsv_name).read_text(encoding="utf-8").splitlines():
+                raw = line.strip()
+                if not raw or raw.startswith("#"):
+                    continue
+                parts = raw.split("\t")
+                kind = "word"
+                token = parts[0].strip()
+                if len(parts) >= 2 and parts[0].strip() in ("word", "stem"):
+                    kind = parts[0].strip()
+                    token = parts[1].strip()
+                if not token or any(c.isspace() for c in token):
+                    raise ValueError(f"bad token in {tsv_name}")
+                if kind == "word":
+                    words.append(token)
+                else:
+                    stems.append(token)
+                rows += 1
+            if rows != int(by_path[tsv_name].get("rows", -1)):
+                raise ValueError(f"row count mismatch for {tsv_name}")
+            word_hashes, stem_hashes = decode_lexicon_filter((out_dir / bin_name).read_bytes())
+            if word_hashes != sorted({fnv1a32(w) for w in words}):
+                raise ValueError(f"word hash mismatch for {bin_name}")
+            if stem_hashes != sorted({fnv1a32(w) for w in stems}):
+                raise ValueError(f"stem hash mismatch for {bin_name}")
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"lexicon verify failed: {tsv_name}: {exc}")
+            errors += 1
     return 1 if errors else 0
 
 
@@ -837,6 +930,13 @@ def self_test() -> int:
     f = encode_filter(["run", "make"])
     assert f[:4] == b"BKMS" and f[4] == 1 and int.from_bytes(f[8:12], "little") == 2
     assert f == encode_filter(["make", "run", "run"])
+    lf = encode_lexicon_filter(["run", "make"], ["runn"])
+    assert lf[:4] == b"BKMS" and lf[4] == 2
+    assert decode_lexicon_filter(lf) == (
+        sorted({fnv1a32("run"), fnv1a32("make")}),
+        sorted({fnv1a32("runn")}),
+    )
+    assert lf == encode_lexicon_filter(["make", "run", "run"], ["runn", "runn"])
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "manifest.json").write_text(

@@ -1,6 +1,6 @@
 # betterkb English morphology lexicon (public-derived, compact).
 # Derived from AOSP LatinIME en_US_wordlist.combined.gz (Apache-2.0) and SCOWL 2020.12.07 english-words.60 (MIT-like); see manifest.json.
-# one lowercase public-derived word or stem per line
+# one lowercase public-derived word per line
 a
 aachen
 aaron

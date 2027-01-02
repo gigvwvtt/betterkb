@@ -550,7 +550,7 @@ enabled, structured events flow through `kb.logging`:
   logging is off.
 - `src=autocorrect ev=morph_guard` (debug only, release-silent) — guarded
   block attribution with bounded metadata and no word or candidate text:
-  `lang`, `gate` (`morphology_guard`/`morph_known_keep`), `point`
+  `lang`, `gate` (`morphology_guard`/`morph_known_keep`/`no_candidate`), `point`
   (`early`/`post_candidate`/`no_candidate`/`known_candidate`/`shape`),
   `action="block"`, `decision` (stable finite terminal path code from
   `kb.morphology.Decision`: `empty_word`, `invalid_plain`, `invalid_hyphen`,
@@ -580,8 +580,11 @@ enabled, structured events flow through `kb.logging`:
   `cand_rules_total`, `stem_match` and `suffix_match`. On `post_candidate`
   deny the candidate fields come from the deciding correction check
   (`match_rules` result) instead of a second full-word guard pass. Emitted
-  only when a morphology or known-morphology guard blocks a row. The external
-  typo eval drains the debug buffer per case and emits only counts-only
+  only when a morphology or known-morphology guard blocks a row, or when a
+  protected inflection reaches `no_candidate` with gate `no_candidate` (that
+  row stays outside `ext_typo_morph_guard_eval` and `no_candidate`). The
+  external typo eval drains the debug buffer per case and emits only
+  counts-only
   `ext_typo_morph_guard_eval` lines.
 - `src=autocorrect ev=morph_guard_allow` (debug only, release-silent) — paired
   allow attribution with the same bounded guard fields and no word or

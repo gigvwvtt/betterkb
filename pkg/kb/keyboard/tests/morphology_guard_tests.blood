@@ -68,7 +68,16 @@ test "english productive forms are kept while same-stem typo still corrects" {
         let _ = kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "blorping"
         let log = k.log.drain_text()
-        assert log.contains("gate=\"morphology_guard\"")
+        let block_found = false
+        for line in log.lines() {
+            if line.contains("ev=morph_guard ") {
+                block_found = true
+                assert line.contains("gate=\"no_candidate\"")
+                assert line.contains("point=\"no_candidate\"")
+                assert !line.contains("gate=\"morphology_guard\"")
+            }
+        }
+        assert block_found
 
         // A doubling typo with the same stem/suffix is still corrected.
         k.editor.set_text("occured")
@@ -156,7 +165,8 @@ test "morph guard block event reports bounded metadata without words" {
 
 test "morphology eval cases keep negatives and correct normal typos" {
     provide { std.sys.Host } {
-        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
+        let k = kb.keyboard.load("data/public", morph_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
         kb.keyboard.set_incognito(mut k, true)
         let cases = kb.eval.morphology_cases()
         let actuals: Vec<str> = []
@@ -177,10 +187,10 @@ test "morphology eval cases keep negatives and correct normal typos" {
             }
         }
         let score = kb.eval.score_cases(cases, actuals)
-        assert score.total == 18
+        assert score.total == 19
         assert score.false_correction == 0
         assert score.negative_kept == 12
-        assert score.corrected == 6
+        assert score.corrected == 7
         assert score.rewritten_valid == 0
     }
 }
@@ -464,5 +474,79 @@ test "verb guard disabled decision emits allow event and metrics" {
         let metrics = k.log.metrics_snapshot()
         assert metrics.contains("metric name=autocorrect.morph.decision.verb_guard_disabled count=")
         assert metrics.contains("metric name=autocorrect.morph.rule_skip.verb_guard count=")
+    }
+}
+
+fn morph_f3_pack() -> kb.morphology.Pack {
+    let rules = "inflection\ting\t2\t5\tnone\tverb\ninflection\ting\t2\t5\tadd_e\tverb\ninflection\ting\t2\t5\tundouble\tverb\n"
+    kb.morphology.parse_pack("", "", rules, "run\nruin\n", "", "")
+}
+
+test "real pack keeps stem entries out of whole-word early guard and guards yo only explicitly" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", morph_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        let stem_g = kb.keyboard.morphology_guard(k, "делаетс")
+        assert !stem_g.protected
+        let inflect_g = kb.keyboard.morphology_guard(k, "кряквой")
+        assert inflect_g.protected && inflect_g.reason == kb.morphology.Reason.Inflection
+        let yo_g = kb.keyboard.morphology_guard(k, "ещё")
+        assert yo_g.protected && yo_g.reason == kb.morphology.Reason.YoForm
+        let yo_bad = kb.keyboard.morphology_guard(k, "человёк")
+        assert !yo_bad.protected
+        let yo_bad2 = kb.keyboard.morphology_guard(k, "медвёдь")
+        assert !yo_bad2.protected
+    }
+}
+
+fn morph_f3_dict() -> kb.dictionary.Dict {
+    // Pad the synthetic dictionary so rank_score clears AUTOCORRECT_RANK_FLOOR
+    // for both candidates; unrelated words stay outside the edit radius.
+    let text = "ruining 9000000\nrunning 50000\nalpha 1000\nbravo 1000\ncharlie 1000\ndelta 1000\necho 1000\nfoxtrot 1000\ngolf 1000\nhotel 1000\nindia 1000\njuliet 1000\nkilo 1000\nlima 1000\nmike 1000\nnovember 1000\noscar 1000\npapa 1000\n"
+    kb.dictionary.load_text(.En, text)
+}
+
+test "morphology filter drops forbidden candidate and keeps allowed runner-up in legacy and unified" {
+    provide { std.sys.Host } {
+        let modes: Vec<AutocorrectScoringMode> = [.Legacy, .Unified]
+        for mode in modes {
+            let k = kb.keyboard.load("fixtures/mini", morph_settings())?
+            kb.keyboard.set_language(mut k, .En)
+            kb.keyboard.set_incognito(mut k, true)
+            k.morph = morph_f3_pack()
+            k.en_dict = morph_f3_dict()
+            assert !typed_word(k, "runing").known
+            let g = kb.keyboard.morphology_guard(k, "runing")
+            assert g.protected && g.reason == kb.morphology.Reason.Inflection && g.stem == "run"
+            assert !kb.keyboard.morphology_allows_correction(k, "runing", "ruining", g.clone())
+            assert kb.keyboard.morphology_allows_correction(k, "runing", "running", g.clone())
+
+            k.autocorrect_scoring = mode
+            kb.keyboard.enable_log(mut k, .Debug, 16384)
+            k.editor.set_text("runing")
+            let did = kb.keyboard.commit_current_word(mut k)
+            assert did && k.editor.text == "running"
+            let log = k.log.drain_text()
+            assert log.contains("reason=\"morphology_guard\"")
+            assert log.contains("cand=\"ruining\"")
+        }
+    }
+}
+
+test "probe risk variants apply the same per-candidate morphology filter" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        k.morph = morph_f3_pack()
+        k.en_dict = morph_f3_dict()
+        let flags = kb.keyboard.autocorrect_risk_variants(mut k, "runing", "runing", "ruining")
+        assert flags.len() > 0
+        for flag in flags {
+            assert !flag.target_new
+        }
     }
 }

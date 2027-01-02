@@ -154,7 +154,7 @@ Developer section with the data profile switch and log sharing. See
 | `pkg/kb/nextword/` | Learned next-word pairs and per-locale user n-grams with decay, undo capture and pending writes. Optional model adapters attach when a profile supplies them. |
 | `pkg/kb/context_lm/` | BKLM v1/v2/v3 tokenizer, generator, encoder/decoder and runtime scorer for RU/EN context models. |
 | `pkg/kb/swipe/` | Swipe geometry, shape matching, smoothing, branch rescue and ranking. |
-| `pkg/kb/morphology/` | RU/EN keep-only suffix, hyphen, `ё`, possessive and contraction guards; BKMS v1 hash-filter parser and public lexicon loader. |
+| `pkg/kb/morphology/` | RU/EN keep-only suffix, hyphen, `ё`, possessive and contraction guards; BKMS v1/v2 hash-filter parser and public lexicon loader (RU split whole-word/stem sections). |
 | `pkg/kb/emoji/` | Public emoji catalog, keyword index and Russian word rules. |
 | `pkg/kb/config/` | Settings, themes, extensions, persisted state, launcher and offline privacy policy. |
 | `pkg/kb/assets/` | Open font registry and 49-language registry, alphabets and RTL metadata. |
