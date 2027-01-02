@@ -28,7 +28,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate, candidate-stage and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_coverage_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -126,8 +126,22 @@ candidate search `stage` (`tier1`, `deep`, `split`, `neighbor`, `tier2`),
 presence `state` (`present`/`absent`) and stage `gate` with a `count`.
 The eval temporarily enables the bounded debug log to read these stable gate
 fields and drains it per case; no word, candidate or sentence text is emitted.
-The suite is report-only: tests assert runner success, determinism, parser
-counts and metric bounds, not a quality floor.
+Kept rows whose final `gate=no_candidate` also emit `ext_typo_coverage_eval`
+counts per active language and group (`all`, `kind:spelling`, `kind:yo`). The
+eval looks the expected target up in the active production dictionary and
+records `target_present`/`target_absent`, target `target_user`,
+`target_rare_only` and `target_zero_count` subsets, edit-distance buckets
+`dist_0`/`dist_1`/`dist_2`/`dist_3plus` split by target presence
+(`present_dist_*`/`absent_dist_*`), length relation (`same_len`,
+`target_longer`, `target_shorter`), typed and target length windows
+(`<=4`, `5-8`, `>=9`) and `neighbor_eligible` (a present usable target at
+distance 1 with same length and typed length >= 5, which the same-length
+neighbor fallback can generate). Distance is the policy code-point
+optimal-string-alignment count used by autocorrect; its saturated `9` value
+falls in `3plus`. These are counts only: no typed, expected or candidate word
+and no dictionary entry ID is emitted. The suite is report-only: tests assert
+runner success, determinism, parser counts and metric bounds, not a quality
+floor.
 
 Rerun locally from the repository root after building the CLI:
 
@@ -264,9 +278,9 @@ third-party corpus data for normal PR checks.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
 - External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
-  `ext_typo_stage_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256,
+  `ext_typo_stage_eval`, `ext_typo_coverage_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256,
   input/skip counters, metric counts/rates, bootstrap CI fields and counts-only
-  kept-row gate attribution; CI writes them to the job summary and
+  kept-row gate, stage and no-candidate target-coverage attribution; CI writes them to the job summary and
   `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.

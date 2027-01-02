@@ -220,8 +220,9 @@ enabled, structured events flow through `kb.logging`:
   `*_gate`. Counts are bounded by the candidate search limits; no word or
   candidate text is added beyond the existing debug events. The external typo
   eval enables debug logging for one bounded case at a time, drains the buffer
-  immediately and emits only aggregate gate and stage counts. Silent when
-  logging is off.
+  immediately and emits only aggregate gate, stage and no-candidate
+  target-coverage counts; no raw typed, expected or candidate text leaves the
+  eval. Silent when logging is off.
 - `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
   dictionary neighbor fallback used when tier 1, deep scan and split found
   nothing: `lang`, `typed`, `hits`, `cand` (the accepted or rejected attempted
