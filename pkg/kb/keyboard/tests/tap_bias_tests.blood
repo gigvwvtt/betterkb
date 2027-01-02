@@ -189,7 +189,7 @@ test "tap bias observation honors learning policy and logs bounded diagnostics" 
         let policy_log = policy.log.drain_text()
         assert policy_log.contains("src=state ev=tap_bias.clear")
         assert policy_log.contains("reason=\"input_policy\"")
-        assert policy_log.metrics_snapshot().contains("metric name=tap_bias.clear count=1")
+        assert policy.log.metrics_snapshot().contains("metric name=tap_bias.clear count=1")
 
         // Debug-off typing stays silent with no metrics or log lines.
         let quiet = kb.keyboard.load("fixtures/mini", tb_settings())?
