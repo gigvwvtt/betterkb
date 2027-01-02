@@ -18,9 +18,11 @@ public interface PanelHost {
     void invalidate();
     void feedback();
     void hapticGestureTick();
+    void hapticCursorTick();
     boolean touchExplorationEnabled();
     void announce(String text);
     void afterChange();
+    void rememberClip(String value);
     void showFeedback(String text);
     void setPanelMode(PanelMode mode);
 }
