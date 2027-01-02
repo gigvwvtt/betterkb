@@ -10,6 +10,7 @@ struct PickResult {
     pub last_count: u64
     pub last_cost: u64
     pub accepted: Vec<CandidateWord>
+    pub context_resolved: bool
 }
 
 @derive(Copy, Eq)
@@ -163,6 +164,8 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let final_best = best
     let margin_rejected = false
     let proper_rejected = false
+    let short_rejected = false
+    let context_resolved = false
     if !known && final_best is .Some(_) {
         match final_best {
             .Some(top) => {
@@ -172,6 +175,12 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                     last_cost = top.cost
                     final_best = .None
                     proper_rejected = true
+                } else if short_length_edit_guard(typed_lc, top.lc, top.elongation) == .ShortLengthEdit {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                    final_best = .None
+                    short_rejected = true
                 }
             }
             .None => {}
@@ -201,6 +210,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 .Some(top) => top.word.clone(),
                 .None => "",
             }
+            let top_lc = match final_best {
+                .Some(top) => top.lc.clone(),
+                .None => "",
+            }
             let top_count = match final_best {
                 .Some(top) => top.count,
                 .None => 0,
@@ -209,17 +222,48 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 .Some(top) => top.cost,
                 .None => 0,
             }
-            if !top_word.is_empty() {
-                last_word = top_word
-                last_count = top_count
-                last_cost = top_cost
+            if !known && !context_before.trim().is_empty() && accepted.len() >= 2 {
+                let entries: Vec<str> = [typed_lc]
+                let selected_pos: u64 = 0
+                let ai: u64 = 0
+                while ai < accepted.len() {
+                    entries.push(accepted[ai].word.clone())
+                    if accepted[ai].lc == top_lc {
+                        selected_pos = ai + 1
+                    }
+                    ai += 1
+                }
+                if selected_pos > 0 {
+                    let adjusted = kb.keyboard.context_choice_index(mut k, entries.view_of(), selected_pos, context_before)
+                    if adjusted != selected_pos && adjusted >= 1 && adjusted < entries.len() {
+                        let alt_index = adjusted - 1
+                        if alt_index < accepted.len() {
+                            let alt = accepted[alt_index].clone()
+                            final_best = .Some(alt.clone())
+                            context_resolved = true
+                            last_word = alt.word.clone()
+                            last_count = alt.count
+                            last_cost = alt.cost
+                            log_context_resolution(mut k, typed.lc.clone(), top_word.clone(), alt.word.clone(), accepted.len())
+                        }
+                    }
+                }
             }
-            final_best = .None
-            margin_rejected = true
+            if !context_resolved {
+                if !top_word.is_empty() {
+                    last_word = top_word
+                    last_count = top_count
+                    last_cost = top_cost
+                }
+                final_best = .None
+                margin_rejected = true
+            }
         }
     }
     let final_reason: KeepReason = if proper_rejected {
         KeepReason.ProperLikeOov
+    } else if short_rejected {
+        KeepReason.ShortLengthEdit
     } else if margin_rejected {
         KeepReason.RivalMargin
     } else if final_best is .None && prefix_blocked {
@@ -240,6 +284,8 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 }
                 let cal_reason: KeepReason = if proper_rejected {
                     .ProperLikeOov
+                } else if short_rejected {
+                    .ShortLengthEdit
                 } else if margin_rejected {
                     .RivalMargin
                 } else {
@@ -257,6 +303,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         last_count: last_count
         last_cost: last_cost
         accepted: accepted
+        context_resolved: context_resolved
     }
 }
 
@@ -290,6 +337,7 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
     match reason {
         "all_caps_abbrev" => kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.guard.all_caps_abbrev")
         "proper_like_oov" => kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.guard.proper_like_oov")
+        "short_length_edit" => kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.guard.short_length_edit")
         _ => {}
     }
 }
@@ -348,6 +396,49 @@ fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.deep_scan.enabled")
     } else {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.deep_scan.disabled")
+    }
+}
+
+fn log_context_resolution(mut k: Keyboard, typed: str, original: str, cand: str, accepted_count: u64) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("typed", typed),
+        kb.logging.text("original", original),
+        kb.logging.text("cand", cand),
+        kb.logging.uint("accepted_count", accepted_count),
+        kb.logging.flag("accepted", true),
+        kb.logging.text("gate", "context_resolved"),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "context_resolution", fields);
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.context_resolution")
+}
+
+fn log_neighbor_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accepted: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let gate = if accepted {
+        "same_length_neighbor"
+    } else if hits == 0 {
+        "no_neighbor"
+    } else {
+        "neighbor_rejected"
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("typed", typed),
+        kb.logging.uint("hits", hits),
+        kb.logging.text("cand", cand),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.text("gate", gate),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "neighbor_search", fields);
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.neighbor_search")
+    if accepted {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.neighbor_search.accepted")
     }
 }
 
@@ -505,6 +596,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let mut_count = p1.last_count
     let mut_cost = p1.last_cost
     let mut_accepted: Vec<CandidateWord> = p1.accepted
+    let mut_context_resolved = p1.context_resolved
     let mut_maxd = maxd1
     let shallow_word = match mut_best {
         .Some(b) => b.word.clone(),
@@ -527,6 +619,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 mut_count = pd.last_count
                 mut_cost = pd.last_cost
                 mut_accepted = pd.accepted
+                mut_context_resolved = pd.context_resolved
             }
             let deep_word = match mut_best {
                 .Some(b) => b.word.clone(),
@@ -537,6 +630,26 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
         }
     }
+    if mut_best is .None && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
+        let neighbors = autocorrect_neighbor_candidates(mut k, lc)
+        let neighbor_hits = neighbors.len()
+        let pn = pick_correction(mut k, typed, lc, neighbors, false, log_on, context_before, .Confidence)
+        let neighbor_accepted = pn.best is .Some(_)
+        if neighbor_accepted {
+            mut_best = pn.best
+            mut_reason = pn.last_reason
+            mut_word = pn.last_word
+            mut_count = pn.last_count
+            mut_cost = pn.last_cost
+            mut_accepted = pn.accepted
+            mut_context_resolved = pn.context_resolved
+        }
+        let neighbor_word = match mut_best {
+            .Some(b) => b.word.clone(),
+            .None => "",
+        }
+        log_neighbor_search(mut k, word, neighbor_hits, neighbor_word, neighbor_accepted)
+    }
     if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         let tier2 = autocorrect_tier2(mut k, lc)
         let p2 = pick_correction(mut k, typed, lc, tier2, false, log_on, context_before, .Confidence)
@@ -546,6 +659,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         mut_count = p2.last_count
         mut_cost = p2.last_cost
         mut_accepted = p2.accepted
+        mut_context_resolved = p2.context_resolved
         mut_maxd = 3
     }
     match mut_best {
@@ -591,7 +705,12 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                     }
                 }
             }
-            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, "fuzzy")
+            let accepted_gate = if mut_context_resolved {
+                "context_resolved"
+            } else {
+                "fuzzy"
+            }
+            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, accepted_gate)
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {

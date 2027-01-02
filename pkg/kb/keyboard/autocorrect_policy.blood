@@ -26,6 +26,10 @@ pub const AUTOCORRECT_ALL_CAPS_SHORT_MAX_LEN: u64 = 4
 // Same-key slips stay allowed because they are plausible touch noise.
 pub const AUTOCORRECT_PROPER_LIKE_MIN_LEN: u64 = 4
 pub const AUTOCORRECT_PROPER_LIKE_MAX_LEN: u64 = 5
+// A short OOV token whose candidate both changes length and needs two or more
+// edits is too far from a single touch slip (блять -> быть). Keep the typed
+// word instead of letting a cheap deletion/substitution pair through.
+pub const AUTOCORRECT_SHORT_LENGTH_EDIT_MAX_LEN: u64 = 5
 
 @derive(Copy, Eq)
 pub enum KeepReason {
@@ -36,6 +40,7 @@ pub enum KeepReason {
     MixedCase
     AllCapsAbbrev
     ProperLikeOov
+    ShortLengthEdit
     LengthDiff
     CostLimit
     CandidateRank
@@ -67,6 +72,7 @@ pub fn keep_reason_name(r: KeepReason) -> str {
         .MixedCase => "mixed_case"
         .AllCapsAbbrev => "all_caps_abbrev"
         .ProperLikeOov => "proper_like_oov"
+        .ShortLengthEdit => "short_length_edit"
         .LengthDiff => "length_diff"
         .CostLimit => "cost_limit"
         .CandidateRank => "rank_gate"
@@ -194,6 +200,28 @@ pub fn proper_like_oov_guard(typed_lc: str, cand_lc: str, edit_cost: u64) -> Kee
     }
     if mut_diff == 1 {
         .ProperLikeOov
+    } else {
+        .Acceptable
+    }
+}
+
+/// Short multi-edit length-change guard: a short OOV token whose selected
+/// candidate differs in length and needs two or more code-point edits is kept
+/// as typed. The whole decision is rejected instead of falling back to another
+/// candidate. Elongation collapse and single length slips stay allowed.
+pub fn short_length_edit_guard(typed_lc: str, cand_lc: str, elongation: bool) -> KeepReason {
+    if elongation {
+        return .Acceptable
+    }
+    let n = kb.text.char_count(typed_lc)
+    if n == 0 || n > AUTOCORRECT_SHORT_LENGTH_EDIT_MAX_LEN {
+        return .Acceptable
+    }
+    if kb.text.char_count(cand_lc) == n {
+        return .Acceptable
+    }
+    if plain_edits(typed_lc, cand_lc) >= 2 {
+        .ShortLengthEdit
     } else {
         .Acceptable
     }
