@@ -25,6 +25,7 @@ pub struct ExtCandidateScoreAuditSample {
     pub candidate_type: str
     pub correction_class: str
     pub edits: u64
+    pub cand_cost: u64
     pub has_candidate: bool
     pub components_present: bool
     pub evidence_present: bool
@@ -36,6 +37,7 @@ pub struct ExtCandidateScoreAuditSample {
     pub threshold: f64
     pub rival_gap: f64
     pub rival_floor: f64
+    pub context_active: bool
     pub context_delta: f64
     pub context_lift: f64
     pub context_logp: f64
@@ -73,6 +75,7 @@ fn csa_empty_sample() -> ExtCandidateScoreAuditSample {
         candidate_type: "none"
         correction_class: "unknown"
         edits: 0
+        cand_cost: 0u64
         has_candidate: false
         components_present: false
         evidence_present: false
@@ -84,6 +87,7 @@ fn csa_empty_sample() -> ExtCandidateScoreAuditSample {
         threshold: 0.0
         rival_gap: 0.0
         rival_floor: 0.0
+        context_active: false
         context_delta: 0.0
         context_lift: 0.0
         context_logp: 0.0
@@ -122,6 +126,8 @@ fn csa_parse_unified(fields: Map<str, str>, mut_s: ExtCandidateScoreAuditSample)
     s.candidate_type = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "cand_type"), "unknown")
     s.correction_class = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "correction_class"), "unknown")
     s.typed_class = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "typed_class"), "unknown")
+    s.cand_cost = kb.log_analysis.fu64(fields.clone(), "edit_cost")
+    s.context_active = kb.log_analysis.fbool(fields.clone(), "context_terms")
     s.has_candidate = true
     s.components_present = true
     s.margin = kb.log_analysis.ff64(fields.clone(), "margin")
@@ -157,6 +163,7 @@ fn csa_parse_legacy(fields: Map<str, str>, mut_s: ExtCandidateScoreAuditSample) 
     s.candidate_type = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "cand_type"), "unknown")
     s.typed_class = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "typed_class"), "unknown")
     s.correction_class = "unclassified_legacy"
+    s.cand_cost = kb.log_analysis.fu64(fields.clone(), "edit_cost")
     s.has_candidate = true
     s.components_present = true
     s.evidence_present = true
@@ -459,10 +466,65 @@ fn csa_gate_family(gate: str) -> str {
         return "pre_accept_filter"
     }
     if gate == "rival_margin" || gate == "unified_below_margin" || gate == "unified_rival_margin"
-            || gate == "safety_guard" || gate == "feedback_suppressed" {
+            || gate == "feedback_suppressed" {
         return "threshold_or_rival"
     }
+    if gate == "safety_guard" || gate == "short_oov_kept" || gate == "distant_plain_kept" {
+        return "evidence_guard"
+    }
     "other"
+}
+
+fn csa_cost_bucket(cost: u64) -> str {
+    if cost == 0u64 { "unknown" }
+    else if cost <= 6u64 { "cost_le6" }
+    else if cost <= 8u64 { "cost_7_8" }
+    else if cost <= 10u64 { "cost_9_10" }
+    else { "cost_11plus" }
+}
+
+fn csa_context_band(sample: ExtCandidateScoreAuditSample) -> str {
+    if !sample.components_present {
+        return "unknown"
+    }
+    if !sample.context_active {
+        return "inactive"
+    }
+    if sample.context_delta > 0.0 {
+        return "positive"
+    }
+    if sample.context_delta < 0.0 {
+        return "negative"
+    }
+    "zero"
+}
+
+fn csa_spatial_band(sample: ExtCandidateScoreAuditSample) -> str {
+    if !sample.components_present {
+        return "unknown"
+    }
+    if sample.spatial < -0.5 {
+        return "far"
+    }
+    if sample.spatial < -0.25 {
+        return "mid"
+    }
+    if sample.spatial < 0.0 {
+        return "near"
+    }
+    if sample.spatial > 0.0 {
+        return "positive"
+    }
+    "zero"
+}
+
+fn csa_class_group(cls: str) -> str {
+    let c = csa_sanitize_label(cls.clone(), "unknown")
+    if c == "missed_tap" || c == "transposition" || c == "no_error" { "same_length" }
+    else if c == "length_change" { "length_change" }
+    else if c == "completion_elongation" { "elongation" }
+    else if c == "split" { "split" }
+    else { c }
 }
 
 fn csa_add(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, family: str, split: str, dimension: str, bucket: str) {
@@ -495,6 +557,20 @@ fn csa_add_all(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, 
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "candidate_type", sample.candidate_type.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "correction_class", sample.correction_class.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "edits", ext_attr_edits_bucket(sample.edits))
+    let cost_bucket = if sample.components_present {
+        csa_cost_bucket(sample.cand_cost)
+    } else {
+        "unknown"
+    }
+    let context_band = csa_context_band(sample.clone())
+    let spatial_band = csa_spatial_band(sample.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "cand_cost", cost_bucket.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "context_band", context_band.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "length_cost", "${len_bucket}__${cost_bucket}")
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "context_length", "${context_band}__${len_bucket}")
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "context_spatial", "${context_band}__${spatial_band}")
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "length_class", "${len_bucket}__${csa_class_group(sample.correction_class.clone())}")
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "length_source", "${len_bucket}__${sample.source}")
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "threshold_pass", sample.threshold_pass.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "evidence_pass", sample.evidence_pass.clone())
     csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "rival_pass", sample.rival_pass.clone())

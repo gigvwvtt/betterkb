@@ -34,7 +34,7 @@ touch or swipe corpus is copied into the repository.
 | `noise_habits_eval.blood` | Report-only deterministic synthetic replay for opt-in adaptive tap noise habits: high-noise training tightens noisy gate decisions, revert counters tighten conservatively and accepted-only counters stay neutral, low-noise parity and protected negatives are preserved, privacy/incognito/no-learning/language/trim/state-load/learned-clear/disable clearing, window/counter bounds and decay, history undo/redo rollback, and debug-only/release-silent logging. Prints stable `noise_habits_eval key=value` lines for legacy and unified modes. |
 | `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences, clean-room protected negatives and expanded context/hard-negative fixtures: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval plus committed v2 context typo fixture parser/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`, `ext_context_v2_split`, `ext_context_v2_tuning`, `ext_negative_eval`, `ext_negative_summary`, `ext_hard_negative_eval`, `ext_hard_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total`, `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`, `ext_scoring_diag` and `ext_nextword_eval key=value` lines. |
 | `scoring_diag.blood` | Bounded counts-only aggregation of debug-only unified scoring events for report-only evaluation: parses `src=autocorrect ev=scoring_decision` and the matching final `ev=decision` gate, then emits `ext_scoring_diag` lines grouped by scope, language, family, deterministic split and outcome. Fields cover candidate counts, accepted gates, context terms and floor/OOV counts, margin and rival pass counts, means and fixed-bucket histograms. No raw word text. |
-| `candidate_score_audit.blood` | Bounded counts-only candidate scoring/filter/final-gate attribution for both legacy and unified reports. Parses debug-only `ev=decision`, `ev=calibration` and `ev=candidate_trace` lines for typo, context, context-v2 typo/negative and protected/hard-negative rows and emits `ext_candidate_score_audit` lines for `dev`/`val`/`devval` splits only. Fixed axes cover final gate, gate family, target candidate trace/winner state, candidate source/type, correction class, typed class/length, shape guard, threshold/evidence/rival pass, score margins/ratios and scoring components. Raw typed, expected and candidate text never enters output. |
+| `candidate_score_audit.blood` | Bounded counts-only candidate scoring/filter/final-gate attribution for both legacy and unified reports. Parses debug-only `ev=decision`, `ev=calibration` and `ev=candidate_trace` lines for typo, context, context-v2 typo/negative and protected/hard-negative rows and emits `ext_candidate_score_audit` lines for `dev`/`val`/`devval` splits only. Fixed axes cover final gate, gate family, target candidate trace/winner state, candidate source/type, correction class, typed class/length, shape guard, candidate raw touch cost, context activity/length/spatial cross-tabs, threshold/evidence/rival pass, score margins/ratios and scoring components. Raw typed, expected and candidate text never enters output. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -372,9 +372,18 @@ penalty neither boosts nor rejects those channels; `ctxcombo_s020` and
 auxiliary-channel neutralization, at spatial weight `0.20` and `0.40`.
 Clipping does not change positive context terms, typed no-error baseline or
 the `default` parameters; neutralization leaves primary `tier1` and merged
-`pool` candidates unchanged. Unchanged defaults keep thresholds `0.28`/`0.50`
-and dictionary prior weights `1.15`/`0.85`. No variant changes the production
-`Legacy` default.
+`pool` candidates unchanged. Iteration 5 adds report-only candidate evidence
+guards on the `default` parameters: `evshort2`/`evshort3` keep short OOV plain
+candidates of length `<= 2`/`<= 3` when the candidate has no positive context
+support; `evshort3_far10l7` and `evshort3_far8l5` combine the short keep with
+a no-context raw touch-cost floor (`>= 10` up to length `7`, or `>= 8` up to
+length `5`); `evfar10l7` and `evfar8l5` apply only the no-context distant-plain
+floor. Known typed words, user/neighbor/split/elongation candidates and
+candidates with positive context support (`context_terms` active and context
+delta `> 0`) bypass the guard. Rejections keep the typed word with
+`gate="short_oov_kept"` or `gate="distant_plain_kept"` and are terminal.
+Unchanged defaults keep thresholds `0.28`/`0.50` and dictionary prior weights
+`1.15`/`0.85`. No variant changes the production `Legacy` default.
 
 Paired report-only commands:
 
@@ -392,7 +401,9 @@ partition plus `ext_autocorrect_scoring_split_eval` lines for the `dev` and
 variant and records it on the `autocorrect_scoring_config` line; unified runs
 also print `autocorrect_scoring_variant_params` with the resolved context mode,
 context weight, floor, negative clamp `ctx_neg_floor`, auxiliary neutralization
-`ctx_aux_neutral`, spatial mode, spatial weight, margins and thresholds.
+`ctx_aux_neutral`, evidence-guard limits `short_oov_keep_len`,
+`noctx_cost_min`, `noctx_len_max`, spatial mode, spatial weight, margins and
+thresholds.
 The context-bearing `ext_context_typo_eval` and `ext_context_typo_family` lines
 evaluate the trailing target token with non-empty `context_before` from the
 pinned Tatoeba held-out sentences, and `ext_negative_eval`/`ext_negative_summary`
@@ -968,7 +979,12 @@ under `dev`/`val` plus `devval`. Outcomes use finite names (`exact`,
 `neighbor`, `user`), `correction_class`, `edits`, `typed_class`,
 `typed_length`, `shape_guard`, `threshold_pass`, `evidence_pass`,
 `rival_pass`, signed `decision_margin`, `margin_ratio`, `rival_ratio`, and
-scoring components. Legacy components are spatial/class cost, evidence,
+scoring components, raw candidate touch cost (`cand_cost`), and context
+activity (`context_band`: `inactive`/`zero`/`positive`/`negative`). Cross-tabs
+`length_cost`, `context_length`, `context_spatial`, `length_class` and
+`length_source` expose the combined evidence profile for short protected
+negatives, hard-negative plain candidates and real typo/context-v2 positives
+without emitting raw text. Legacy components are spatial/class cost, evidence,
 confidence and top score; unified components are context term/lift/log-prob,
 spatial, word prior, class prior, personal, feedback, candidate score and typed
 score. Length-dependent threshold and rival adjustments are visible through
@@ -977,8 +993,9 @@ this audit. Raw typed, expected and candidate text is used only for local
 matching and never enters emitted lines.
 
 Debug `ev=calibration` and `ev=scoring` lines also carry bounded `typed_class`,
-`cand_type` and (unified) `correction_class` fields so both scoring modes can
-attribute candidate types without changing release logging. The manual
+`cand_type`, `edit_cost` and (unified) `correction_class` fields so both
+scoring modes can attribute candidate types and raw touch cost without
+changing release logging. The manual
 `evals.yml` workflow (suite `scoring`) saves `autocorrect-scoring-audit-*.log`
 next to the scoring diagnostics, and suite `replays` saves the four
 `legacy|unified` scoring x `legacy|pool` logs as

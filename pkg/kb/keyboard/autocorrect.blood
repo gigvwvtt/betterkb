@@ -644,6 +644,8 @@ fn fallback_keeps_prior_reason(reason: KeepReason) -> bool {
         .PhraseGuarded => true
         .MorphologyProtected => true
         .SafetyGuard => true
+        .ShortOovKept => true
+        .DistantPlainKept => true
         _ => false
     }
 }
@@ -958,7 +960,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
         }
     }
-    if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
+    if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && mut_reason != .ShortOovKept && mut_reason != .DistantPlainKept && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
         split_attempted = true
         let splits = autocorrect_split_candidates(k, lc)
         split_hits = splits.len()
@@ -1001,7 +1003,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         log_split_search(mut k, word, split_hits, split_word, split_accepted, split_reason)
     }
-    if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
+    if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && mut_reason != .ShortOovKept && mut_reason != .DistantPlainKept && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
         neighbor_attempted = true
         let neighbors = autocorrect_neighbor_candidates(mut k, lc)
         neighbor_hits = neighbors.len()
@@ -1044,7 +1046,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         log_neighbor_search(mut k, word, neighbor_hits, neighbor_word, neighbor_accepted, neighbor_reason)
     }
-    if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
+    if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && mut_reason != .ShortOovKept && mut_reason != .DistantPlainKept && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         tier2_attempted = true
         let pre_gate = mut_gate.clone()
         let pre_reason_enum = mut_reason

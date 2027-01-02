@@ -224,8 +224,10 @@ enabled, structured events flow through `kb.logging`:
   per-word `src=autocorrect ev=scoring_decision` summary repeats the fields
   for the selected or top candidate plus `source`, `runner`, `runner_score`,
   `has_runner`, `accepted=true|false` and the selected/kept `gate` reason
-  (`accepted`, `unified_below_margin`, `unified_rival_margin`, or a hard-guard
-  reason). Metrics `autocorrect.unified.accepted` and
+  (`accepted`, `unified_below_margin`, `unified_rival_margin`,
+  `short_oov_kept`, `distant_plain_kept`, or a hard-guard reason). Unified
+  scoring events also carry `edit_cost` for raw touch-cost attribution.
+  Metrics `autocorrect.unified.accepted` and
   `autocorrect.unified.kept` count the unified decisions. Unified passes also
   emit bounded `src=autocorrect ev=candidate_trace` lines and one
   `src=autocorrect ev=calibration` line carrying the unified score fields
@@ -233,6 +235,17 @@ enabled, structured events flow through `kb.logging`:
   `rival_margin`) so candidate/winner attribution stays populated. Legacy mode
   emits neither scoring event; release logs stay silent because every event
   checks debug level first.
+- `src=autocorrect ev=evidence_guard` (debug only, release-silent, opt-in
+  report-only variants) — structured decision for the candidate evidence guard:
+  `variant="unified"`, `source`, `typed_known`, `typed_len`, `cand_type`,
+  `edit_cost`, `context_terms`, `context_delta`, `short_keep_len`,
+  `noctx_cost_min`, `noctx_len_max`, `rejected`, `reason`
+  (`short_oov_keep`/`noctx_distant_plain`/`context_pass`/`known_skip`/
+  `non_plain_skip`/`pass`/`off`) and `lang`. Metrics
+  `autocorrect.evidence_guard.checked`, `.rejected` and `.passed` count
+  active-guard decisions. Default parameters (`off`) and release/disabled
+  logging emit no line or metric. A rejection keeps the typed word with
+  `gate="short_oov_kept"` or `gate="distant_plain_kept"`.
 - `src=autocorrect ev=safety_guard` (debug only, release-silent, opt-in) —
   structured decision for the default-off OOV safety guard: `guard`, `mode`
   (`legacy`/`unified`), `source`, `typed_known`, `edits`, `margin`,
@@ -251,7 +264,8 @@ enabled, structured events flow through `kb.logging`:
   costs, evidence/confidence and floors, rival margin/floor, accepted flag,
   `gate` reason, `feature_profile` and `features`; metric
   `autocorrect.calibration` counts the decision path. Unified calibration
-  lines also carry `typed_class`, `cand_type` and `correction_class`.
+  lines also carry `typed_class`, `cand_type`, `correction_class` and
+  `edit_cost`.
 - `src=autocorrect ev=user_fixed` — typed spelling, candidate, and the
   `user_kept`/`user_fixed` gate when a session user-fixed spelling suppresses
   a later rewrite; the corresponding `src=autocorrect ev=decision` keeps
