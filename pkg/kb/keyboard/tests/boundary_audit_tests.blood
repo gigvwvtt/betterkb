@@ -1,0 +1,135 @@
+namespace kb.keyboard
+
+// Deterministic parser/commit boundary audit tests: quote-aware bounds,
+// previous-word spans, side-flick word deletion, emoji/CJK/full-width
+// boundaries and sentence-start whitespace.
+
+fn ba_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+test "current_word_start clamps and uses quote-aware core bounds" {
+    assert kb.keyboard.current_word_start("привет мир", 10) == 7
+    assert kb.keyboard.current_word_start("ёжик", 4) == 0
+    assert kb.keyboard.current_word_start("hello, мир", 10) == 7
+    assert kb.keyboard.current_word_start("hello", 0) == 0
+    assert kb.keyboard.current_word_start("hello", 99) == 0
+    assert kb.keyboard.current_word_start("hello ", 99) == 6
+    assert kb.keyboard.current_word_start("\"привет\"", 8) == 1
+    assert kb.keyboard.current_word_start("'привет'", 8) == 1
+    assert kb.keyboard.current_word_start("don't", 5) == 0
+    assert kb.keyboard.current_word_start("кто\u{2011}то", 6) == 0
+    assert kb.keyboard.current_word_start("\u{1F600}мир", 4) == 1
+    assert kb.keyboard.current_word_start("\u{1F1FA}\u{1F1F8}мир", 5) == 2
+}
+
+test "current_word_bounds exclude quotes emoji and unicode separators" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", ba_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        k.editor.set_text("\"12\"")
+        let quoted = kb.keyboard.current_word_bounds(k)
+        assert quoted.0 == 1 && quoted.1 == 3
+        k.editor.set_text("\u{1F600}мир")
+        let emoji = kb.keyboard.current_word_bounds(k)
+        assert emoji.0 == 1 && emoji.1 == 4
+        k.editor.set_text("\u{1F1FA}\u{1F1F8}мир")
+        let flag = kb.keyboard.current_word_bounds(k)
+        assert flag.0 == 2 && flag.1 == 5
+        k.editor.set_text("слово\u{3000}мир")
+        let wide = kb.keyboard.current_word_bounds(k)
+        assert wide.0 == 6 && wide.1 == 9
+    }
+}
+
+test "quoted word space commit keeps closing quote outside previous word" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", ba_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.set_text(mut k, "\"превет\"")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "\"привет\" "
+        match k.previous_word.clone() {
+            .Some(p) => {
+                assert p.start == 1 && p.word_end == 7
+                assert p.current == "привет"
+                assert kb.text.char_slice(k.editor.text, p.start, p.word_end) == "привет"
+            }
+            .None => assert false,
+        }
+        let before = kb.keyboard.text_of(k)
+        assert kb.keyboard.cycle_previous_word(mut k, 1)
+        let after = kb.keyboard.text_of(k)
+        assert after != before
+        assert after.starts_with("\"") && after.ends_with("\" ")
+    }
+}
+
+test "space commit previous-word span tracks length-changing quoted correction" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", ba_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.set_text(mut k, "\"Ктото\"")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "\"Кто-то\" "
+        match k.previous_word.clone() {
+            .Some(p) => {
+                assert p.start == 1 && p.word_end == 7
+                assert p.current == "Кто-то"
+                assert kb.text.char_slice(k.editor.text, p.start, p.word_end) == "Кто-то"
+            }
+            .None => assert false,
+        }
+    }
+}
+
+test "side flick left uses shared word and cluster deletion boundaries" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", ba_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        kb.keyboard.set_text(mut k, "don't")
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == ""
+
+        kb.keyboard.set_text(mut k, "foo_bar")
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == ""
+
+        kb.keyboard.set_text(mut k, "кто\u{2011}то")
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == ""
+
+        kb.keyboard.set_text(mut k, "слово\u{1F44D}\u{1F3FD}")
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == "слово"
+
+        kb.keyboard.set_text(mut k, "флаг\u{1F1FA}\u{1F1F8}")
+        kb.keyboard.side_flick(mut k, true)
+        assert kb.keyboard.text_of(k) == "флаг"
+    }
+}
+
+test "sentence start skips unicode whitespace and line separators" {
+    assert kb.keyboard.sentence_start("")
+    assert kb.keyboard.sentence_start("Привет. ")
+    assert kb.keyboard.sentence_start("Привет.\u{3000}")
+    assert kb.keyboard.sentence_start("Привет!\u{202F}")
+    assert kb.keyboard.sentence_start("строка\n  ")
+    assert kb.keyboard.sentence_start("строка\u{2028}")
+    assert kb.keyboard.sentence_start("строка\u{2029}")
+    assert !kb.keyboard.sentence_start("привет")
+    assert !kb.keyboard.sentence_start("привет\u{3000}")
+    assert kb.keyboard.sentence_start("?!")
+}
+
+test "shape guard rejects full-width digits like ascii digits" {
+    assert word_shape_guard("привет\u{FF11}") == .Digit
+    assert word_shape_guard("hello\u{FF11}") == .Digit
+}

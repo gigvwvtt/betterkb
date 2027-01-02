@@ -393,6 +393,15 @@ pub fn space(mut k: Keyboard) -> bool {
     } else {
         flush_pending_learn(mut k)
     }
+    let mut_prev_start = b.0
+    let mut_prev_end = b.1
+    if did {
+        let wb2 = current_word_bounds(k)
+        mut_prev_start = wb2.0
+        mut_prev_end = wb2.1
+    }
+    let prev_start = mut_prev_start
+    let prev_end = mut_prev_end
     observe_word_tap_bias(mut k, word_before)
     clear_word_taps(mut k)
     k.editor.insert(" ")
@@ -402,8 +411,7 @@ pub fn space(mut k: Keyboard) -> bool {
     k.swipe = .None
     k.has_autocorrect = did
     refresh_candidates(mut k)
-    let end = k.editor.sel_end - 1
-    remember_previous_word(mut k, pre_cands, b.0, end)
+    remember_previous_word(mut k, pre_cands, prev_start, prev_end)
     if did {
         history_finish_autocorrect(mut k)
     }

@@ -50,21 +50,9 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
     let cursor = k.editor.sel_end
     let before_len = if kb.logging.Log.wants(k.log, .Debug) { kb.text.char_count(tb) } else { 0 }
     if left {
-        let cs = kb.text.to_chars(tb)
-        let mut_i = cs.len()
-        while mut_i > 0 && kb.text.is_ws_cp(cs[mut_i - 1]) {
-            mut_i -= 1
-        }
-        if mut_i > 0 && !(kb.text.is_letter_cp(cs[mut_i - 1]) || kb.text.is_digit_cp(cs[mut_i - 1])) {
-            mut_i -= 1
-        } else {
-            while mut_i > 0 && (kb.text.is_letter_cp(cs[mut_i - 1]) || kb.text.is_digit_cp(cs[mut_i - 1]) || cs[mut_i - 1] == '-') {
-                mut_i -= 1
-            }
-        }
-        if mut_i < cs.len() {
-            let del = cs.len() - mut_i
-            let _ = k.editor.delete_range(cursor - del, cursor)
+        let start = kb.editor.word_delete_start(tb, cursor)
+        if start < cursor {
+            let _ = k.editor.delete_range(start, cursor)
         }
     } else {
         let n = kb.text.char_count(tb)

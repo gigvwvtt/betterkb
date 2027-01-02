@@ -3,7 +3,9 @@ namespace kb.editor
 // Word deletion, trackpad selection, range replacement, undo/redo and clipboard actions.
 
 fn is_word_editor_cp(c: u32) -> bool {
-    kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '-' || c == '\'' || c == 8217 || c == '_'
+    kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c)
+        || c == '-' || c == 0x2010 || c == 0x2011
+        || c == '\'' || c == 8216 || c == 8217 || c == '_'
 }
 
 /// Character index where deleting the word before `cursor` starts.
@@ -24,7 +26,14 @@ pub fn word_delete_start(text: str, cursor: u64) -> u64 {
         let p = kb.text.prev_boundary(text, mut_at)
         let prev = std.text.decode_char(text, p).c
         if !is_word_editor_cp(prev) {
-            mut_i -= 1
+            let start_b = kb.text.prev_grapheme_boundary(text, mut_at)
+            let mut_removed: u64 = 0
+            let mut_scan = mut_at
+            while mut_scan > start_b {
+                mut_scan = kb.text.prev_boundary(text, mut_scan)
+                mut_removed += 1
+            }
+            mut_i -= mut_removed
         } else {
             while mut_i > 0 && mut_at > 0 {
                 let p2 = kb.text.prev_boundary(text, mut_at)
@@ -232,38 +241,12 @@ pub fn Editor.paste(mut e: Editor) -> bool {
     true
 }
 
-/// Length of the last word at the end of `text`.
+/// Character length removed by `word_delete_start` at the end of `text`.
 pub fn last_word_length(text: str) -> u64 {
-    let len = kb.text.char_count(text)
-    let mut_i = len
-    let mut_at = text.len()
-    while mut_i > 0 && mut_at > 0 {
-        let p = kb.text.prev_boundary(text, mut_at)
-        if kb.text.is_ws_cp(std.text.decode_char(text, p).c) {
-            mut_i -= 1
-            mut_at = p
-        } else {
-            break
-        }
+    let n = kb.text.char_count(text)
+    if n == 0 {
+        return 0
     }
-    if mut_i > 0 && mut_at > 0 {
-        let p = kb.text.prev_boundary(text, mut_at)
-        let prev = std.text.decode_char(text, p).c
-        let word_c = kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) || prev == '-'
-        if !word_c {
-            mut_i -= 1
-        } else {
-            while mut_i > 0 && mut_at > 0 {
-                let p2 = kb.text.prev_boundary(text, mut_at)
-                let c = std.text.decode_char(text, p2).c
-                if kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '-' {
-                    mut_i -= 1
-                    mut_at = p2
-                } else {
-                    break
-                }
-            }
-        }
-    }
-    if len > mut_i { len - mut_i } else { 1 }
+    let start = word_delete_start(text, n)
+    if n > start { n - start } else { 0 }
 }

@@ -74,6 +74,8 @@ pub fn from_chars(cs: [u32]) -> str {
 pub fn lower_cp(c: u32) -> u32 {
     if c >= 'A' && c <= 'Z' {
         c + 32
+    } else if c >= 0xFF21 && c <= 0xFF3A {
+        c + 32
     } else if c >= 1040 && c <= 1071 {
         c + 32
     } else if c == 1025 {
@@ -133,6 +135,8 @@ pub fn lower_cp(c: u32) -> u32 {
 
 pub fn upper_cp(c: u32) -> u32 {
     if c >= 'a' && c <= 'z' {
+        c - 32
+    } else if c >= 0xFF41 && c <= 0xFF5A {
         c - 32
     } else if c >= 1072 && c <= 1103 {
         c - 32
@@ -461,6 +465,8 @@ pub fn is_latin_letter(c: u32) -> bool {
         || (c >= 0xF8 && c <= 0x24F)
         || (c >= 0x1E00 && c <= 0x1EFF)
         || (c >= 0xFB00 && c <= 0xFB06)
+        || (c >= 0xFF21 && c <= 0xFF3A)
+        || (c >= 0xFF41 && c <= 0xFF5A)
 }
 
 pub fn is_greek_letter(c: u32) -> bool {
@@ -585,11 +591,17 @@ pub fn replace_yo(s: str) -> str {
 }
 
 pub fn is_digit_cp(c: u32) -> bool {
-    c >= '0' && c <= '9'
+    (c >= '0' && c <= '9') || (c >= 0xFF10 && c <= 0xFF19)
 }
 
+/// Unicode White_Space plus the vertical tab/form feed controls used by
+/// keyboard buffers. Includes U+3000 ideographic space and typographic
+/// spaces so full-width/CJK input has the same word separators as ASCII.
 pub fn is_ws_cp(c: u32) -> bool {
-    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 160
+    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 11 || c == 12
+        || c == 0x85 || c == 160 || c == 0x1680
+        || (c >= 0x2000 && c <= 0x200A)
+        || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000
 }
 
 pub fn is_whitespace(s: str) -> bool {
@@ -612,7 +624,7 @@ pub fn is_separator_cp(c: u32) -> bool {
     if is_letter_cp(c) || is_digit_cp(c) {
         return false
     }
-    if c == '-' || c == '\'' || c == 8217 || c == '_' {
+    if c == '-' || c == 0x2010 || c == 0x2011 || c == '\'' || c == 8216 || c == 8217 || c == '_' {
         return false
     }
     true
@@ -628,7 +640,43 @@ pub fn is_sentence_end(s: str) -> bool {
     !s.is_empty()
 }
 
-/// Split on whitespace (ASCII space/tab/LF/CR plus U+00A0), dropping empty pieces.
+/// UTF-8 byte length of the Unicode whitespace code point at `i`, or 0 when
+/// the code point is not whitespace. Mirrors `is_ws_cp` without allocating.
+priv fn ws_byte_len(s: str, i: u64, len: u64) -> u64 {
+    let b = s.byte(i)
+    if b == 32 || b == 9 || b == 10 || b == 11 || b == 12 || b == 13 {
+        return 1
+    }
+    if b == 0xC2 && i + 1 < len {
+        let b1 = s.byte(i + 1)
+        if b1 == 0x85 || b1 == 0xA0 {
+            return 2
+        }
+        return 0
+    }
+    if i + 2 >= len {
+        return 0
+    }
+    let b1 = s.byte(i + 1)
+    let b2 = s.byte(i + 2)
+    if b == 0xE1 && b1 == 0x9A && b2 == 0x80 {
+        return 3
+    }
+    if b == 0xE2 {
+        if b1 == 0x80 && ((b2 >= 0x80 && b2 <= 0x8A) || b2 == 0xA8 || b2 == 0xA9 || b2 == 0xAF) {
+            return 3
+        }
+        if b1 == 0x81 && b2 == 0x9F {
+            return 3
+        }
+    }
+    if b == 0xE3 && b1 == 0x80 && b2 == 0x80 {
+        return 3
+    }
+    0
+}
+
+/// Split on `is_ws_cp` whitespace, dropping empty pieces.
 pub fn split_ws(s: str) -> Vec<str> {
     let out: Vec<str> = []
     let len = s.len()
@@ -636,22 +684,13 @@ pub fn split_ws(s: str) -> Vec<str> {
     let i: u64 = 0
     let have = false
     while i < len {
-        let b = s.byte(i)
-        let mut_step: u64 = 1
-        let is_ws = if b == 32 || b == 9 || b == 10 || b == 13 {
-            true
-        } else if b == 0xC2 && i + 1 < len && s.byte(i + 1) == 0xA0 {
-            mut_step = 2
-            true
-        } else {
-            false
-        }
-        if is_ws {
+        let step = ws_byte_len(s, i, len)
+        if step > 0 {
             if have {
                 out.push(s[start..i].clone())
                 have = false
             }
-            i += mut_step
+            i += step
             start = i
         } else {
             have = true
@@ -690,12 +729,129 @@ priv fn cp_at_start(s: str, at: u64) -> u32 {
     std.text.decode_char(s, at).c
 }
 
+/// Start byte offset of the code point ending at byte `at`. `at == 0` and
+/// offsets past the end clamp to 0 / the string length instead of underflowing.
 pub fn prev_boundary(s: str, at: u64) -> u64 {
-    let p = at - 1
+    let n = s.len()
+    if at == 0 || n == 0 {
+        return 0
+    }
+    let end = if at > n { n } else { at }
+    let p = end - 1
     while p > 0 && (std.text.byte(s, p) & 0xC0) == 0x80 {
         p -= 1
     }
     p
+}
+
+/// Byte offset of the next code point after the one starting at `at`.
+pub fn next_boundary(s: str, at: u64) -> u64 {
+    let n = s.len()
+    if at >= n {
+        return n
+    }
+    let b = s.byte(at)
+    let w: u64 = if b < 0x80 {
+        1
+    } else if b < 0xE0 {
+        2
+    } else if b < 0xF0 {
+        3
+    } else {
+        4
+    }
+    let next = at + w
+    if next > n { n } else { next }
+}
+
+/// Combining marks, variation selectors, keycaps, emoji skin-tone
+/// modifiers and tag characters that stay attached to a base code point.
+priv fn is_cluster_extend_cp(c: u32) -> bool {
+    (c >= 0x0300 && c <= 0x036F)
+        || (c >= 0x0483 && c <= 0x0489)
+        || (c >= 0x1AB0 && c <= 0x1AFF)
+        || (c >= 0x1DC0 && c <= 0x1DFF)
+        || (c >= 0x20D0 && c <= 0x20FF)
+        || (c >= 0xFE00 && c <= 0xFE0F)
+        || (c >= 0x1F3FB && c <= 0x1F3FF)
+        || (c >= 0xE0020 && c <= 0xE007F)
+        || (c >= 0xE0100 && c <= 0xE01EF)
+}
+
+priv fn is_regional_indicator_cp(c: u32) -> bool {
+    c >= 0x1F1E6 && c <= 0x1F1FF
+}
+
+/// Start byte offset of the keyboard editing cluster ending at byte `at`.
+/// Keeps combining marks, variation selectors/keycaps, emoji skin-tone
+/// modifiers, tag sequences, ZWJ sequences and regional-indicator flags
+/// together so deletion and cursor movement do not split them.
+pub fn prev_grapheme_boundary(s: str, at: u64) -> u64 {
+    let n = s.len()
+    if at == 0 || n == 0 {
+        return 0
+    }
+    let mut_pos = if at > n { n } else { at }
+    let consumed_base = false
+    let consumed_ri = false
+    while mut_pos > 0 {
+        let p = prev_boundary(s, mut_pos)
+        let c = std.text.decode_char(s, p).c
+        if consumed_base {
+            if c == 0x200D {
+                mut_pos = p
+                consumed_base = false
+                consumed_ri = false
+                continue
+            }
+            if consumed_ri && is_regional_indicator_cp(c) {
+                mut_pos = p
+                consumed_ri = false
+            }
+            break
+        }
+        if is_cluster_extend_cp(c) || c == 0x200D {
+            mut_pos = p
+            continue
+        }
+        mut_pos = p
+        consumed_base = true
+        if is_regional_indicator_cp(c) {
+            consumed_ri = true
+        }
+    }
+    mut_pos
+}
+
+/// End byte offset of the keyboard editing cluster starting at byte `at`.
+pub fn next_grapheme_boundary(s: str, at: u64) -> u64 {
+    let n = s.len()
+    if at >= n {
+        return n
+    }
+    let first = std.text.decode_char(s, at).c
+    let ri_pending = is_regional_indicator_cp(first)
+    let mut_pos = next_boundary(s, at)
+    while mut_pos < n {
+        let c = std.text.decode_char(s, mut_pos).c
+        if is_cluster_extend_cp(c) {
+            mut_pos = next_boundary(s, mut_pos)
+            continue
+        }
+        if c == 0x200D {
+            mut_pos = next_boundary(s, mut_pos)
+            if mut_pos < n {
+                mut_pos = next_boundary(s, mut_pos)
+            }
+            continue
+        }
+        if ri_pending && is_regional_indicator_cp(c) {
+            mut_pos = next_boundary(s, mut_pos)
+            break
+        }
+        break
+    }
+    mut_pos
 }
 
 /// Character at code point index `i` (0-based), as a u32.

@@ -173,7 +173,7 @@ pub fn previous_word_bounds(text: str) -> Option<(u64, u64, u64)> {
         }
     }
     let mut_i4 = mut_len
-    while mut_i4 > 0 && kb.text.cp_index(text, mut_i4 - 1) == ' ' {
+    while mut_i4 > 0 && kb.text.is_ws_cp(kb.text.cp_index(text, mut_i4 - 1)) {
         mut_i4 -= 1
     }
     if mut_i4 == mut_len {

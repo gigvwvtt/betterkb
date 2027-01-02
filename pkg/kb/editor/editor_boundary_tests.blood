@@ -1,0 +1,78 @@
+namespace kb.editor
+
+// Deterministic editing boundary regressions: emoji clusters and word
+// connectors stay intact across deletion, movement and undo.
+
+test "backspace deletes emoji and combining clusters as one block" {
+    let modifier = "\u{1F44D}\u{1F3FD}"
+    let zwj = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"
+    let flag = "\u{1F1FA}\u{1F1F8}"
+    let keycap = "1\u{FE0F}\u{20E3}"
+    let combining = "e\u{0301}"
+    let cases: Vec<str> = [modifier, zwj, flag, keycap, combining]
+    for block in cases {
+        let e = kb.editor.new_editor()
+        e.set_text("x${block}")
+        assert e.char_len() == 1 + kb.text.char_count(block)
+        assert e.backspace()
+        assert e.text == "x"
+        assert e.char_len() == 1
+        assert e.sel_end == 1
+        assert e.undo()
+        assert e.text == "x${block}"
+        assert e.char_len() == 1 + kb.text.char_count(block)
+    }
+}
+
+test "delete forward and cursor movement step across whole clusters" {
+    let block = "\u{1F44D}\u{1F3FD}"
+    let e = kb.editor.new_editor()
+    e.set_text("a${block}b")
+    e.set_cursor(1)
+    e.move_right()
+    assert e.sel_end == 1 + kb.text.char_count(block)
+    e.move_left()
+    assert e.sel_end == 1
+    assert e.delete_forward()
+    assert e.text == "ab"
+    assert e.char_len() == 2
+    assert e.sel_end == 1
+
+    let flag = "\u{1F1FA}\u{1F1F8}"
+    let f = kb.editor.new_editor()
+    f.set_text("${flag}x")
+    f.set_cursor(0)
+    assert f.delete_forward()
+    assert f.text == "x"
+    assert f.char_len() == 1
+}
+
+test "word deletion and last_word_length share apostrophe underscore hyphen and grapheme rules" {
+    assert kb.editor.last_word_length("") == 0
+    assert kb.editor.last_word_length("привет мир ") == 4
+    assert kb.editor.last_word_length("слово") == 5
+    assert kb.editor.last_word_length("привет, ") == 2
+    assert kb.editor.last_word_length("don't") == 5
+    assert kb.editor.last_word_length("foo_bar") == 7
+    assert kb.editor.word_delete_start("don't", 5) == 0
+    assert kb.editor.word_delete_start("foo_bar", 7) == 0
+    assert kb.editor.word_delete_start("кто\u{2011}то", 6) == 0
+    assert kb.editor.word_delete_start("привет\u{3000}", 7) == 0
+    assert kb.editor.word_delete_start("привет мир", 10) == 7
+    assert kb.editor.word_delete_start("привет, ", 8) == 6
+
+    let e = kb.editor.new_editor()
+    e.set_text("don't")
+    assert e.delete_word_backward()
+    assert e.text == ""
+
+    let block = "\u{1F44D}\u{1F3FD}"
+    let e2 = kb.editor.new_editor()
+    e2.set_text("слово${block}")
+    assert kb.editor.last_word_length(e2.text) == 2
+    assert e2.delete_word_backward()
+    assert e2.text == "слово"
+    assert e2.char_len() == 5
+    assert e2.delete_word_backward()
+    assert e2.text == ""
+}

@@ -218,28 +218,14 @@ pub fn current_word_bounds(k: Keyboard) -> (u64, u64) {
     quote_aware_word_bounds_at(text, cursor, end_b)
 }
 
-fn is_word_char(c: u32) -> bool {
-    kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c) || c == '\'' || c == 8217 || c == '-'
-}
-
-fn current_word_start_at(text: str, cursor: u64, end_b: u64) -> u64 {
-    let mut_i = cursor
-    let mut_at = if end_b > text.len() { text.len() } else { end_b }
-    while mut_i > 0 && mut_at > 0 {
-        let p = kb.text.prev_boundary(text, mut_at)
-        if is_word_char(std.text.decode_char(text, p).c) {
-            mut_i -= 1
-            mut_at = p
-        } else {
-            break
-        }
-    }
-    mut_i
-}
-
+/// Start char index of the word immediately before `cursor`, using the same
+/// quote-aware core boundaries as `current_word_bounds`. Clamps out-of-range
+/// cursors to the end of the text.
 pub fn current_word_start(text: str, cursor: u64) -> u64 {
-    let end_b = kb.text.char_to_byte(text, cursor)
-    current_word_start_at(text, cursor, end_b)
+    let n = kb.text.char_count(text)
+    let cur = if cursor > n { n } else { cursor }
+    let end_b = kb.text.char_to_byte(text, cur)
+    quote_aware_word_bounds_at(text, cur, end_b).0
 }
 
 
