@@ -1535,7 +1535,11 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         .None => {
             let morph_filtered = mut_reason == .MorphologyProtected
             if morph.protected {
-                record_morph_point_outcome(mut k, "no_candidate", true)
+                if morph_filtered {
+                    record_morph_point_outcome(mut k, "post_candidate", true)
+                } else {
+                    record_morph_point_outcome(mut k, "no_candidate", true)
+                }
                 log_morph_feature(mut k, morph)
                 if morph_filtered {
                     let rejected_lc = kb.text.lower(mut_word.clone())
@@ -1873,7 +1877,11 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
         .None => {
             let morph_filtered = p.last_reason == .MorphologyProtected
             if morph.protected {
-                record_morph_point_outcome(mut k, "no_candidate", true)
+                if morph_filtered {
+                    record_morph_point_outcome(mut k, "post_candidate", true)
+                } else {
+                    record_morph_point_outcome(mut k, "no_candidate", true)
+                }
                 log_morph_feature(mut k, morph)
                 if morph_filtered {
                     let rejected_lc = kb.text.lower(p.last_word.clone())

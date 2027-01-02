@@ -952,10 +952,6 @@ fn stem_known(p: Pack, lang: kb.lang.Lang, stem: str, cls: str, d: kb.dictionary
                 if !options.verb_guard {
                     return (false, .None)
                 }
-            if cls == "verb_guard" {
-                if !options.verb_guard {
-                    return (false, .None)
-                }
                 if ru_base_known(d, stem, "verb", exact) {
                     return (true, .Base)
                 }
