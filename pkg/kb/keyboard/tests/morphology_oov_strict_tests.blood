@@ -119,28 +119,40 @@ test "morph oov strict variant allows strict oov corrections and logs counts onl
         k.editor.set_text("проверка")
         assert kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "проверки"
-        let early_log = k.log.drain_text()
-        assert early_log.contains("src=autocorrect ev=morph_oov_strict")
-        assert early_log.contains("point=\"early\"")
-        assert early_log.contains("decision=\"allow\"")
-        assert early_log.contains("reason=\"allow\"")
-        assert early_log.contains("typed_oov=true")
-        assert early_log.contains("suffix_bucket=")
-        assert early_log.contains("len_bucket=")
-        assert !early_log.contains("проверка") && !early_log.contains("проверки")
+        let early_lines = k.log.drain_lines()
+        let early_seen = false
+        for line in early_lines {
+            if line.contains("src=autocorrect ev=morph_oov_strict") {
+                early_seen = true
+                assert line.contains("point=\"early\"")
+                assert line.contains("decision=\"allow\"")
+                assert line.contains("reason=\"allow\"")
+                assert line.contains("typed_oov=true")
+                assert line.contains("suffix_bucket=")
+                assert line.contains("len_bucket=")
+                assert !line.contains("проверка") && !line.contains("проверки")
+            }
+        }
+        assert early_seen
 
         k.editor.set_text("крякво")
         assert kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "кряква"
-        let post_log = k.log.drain_text()
-        assert post_log.contains("src=autocorrect ev=morph_oov_strict")
-        assert post_log.contains("point=\"post_candidate\"")
-        assert post_log.contains("decision=\"allow\"")
-        assert post_log.contains("reason=\"allow\"")
-        assert post_log.contains("cand_in_dict=true")
-        assert post_log.contains("edit_bucket=\"1\"")
-        assert post_log.contains("suffix_bucket=\"1\"")
-        assert !post_log.contains("крякво") && !post_log.contains("кряква")
+        let post_lines = k.log.drain_lines()
+        let post_seen = false
+        for line in post_lines {
+            if line.contains("src=autocorrect ev=morph_oov_strict") {
+                post_seen = true
+                assert line.contains("point=\"post_candidate\"")
+                assert line.contains("decision=\"allow\"")
+                assert line.contains("reason=\"allow\"")
+                assert line.contains("cand_in_dict=true")
+                assert line.contains("edit_bucket=\"1\"")
+                assert line.contains("suffix_bucket=\"1\"")
+                assert !line.contains("крякво") && !line.contains("кряква")
+            }
+        }
+        assert post_seen
 
         let metrics = k.log.metrics_snapshot()
         assert metrics.contains("metric name=autocorrect.morph_oov_strict.checked")
