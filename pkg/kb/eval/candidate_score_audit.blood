@@ -1,0 +1,576 @@
+namespace kb.eval
+
+// Bounded counts-only candidate scoring/filter/final-gate attribution across
+// legacy and unified paths. Samples are parsed from debug-only decision,
+// calibration and candidate-trace events; raw typed, expected and candidate
+// text stays local for matching and never leaves the parser or aggregator.
+
+pub struct ExtCandidateScoreAuditSample {
+    pub scope: str
+    pub lang: str
+    pub family: str
+    pub split: str
+    pub scoring: str
+    pub pool: str
+    pub outcome: str
+    pub final_gate: str
+    pub accepted: bool
+    pub typed_known: bool
+    pub typed_len: u64
+    pub typed_class: str
+    pub shape_guard: str
+    pub target_state: str
+    pub target_stage: str
+    pub source: str
+    pub candidate_type: str
+    pub correction_class: str
+    pub edits: u64
+    pub has_candidate: bool
+    pub components_present: bool
+    pub evidence_present: bool
+    pub has_runner: bool
+    pub threshold_pass: str
+    pub evidence_pass: str
+    pub rival_pass: str
+    pub margin: f64
+    pub threshold: f64
+    pub rival_gap: f64
+    pub rival_floor: f64
+    pub context_delta: f64
+    pub context_lift: f64
+    pub context_logp: f64
+    pub spatial: f64
+    pub word_prior: f64
+    pub class_prior: f64
+    pub personal: f64
+    pub feedback: f64
+    pub evidence: f64
+    pub evidence_floor: f64
+    pub confidence: f64
+    pub class_cost: f64
+    pub typed_score: f64
+    pub candidate_score: f64
+}
+
+fn csa_empty_sample() -> ExtCandidateScoreAuditSample {
+    ExtCandidateScoreAuditSample {
+        scope: "unknown"
+        lang: "unknown"
+        family: "unknown"
+        split: "all"
+        scoring: "legacy"
+        pool: "legacy"
+        outcome: "unknown"
+        final_gate: "unknown"
+        accepted: false
+        typed_known: false
+        typed_len: 0
+        typed_class: "unknown"
+        shape_guard: "unknown"
+        target_state: "none"
+        target_stage: "none"
+        source: "none"
+        candidate_type: "none"
+        correction_class: "unknown"
+        edits: 0
+        has_candidate: false
+        components_present: false
+        evidence_present: false
+        has_runner: false
+        threshold_pass: "unknown"
+        evidence_pass: "unknown"
+        rival_pass: "unknown"
+        margin: 0.0
+        threshold: 0.0
+        rival_gap: 0.0
+        rival_floor: 0.0
+        context_delta: 0.0
+        context_lift: 0.0
+        context_logp: 0.0
+        spatial: 0.0
+        word_prior: 0.0
+        class_prior: 0.0
+        personal: 0.0
+        feedback: 0.0
+        evidence: 0.0
+        evidence_floor: 0.0
+        confidence: 0.0
+        class_cost: 0.0
+        typed_score: 0.0
+        candidate_score: 0.0
+    }
+}
+
+pub fn csa_sanitize_label(raw: str, fallback: str) -> str {
+    let s = raw.trim()
+    if s.is_empty() {
+        return fallback.clone()
+    }
+    for b in std.bytes.of_str(s) {
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+            || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.'
+        if !ok {
+            return fallback.clone()
+        }
+    }
+    s
+}
+
+fn csa_parse_unified(fields: Map<str, str>, mut_s: ExtCandidateScoreAuditSample) -> ExtCandidateScoreAuditSample {
+    let s = mut_s.clone()
+    s.source = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "source"), "unknown")
+    s.candidate_type = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "cand_type"), "unknown")
+    s.correction_class = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "correction_class"), "unknown")
+    s.typed_class = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "typed_class"), "unknown")
+    s.has_candidate = true
+    s.components_present = true
+    s.margin = kb.log_analysis.ff64(fields.clone(), "margin")
+    s.threshold = kb.log_analysis.ff64(fields.clone(), "threshold")
+    s.has_runner = kb.log_analysis.fbool(fields.clone(), "has_runner")
+    s.rival_floor = kb.log_analysis.ff64(fields.clone(), "rival_margin")
+    s.candidate_score = kb.log_analysis.ff64(fields.clone(), "candidate_score")
+    s.typed_score = kb.log_analysis.ff64(fields.clone(), "typed_no_error_score")
+    if s.has_runner {
+        s.rival_gap = s.candidate_score - kb.log_analysis.ff64(fields.clone(), "runner_score")
+    }
+    s.spatial = kb.log_analysis.ff64(fields.clone(), "spatial")
+    s.word_prior = kb.log_analysis.ff64(fields.clone(), "word_prior")
+    s.class_prior = kb.log_analysis.ff64(fields.clone(), "class_prior")
+    s.personal = kb.log_analysis.ff64(fields.clone(), "personal")
+    s.feedback = kb.log_analysis.ff64(fields.clone(), "feedback")
+    let typed_ctx = kb.log_analysis.ff64(fields.clone(), "typed_ctx_term")
+    let cand_ctx = kb.log_analysis.ff64(fields.clone(), "cand_ctx_term")
+    let context_terms = kb.log_analysis.fbool(fields.clone(), "context_terms")
+    if context_terms {
+        s.context_delta = cand_ctx - typed_ctx
+    }
+    s.context_lift = kb.log_analysis.ff64(fields.clone(), "cand_ctx_lift")
+        - kb.log_analysis.ff64(fields.clone(), "typed_ctx_lift")
+    s.context_logp = kb.log_analysis.ff64(fields.clone(), "cand_ctx_logp")
+        - kb.log_analysis.ff64(fields.clone(), "typed_ctx_logp")
+    s
+}
+
+fn csa_parse_legacy(fields: Map<str, str>, mut_s: ExtCandidateScoreAuditSample) -> ExtCandidateScoreAuditSample {
+    let s = mut_s.clone()
+    s.source = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "source"), "unknown")
+    s.candidate_type = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "cand_type"), "unknown")
+    s.typed_class = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "typed_class"), "unknown")
+    s.correction_class = "unclassified_legacy"
+    s.has_candidate = true
+    s.components_present = true
+    s.evidence_present = true
+    s.confidence = kb.log_analysis.ff64(fields.clone(), "confidence")
+    let top_score = kb.log_analysis.ff64(fields.clone(), "top_score")
+    s.margin = s.confidence
+    s.threshold = kb.log_analysis.ff64(fields.clone(), "confidence_floor")
+    s.evidence = kb.log_analysis.ff64(fields.clone(), "evidence")
+    s.evidence_floor = kb.log_analysis.ff64(fields.clone(), "evidence_floor")
+    s.spatial = kb.log_analysis.ff64(fields.clone(), "spatial_cost")
+    s.class_cost = kb.log_analysis.ff64(fields.clone(), "class_cost")
+    s.candidate_score = if top_score != 0.0 { top_score } else { s.margin }
+    s.has_runner = kb.log_analysis.fbool(fields.clone(), "has_runner")
+    s.rival_floor = kb.log_analysis.ff64(fields.clone(), "margin_floor")
+    if s.has_runner {
+        s.rival_gap = kb.log_analysis.ff64(fields.clone(), "margin")
+    }
+    s
+}
+
+fn csa_apply_pass_fields(s: ExtCandidateScoreAuditSample) -> ExtCandidateScoreAuditSample {
+    let out = s.clone()
+    if out.components_present {
+        out.threshold_pass = if out.margin + 0.0000001 >= out.threshold { "pass" } else { "fail" }
+        if out.evidence_present {
+            out.evidence_pass = if out.evidence + 0.0000001 >= out.evidence_floor { "pass" } else { "fail" }
+        }
+        if out.has_runner && out.rival_floor > 0.0 {
+            out.rival_pass = if out.rival_gap + 0.0000001 >= out.rival_floor { "pass" } else { "fail" }
+        } else if out.has_runner {
+            out.rival_pass = "no_floor"
+        } else {
+            out.rival_pass = "no_runner"
+        }
+    }
+    out
+}
+
+fn csa_matches_target(cand_lc: str, expected_lc: str, expected_fold: str) -> bool {
+    if expected_lc.is_empty() || cand_lc.is_empty() {
+        return false
+    }
+    cand_lc == expected_lc || ext_fold_yo(cand_lc) == expected_fold
+}
+
+pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, lang: str, family: str, split: str, scoring: str, pool: str, outcome: str, expected_lc: str) -> ExtCandidateScoreAuditSample {
+    let final_gate = ""
+    let final_accepted = false
+    let final_typed = ""
+    let final_cand = ""
+    let final_known = false
+    let final_stage = ""
+    let final_has_decision = false
+    let deferred_stage = ""
+    for line in lines.clone() {
+        let fields = kb.log_analysis.parse_fields(line.clone())
+        let src = kb.log_analysis.fstr(fields.clone(), "src")
+        let ev = kb.log_analysis.fstr(fields.clone(), "ev")
+        if src != "autocorrect" {
+            continue
+        }
+        if ev == "decision" {
+            final_gate = kb.log_analysis.fstr(fields.clone(), "gate")
+            final_accepted = kb.log_analysis.fbool(fields.clone(), "accepted")
+            final_typed = kb.log_analysis.fstr(fields.clone(), "typed")
+            final_cand = kb.log_analysis.fstr(fields.clone(), "cand")
+            final_known = kb.log_analysis.fbool(fields.clone(), "known")
+            let stage = kb.log_analysis.fstr(fields.clone(), "stage")
+            if !stage.is_empty() {
+                final_stage = stage
+            }
+            final_has_decision = true
+        } else if ev == "deferred_decision" {
+            let winner_stage = kb.log_analysis.fstr(fields.clone(), "winner_stage")
+            if !winner_stage.is_empty() {
+                deferred_stage = winner_stage
+            }
+        }
+    }
+    let expected_lower = kb.text.lower(expected_lc.clone())
+    let expected_fold = ext_fold_yo(expected_lower.clone())
+    let final_cand_lc = kb.text.lower(final_cand.clone())
+    let final_typed_lc = kb.text.lower(final_typed.clone())
+
+    let trace_found = false
+    let trace_accepted = false
+    let trace_verdict = "none"
+    let trace_reason = "none"
+    let trace_source = "none"
+    let chosen = csa_empty_sample()
+    let fallback = csa_empty_sample()
+    let chosen_found = false
+    let fallback_found = false
+    let extra_type = ""
+    let extra_class = ""
+    for line in lines.clone() {
+        let fields = kb.log_analysis.parse_fields(line.clone())
+        let src = kb.log_analysis.fstr(fields.clone(), "src")
+        let ev = kb.log_analysis.fstr(fields.clone(), "ev")
+        if src != "autocorrect" {
+            continue
+        }
+        if ev == "candidate_trace" {
+            let cand = kb.log_analysis.fstr(fields.clone(), "cand")
+            let cand_lc = kb.text.lower(cand.clone())
+            if csa_matches_target(cand_lc, expected_lower.clone(), expected_fold.clone()) {
+                let verdict = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "verdict"), "unknown")
+                let reason = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "reason"), "unknown")
+                let source = csa_sanitize_label(kb.log_analysis.fstr(fields.clone(), "source"), "unknown")
+                if verdict == "accepted" && !trace_accepted {
+                    trace_found = true
+                    trace_accepted = true
+                    trace_verdict = verdict
+                    trace_reason = reason
+                    trace_source = source
+                } else if !trace_found && !trace_accepted {
+                    trace_found = true
+                    trace_verdict = verdict
+                    trace_reason = reason
+                    trace_source = source
+                }
+            }
+        } else if ev == "calibration" {
+            let parsed = if scoring == "unified" {
+                csa_parse_unified(fields.clone(), csa_empty_sample())
+            } else {
+                csa_parse_legacy(fields.clone(), csa_empty_sample())
+            }
+            let cand = kb.log_analysis.fstr(fields.clone(), "cand")
+            let cand_lc = kb.text.lower(cand.clone())
+            if !final_cand_lc.is_empty() && cand_lc == final_cand_lc {
+                chosen = parsed.clone()
+                chosen_found = true
+            } else {
+                fallback = parsed.clone()
+                fallback_found = true
+            }
+        } else if ev == "scoring" {
+            let cand = kb.log_analysis.fstr(fields.clone(), "cand")
+            let cand_lc = kb.text.lower(cand.clone())
+            if !final_cand_lc.is_empty() && cand_lc == final_cand_lc {
+                let ctype = kb.log_analysis.fstr(fields.clone(), "cand_type")
+                let cclass = kb.log_analysis.fstr(fields.clone(), "correction_class")
+                if !ctype.is_empty() {
+                    extra_type = ctype
+                }
+                if !cclass.is_empty() {
+                    extra_class = cclass
+                }
+            }
+        }
+    }
+    let mut_s = if chosen_found {
+        chosen.clone()
+    } else if fallback_found {
+        fallback.clone()
+    } else {
+        csa_empty_sample()
+    }
+    mut_s = csa_apply_pass_fields(mut_s.clone())
+    mut_s.scope = scope.clone()
+    mut_s.lang = lang.clone()
+    mut_s.family = family.clone()
+    mut_s.split = split.clone()
+    mut_s.scoring = scoring.clone()
+    mut_s.pool = pool.clone()
+    mut_s.outcome = outcome.clone()
+    mut_s.accepted = if final_has_decision { final_accepted } else { mut_s.accepted }
+    mut_s.final_gate = csa_sanitize_label(if final_gate.is_empty() { "unknown" } else { final_gate.clone() }, "unknown")
+    mut_s.typed_known = final_known
+    if !final_typed_lc.is_empty() {
+        mut_s.typed_len = kb.text.char_count(final_typed_lc.clone())
+        mut_s.shape_guard = csa_sanitize_label(kb.keyboard.keep_reason_name(kb.keyboard.word_shape_guard(final_typed.clone())), "unknown")
+        if mut_s.shape_guard == "accepted" {
+            mut_s.shape_guard = "ok"
+        }
+    }
+    if mut_s.typed_class == "unknown" {
+        mut_s.typed_class = if final_known { "known" } else { "unknown" }
+    }
+    if mut_s.source == "unknown" || mut_s.source == "none" {
+        let stage = if !deferred_stage.is_empty() { deferred_stage.clone() } else { final_stage.clone() }
+        if !stage.is_empty() {
+            mut_s.source = csa_sanitize_label(stage, "none")
+        }
+    }
+    if !extra_type.is_empty() && (mut_s.candidate_type == "unknown" || mut_s.candidate_type == "none") {
+        mut_s.candidate_type = csa_sanitize_label(extra_type, "unknown")
+    }
+    if !extra_class.is_empty() && (mut_s.correction_class == "unknown" || mut_s.correction_class == "unclassified_legacy") {
+        mut_s.correction_class = csa_sanitize_label(extra_class, "unknown")
+    }
+    if mut_s.correction_class == "unknown" {
+        mut_s.correction_class = if scoring == "legacy" { "unclassified_legacy" } else { "unknown" }
+    }
+    if mut_s.candidate_type == "unknown" || mut_s.candidate_type == "none" {
+        if mut_s.source == "split" {
+            mut_s.candidate_type = "split"
+        } else if mut_s.source == "neighbor" {
+            mut_s.candidate_type = "neighbor"
+        } else if mut_s.correction_class == "completion_elongation" {
+            mut_s.candidate_type = "elongation"
+        } else if mut_s.correction_class == "split" {
+            mut_s.candidate_type = "split"
+        } else {
+            mut_s.candidate_type = "none"
+        }
+    }
+    if !final_typed_lc.is_empty() && !final_cand_lc.is_empty() {
+        mut_s.edits = kb.keyboard.plain_edit_count(final_typed_lc.clone(), final_cand_lc.clone())
+    }
+    mut_s.target_stage = trace_source.clone()
+    if expected_lower.is_empty() {
+        mut_s.target_state = "none"
+    } else if trace_found {
+        if trace_accepted {
+            let winner = !final_cand_lc.is_empty()
+                && (final_cand_lc == expected_lower || ext_fold_yo(final_cand_lc.clone()) == expected_fold)
+            if winner {
+                mut_s.target_state = "winner_target"
+            } else if final_accepted {
+                mut_s.target_state = "accepted_trace_other_winner"
+            } else {
+                mut_s.target_state = "accepted_trace_kept"
+            }
+        } else {
+            mut_s.target_state = "${trace_verdict}_${trace_reason}"
+        }
+    } else {
+        mut_s.target_state = "no_trace"
+    }
+    mut_s
+}
+
+fn csa_ratio_bucket(margin: f64, threshold: f64) -> str {
+    if threshold <= 0.0 {
+        return "no_floor"
+    }
+    if margin < 0.0 {
+        return "below_zero"
+    }
+    let ratio = margin / threshold
+    if ratio + 0.0000001 < 0.75 {
+        "0_075"
+    } else if ratio + 0.0000001 < 1.0 {
+        "075_1"
+    } else if ratio + 0.0000001 < 1.25 {
+        "1_125"
+    } else if ratio + 0.0000001 < 1.5 {
+        "125_15"
+    } else if ratio + 0.0000001 < 2.0 {
+        "15_2"
+    } else {
+        "ge2"
+    }
+}
+
+fn csa_rival_bucket(s: ExtCandidateScoreAuditSample) -> str {
+    if !s.components_present {
+        return "unknown"
+    }
+    if !s.has_runner {
+        return "no_runner"
+    }
+    if s.rival_floor <= 0.0 {
+        return "no_floor"
+    }
+    let ratio = s.rival_gap / s.rival_floor
+    if ratio + 0.0000001 < 1.0 { "below_floor" }
+    else if ratio + 0.0000001 < 1.25 { "at_floor" }
+    else if ratio + 0.0000001 < 2.0 { "near" }
+    else if ratio + 0.0000001 < 4.0 { "clear" }
+    else { "wide" }
+}
+
+fn csa_gate_family(gate: str) -> str {
+    if gate == "accepted" || gate == "context_resolved" || gate == "same_length_neighbor" || gate == "split" || gate == "fuzzy" || gate == "candidate_pool" || gate == "known_rare" || gate == "typed_choice" || gate == "deferred" || gate == "unified" {
+        return "accepted"
+    }
+    if gate == "no_candidate" || gate == "feature_disabled" {
+        return "generation"
+    }
+    if gate == "blocked" || gate == "digit" || gate == "non_letter" || gate == "mixed_case"
+            || gate == "all_caps_abbrev" || gate == "user_kept" || gate == "typo_guard"
+            || gate == "url_or_path" || gate == "spatial_gate" || gate == "empty"
+            || gate == "prefix_guard" || gate == "prefix_drop_guard" || gate == "multiword_guard"
+            || gate == "phrase_guard" || gate == "proper_like_oov" || gate == "short_length_edit" {
+        return "type_allowlist_or_shape"
+    }
+    if gate == "morphology_guard" || gate == "morph_known_keep" {
+        return "morphology"
+    }
+    if gate == "known_common" || gate == "known_user" || gate == "known_zero"
+            || gate == "known_weak_kept" || gate == "known_short_kept" || gate == "known_rare_kept"
+            || gate == "known_valid" {
+        return "known_guard"
+    }
+    if gate == "rank_gate" || gate == "freq_gate" || gate == "distant_edits" || gate == "cost_limit"
+            || gate == "length_diff" || gate == "confidence_gate" || gate == "evidence_gate" {
+        return "pre_accept_filter"
+    }
+    if gate == "rival_margin" || gate == "unified_below_margin" || gate == "unified_rival_margin"
+            || gate == "safety_guard" || gate == "feedback_suppressed" {
+        return "threshold_or_rival"
+    }
+    "other"
+}
+
+fn csa_add(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, family: str, split: str, dimension: str, bucket: str) {
+    let label = csa_sanitize_label(bucket, "unknown")
+    let key = "${sample.lang}\t${sample.scope}\t${split}\t${family}\t${sample.scoring}\t${sample.pool}\t${sample.outcome}\t${dimension}\t${label}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    let _ = counts.insert(key, old + 1)
+}
+
+fn csa_add_all(mut counts: Map<str, u64>, sample: ExtCandidateScoreAuditSample, family: str, split: str) {
+    let len_bucket = ext_attr_length_bucket(sample.typed_len)
+    let gap_bucket = if sample.components_present {
+        ext_attr_signed_bucket(sample.margin - sample.threshold)
+    } else {
+        "unknown"
+    }
+    let ratio_bucket = if sample.components_present {
+        csa_ratio_bucket(sample.margin, sample.threshold)
+    } else {
+        "unknown"
+    }
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "final_gate", sample.final_gate.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "gate_family", csa_gate_family(sample.final_gate.clone()))
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "typed_class", sample.typed_class.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "typed_length", len_bucket)
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "shape_guard", sample.shape_guard.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "target_state", sample.target_state.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "target_stage", sample.target_stage.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "source", sample.source.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "candidate_type", sample.candidate_type.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "correction_class", sample.correction_class.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "edits", ext_attr_edits_bucket(sample.edits))
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "threshold_pass", sample.threshold_pass.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "evidence_pass", sample.evidence_pass.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "rival_pass", sample.rival_pass.clone())
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "decision_margin", gap_bucket)
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "margin_ratio", ratio_bucket)
+    csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "rival_ratio", csa_rival_bucket(sample.clone()))
+    if !sample.components_present {
+        return
+    }
+    if sample.scoring == "unified" {
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "ctx_term", ext_attr_signed_bucket(sample.context_delta))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "ctx_lift", ext_attr_signed_bucket(sample.context_lift))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "ctx_logp", ext_attr_signed_bucket(sample.context_logp))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "spatial", ext_attr_signed_bucket(sample.spatial))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "word_prior", ext_attr_signed_bucket(sample.word_prior))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "class_prior", ext_attr_signed_bucket(sample.class_prior))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "personal", ext_attr_signed_bucket(sample.personal))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "feedback", ext_attr_signed_bucket(sample.feedback))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "candidate_score", ext_attr_signed_bucket(sample.candidate_score))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "typed_score", ext_attr_signed_bucket(sample.typed_score))
+    } else {
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "spatial", ext_attr_signed_bucket(sample.spatial))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "class_cost", ext_attr_signed_bucket(sample.class_cost))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "evidence", ext_attr_signed_bucket(sample.evidence))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "confidence", ext_attr_signed_bucket(sample.confidence))
+        csa_add(mut counts, sample.clone(), family.clone(), split.clone(), "candidate_score", ext_attr_signed_bucket(sample.candidate_score))
+    }
+}
+
+pub fn ext_candidate_score_audit_lines(samples: Vec<ExtCandidateScoreAuditSample>) -> str {
+    let out = ""
+    if samples.is_empty() {
+        return out
+    }
+    let counts: Map<str, u64> = Map.new()
+    let totals: Map<str, u64> = Map.new()
+    let accepted: Map<str, u64> = Map.new()
+    for sample in samples.clone() {
+        if sample.split != "dev" && sample.split != "val" {
+            continue
+        }
+        let splits: Vec<str> = [sample.split.clone(), "devval"]
+        let families: Vec<str> = [sample.family.clone(), "all"]
+        for split in splits.clone() {
+            for family in families.clone() {
+                csa_add_all(mut counts, sample.clone(), family.clone(), split.clone())
+                let tkey = "${sample.lang}\t${sample.scope}\t${split}\t${family}\t${sample.scoring}\t${sample.pool}\t${sample.outcome}"
+                let told: u64 = totals.lookup(tkey.clone()) ?? 0
+                let _ = totals.insert(tkey.clone(), told + 1)
+                if sample.accepted {
+                    let aold: u64 = accepted.lookup(tkey.clone()) ?? 0
+                    let _ = accepted.insert(tkey, aold + 1)
+                }
+            }
+        }
+    }
+    let keys = counts.keys()
+    keys.sort()
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 9 {
+            continue
+        }
+        let count: u64 = counts.lookup(key.clone()) ?? 0
+        out.push("ext_candidate_score_audit lang=${parts[0]} scope=${parts[1]} split=${parts[2]} family=${parts[3]} scoring=${parts[4]} pool=${parts[5]} outcome=${parts[6]} dimension=${parts[7]} bucket=${parts[8]} count=${count}\n")
+    }
+    let tkeys = totals.keys()
+    tkeys.sort()
+    for key in tkeys {
+        let parts = key.split("\t")
+        if parts.len() != 7 {
+            continue
+        }
+        let rows: u64 = totals.lookup(key.clone()) ?? 0
+        let acc: u64 = accepted.lookup(key.clone()) ?? 0
+        out.push("ext_candidate_score_audit_total lang=${parts[0]} scope=${parts[1]} split=${parts[2]} family=${parts[3]} scoring=${parts[4]} pool=${parts[5]} outcome=${parts[6]} rows=${rows} accepted=${acc}\n")
+    }
+    out
+}

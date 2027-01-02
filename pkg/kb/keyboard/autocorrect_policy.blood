@@ -73,6 +73,38 @@ pub enum KeepReason {
     NoCandidate
 }
 
+pub fn typed_class_name(typed: TypedWord) -> str {
+    if !typed.known {
+        return "unknown"
+    }
+    if typed.user {
+        return "known_user"
+    }
+    if typed.count == 0 {
+        return "known_zero"
+    }
+    if typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
+        return "known_common"
+    }
+    "known_weak"
+}
+
+pub fn candidate_type_name(cand: CandidateWord) -> str {
+    if cand.user {
+        return "user"
+    }
+    if cand.elongation {
+        return "elongation"
+    }
+    if cand.split {
+        return "split"
+    }
+    if cand.neighbor {
+        return "neighbor"
+    }
+    "plain"
+}
+
 pub fn keep_reason_name(r: KeepReason) -> str {
     match r {
         .Acceptable => "accepted"

@@ -34,6 +34,7 @@ touch or swipe corpus is copied into the repository.
 | `noise_habits_eval.blood` | Report-only deterministic synthetic replay for opt-in adaptive tap noise habits: high-noise training tightens noisy gate decisions, revert counters tighten conservatively and accepted-only counters stay neutral, low-noise parity and protected negatives are preserved, privacy/incognito/no-learning/language/trim/state-load/learned-clear/disable clearing, window/counter bounds and decay, history undo/redo rollback, and debug-only/release-silent logging. Prints stable `noise_habits_eval key=value` lines for legacy and unified modes. |
 | `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences, clean-room protected negatives and expanded context/hard-negative fixtures: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval plus committed v2 context typo fixture parser/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`, `ext_context_v2_split`, `ext_context_v2_tuning`, `ext_negative_eval`, `ext_negative_summary`, `ext_hard_negative_eval`, `ext_hard_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total`, `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`, `ext_scoring_diag` and `ext_nextword_eval key=value` lines. |
 | `scoring_diag.blood` | Bounded counts-only aggregation of debug-only unified scoring events for report-only evaluation: parses `src=autocorrect ev=scoring_decision` and the matching final `ev=decision` gate, then emits `ext_scoring_diag` lines grouped by scope, language, family, deterministic split and outcome. Fields cover candidate counts, accepted gates, context terms and floor/OOV counts, margin and rival pass counts, means and fixed-bucket histograms. No raw word text. |
+| `candidate_score_audit.blood` | Bounded counts-only candidate scoring/filter/final-gate attribution for both legacy and unified reports. Parses debug-only `ev=decision`, `ev=calibration` and `ev=candidate_trace` lines for typo, context, context-v2 typo/negative and protected/hard-negative rows and emits `ext_candidate_score_audit` lines for `dev`/`val`/`devval` splits only. Fixed axes cover final gate, gate family, target candidate trace/winner state, candidate source/type, correction class, typed class/length, shape guard, threshold/evidence/rival pass, score margins/ratios and scoring components. Raw typed, expected and candidate text never enters output. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -929,6 +930,50 @@ production policy change or follow-up policy PR is recommended. These are
 report-only counts; no production default, guard, calibration or ranking
 behavior changes.
 
+### Report-only candidate score/filter/final-gate audit
+
+`candidate_score_audit.blood` adds a counts-only attribution layer across both
+scoring paths without changing production defaults, thresholds, weights or
+ranking. `eval external` captures bounded debug decision, calibration and
+candidate-trace events per evaluated row for isolated typo rows, the generated
+and committed context typo fixtures, protected negatives and hard negatives,
+and emits `ext_candidate_score_audit` lines only for the deterministic `dev`,
+`val` and combined `devval` splits (`test` rows are discarded inside the
+aggregator):
+
+```
+ext_candidate_score_audit lang=... scope=... split=... family=... scoring=... pool=... outcome=... dimension=... bucket=... count=N
+ext_candidate_score_audit_total lang=... scope=... split=... family=... scoring=... pool=... outcome=... rows=N accepted=N
+```
+
+Every row appears under its own family and the `all` family aggregate, and
+under `dev`/`val` plus `devval`. Outcomes use finite names (`exact`,
+`folded_kept`, `folded`, `wrong`, `kept`, `negative_safe`,
+`negative_false_correction`). Dimensions cover `final_gate`, `gate_family`,
+`target_state` (target trace accepted/winner, guard/policy reason or no trace),
+`target_stage`, `source`, `candidate_type` (`plain`, `elongation`, `split`,
+`neighbor`, `user`), `correction_class`, `edits`, `typed_class`,
+`typed_length`, `shape_guard`, `threshold_pass`, `evidence_pass`,
+`rival_pass`, signed `decision_margin`, `margin_ratio`, `rival_ratio`, and
+scoring components. Legacy components are spatial/class cost, evidence,
+confidence and top score; unified components are context term/lift/log-prob,
+spatial, word prior, class prior, personal, feedback, candidate score and typed
+score. Length-dependent threshold and rival adjustments are visible through
+the `typed_length` cross-tab and the ratio buckets; no threshold is tuned by
+this audit. Raw typed, expected and candidate text is used only for local
+matching and never enters emitted lines.
+
+Debug `ev=calibration` and `ev=scoring` lines also carry bounded `typed_class`,
+`cand_type` and (unified) `correction_class` fields so both scoring modes can
+attribute candidate types without changing release logging. The manual
+`evals.yml` workflow (suite `scoring`) saves `autocorrect-scoring-audit-*.log`
+next to the scoring diagnostics, and suite `replays` saves the four
+`legacy|unified` scoring x `legacy|pool` logs as
+`betterkb-autocorrect-score-audit` with compact dev/val totals in the job
+summary. Blood tests in `candidate_score_audit_tests.blood` assert parser
+fields, counts-only output, deterministic ordering, dev/val filtering and
+absence of raw text.
+
 ### Report-only no_candidate coverage baseline
 
 The kept `no_candidate` target-coverage snapshot comes from CI run
@@ -1202,7 +1247,8 @@ gh workflow run evals.yml --ref <branch> -f suite=scoring
   `ext_context_v2_split`, `ext_context_v2_tuning`, `ext_negative_eval`,
   `ext_negative_summary`, `ext_hard_negative_eval`,
   `ext_hard_negative_summary`, `ext_hard_negative_attr`,
-  `ext_hard_negative_attr_summary`, `autocorrect_guard_config`,
+  `ext_hard_negative_attr_summary`, `ext_candidate_score_audit`,
+  `ext_candidate_score_audit_total`, `autocorrect_guard_config`,
   `ext_candidate_audit`, `ext_candidate_pool_eval`, `ext_row_funnel`,
   `ext_row_funnel_summary`, `ext_row_funnel_total`,
   `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`,
@@ -1210,10 +1256,11 @@ gh workflow run evals.yml --ref <branch> -f suite=scoring
   `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
   metric counts/rates, bootstrap CI fields, deterministic split groups and
   counts-only kept-row gate, stage, candidate-probe, winner-trace,
-  morphology-guard, no-candidate target-coverage, absent-target public-source,
-  context-typo, protected-negative, expanded hard-negative and unified scoring diagnostic attribution;
-  the manual `evals.yml` workflow writes them to the job summary and
-  `external-eval.log` (suite `external_q6`, and the `guard` baseline).
+  candidate-score/filter/final-gate, morphology-guard, no-candidate
+  target-coverage, absent-target public-source, context-typo,
+  protected-negative, expanded hard-negative and unified scoring diagnostic
+  attribution; the manual `evals.yml` workflow writes them to the job summary
+  and `external-eval.log` (suite `external_q6`, and the `guard` baseline).
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events

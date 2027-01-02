@@ -155,6 +155,9 @@ jobs:
               if [ "$mode" = "unified" ]; then
                 grep '^ext_scoring_diag' "autocorrect-scoring-${label}.log" > "autocorrect-scoring-diag-${label}.log" || true
               fi
+              grep '^ext_candidate_score_audit' "autocorrect-scoring-${label}.log" > "autocorrect-scoring-audit-${label}.log" || true
+              echo "autocorrect_score_audit_section mode=${mode} variant=${variant} label=${label}"
+              grep -E '^ext_candidate_score_audit_total lang=ru scope=typo split=devval family=all ' "autocorrect-scoring-audit-${label}.log" || true
               for marker in ext_typo_candidate_probe ext_typo_winner_trace; do
                 if grep -q "^${marker}" "autocorrect-scoring-${label}.log"; then
                   echo "ext_attribution_present mode=${mode} variant=${variant} marker=${marker} present=true"
@@ -181,7 +184,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: betterkb-autocorrect-scoring-diag
-          path: autocorrect-scoring-diag-unified-*.log
+          path: |
+            autocorrect-scoring-diag-unified-*.log
+            autocorrect-scoring-audit-*.log
           retention-days: 14
           if-no-files-found: warn
 
@@ -453,6 +458,33 @@ jobs:
             done
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-row-funnel-eval.log
+
+      - name: Autocorrect candidate score audit (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Autocorrect candidate score audit (report-only)"
+            echo '```'
+            for scoring in legacy unified; do
+              for pool in legacy pool; do
+                grep '^ext_candidate_score_audit' "autocorrect-pool-${scoring}-${pool}.log" > "autocorrect-score-audit-${scoring}-${pool}.log" || true
+                echo "autocorrect_score_audit_section scoring=${scoring} pool=${pool}"
+                grep -E '^ext_candidate_score_audit_total lang=(ru|en) scope=(typo|context|context_v2|negative|hard_negative) split=devval family=all ' "autocorrect-score-audit-${scoring}-${pool}.log" || true
+              done
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-score-audit-eval.log
+
+      - name: Upload autocorrect candidate score audit diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-autocorrect-score-audit
+          path: |
+            autocorrect-score-audit-*.log
+            autocorrect-score-audit-eval.log
+          retention-days: 14
+          if-no-files-found: warn
 
 
   latency:
