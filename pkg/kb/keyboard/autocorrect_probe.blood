@@ -42,7 +42,7 @@ fn probe_target_matches(c: CorrectCandidate, target_lc: str, display_lc: str) ->
 
 fn probe_find_target(candidates: Vec<CorrectCandidate>, target_lc: str, display_lc: str) -> Option<CorrectCandidate> {
     for c in candidates {
-        if probe_target_matches(c, target_lc.clone(), display_lc.clone()) {
+        if probe_target_matches(c, target_lc, display_lc) {
             return .Some(c.clone())
         }
     }
