@@ -183,7 +183,7 @@ test "tap bias observation honors learning policy and logs bounded diagnostics" 
         tb_type_offsets(mut policy, "hello", 0.25, 0.0)
         let _ = kb.keyboard.tap_key(mut policy, "space")
         assert policy.tap_bias.samples == 5
-        kb.keyboard.set_input(mut policy, 1 | 16777216, 0, 0)
+        kb.keyboard.set_input(mut policy, 1, 0, 16777216)
         assert !policy.allows_learning
         assert policy.tap_bias.samples == 0
         let policy_log = policy.log.drain_text()
