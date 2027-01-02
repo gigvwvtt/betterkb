@@ -85,6 +85,8 @@ test "logged follow-up блять stays typed with gate metric and recall" {
         assert log.contains("typed=\"блять\"")
         assert log.contains("accepted=false")
         assert log.contains("gate=\"short_length_edit\"")
+        assert log.contains("pipeline=\"policy\"")
+        assert log.contains("stage=\"policy_reject\"")
         let metrics = k.log.metrics_snapshot()
         assert metrics.contains("metric name=autocorrect.guard.short_length_edit count=1")
 
@@ -122,6 +124,8 @@ test "logged follow-up побрльше reaches low-rank same-length neighbor" {
         assert log.contains("cand=\"побольше\"")
         assert log.contains("accepted=true")
         assert log.contains("gate=\"same_length_neighbor\"")
+        assert log.contains("pipeline=\"commit\"")
+        assert log.contains("stage=\"neighbor\"")
         let metrics = k.log.metrics_snapshot()
         assert metrics.contains("metric name=autocorrect.neighbor_search count=1")
         assert metrics.contains("metric name=autocorrect.neighbor_search.accepted count=1")

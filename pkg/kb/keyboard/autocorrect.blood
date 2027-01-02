@@ -315,7 +315,7 @@ fn log_word_count(k: Keyboard, word: str) -> u64 {
     }
 }
 
-priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u64, maxd: u64, cand: str, cand_count: u64, cost: u64, accepted: bool, reason: str) {
+priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u64, maxd: u64, cand: str, cand_count: u64, cost: u64, accepted: bool, reason: str, pipeline: str, stage: str) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -329,6 +329,8 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
         kb.logging.uint("cost", cost),
         kb.logging.flag("accepted", accepted),
         kb.logging.text("gate", reason),
+        kb.logging.text("pipeline", pipeline),
+        kb.logging.text("stage", stage),
         kb.logging.text("lang", k.lang.code()),
         kb.logging.uint("blocked", k.blocked.set.len()),
         kb.logging.text("feature_profile", detect_autocorrect_profile(k.tuning.features)),
@@ -665,7 +667,7 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
         } else {
             "known_common"
         }
-        log_autocorrect(mut k, word, true, typed.count, maxd, "", 0, 0, false, reason)
+        log_autocorrect(mut k, word, true, typed.count, maxd, "", 0, 0, false, reason, "hard_guard", "known_guard")
         return false
     }
     if typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
@@ -678,7 +680,7 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
     let picked = pick_correction(mut k, typed, lc, candidates, true, log_on, context_before, .Confidence)
     match picked.best {
         .Some(best) => {
-            log_autocorrect(mut k, word, true, typed.count, maxd, best.word, best.count, best.cost, true, "known_rare")
+            log_autocorrect(mut k, word, true, typed.count, maxd, best.word, best.count, best.cost, true, "known_rare", "commit", "known_rare")
             apply_correction(mut k, start, end, word, lc, best.word, false, "")
         }
         .None => {
@@ -686,7 +688,7 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
             if picked.last_reason == .KnownMorphKept && kb.logging.Log.wants(k.log, .Debug) {
                 kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph_known_keep")
             }
-            log_autocorrect(mut k, word, true, typed.count, maxd, picked.last_word, picked.last_count, picked.last_cost, false, reason)
+            log_autocorrect(mut k, word, true, typed.count, maxd, picked.last_word, picked.last_count, picked.last_cost, false, reason, "policy", "known_keep")
             false
         }
     }
@@ -713,14 +715,14 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             .None => return false
         }
         let count = if log_on { log_word_count(k, best) } else { 0 }
-        log_autocorrect(mut k, word, false, 0, maxd1, best, count, 0, true, "typed_choice")
+        log_autocorrect(mut k, word, false, 0, maxd1, best, count, 0, true, "typed_choice", "commit", "learned_choice")
         return apply_correction(mut k, start, end, word, lc, best, true, context_before)
     }
     let morph = morphology_guard(k, lc)
     if morph.protected && morph.reason != .Inflection {
         log_morph_feature(mut k, morph)
         log_morph_guard_block(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), "", false)
-        log_autocorrect(mut k, word, false, 0, maxd1, "", 0, 0, false, "morphology_guard")
+        log_autocorrect(mut k, word, false, 0, maxd1, "", 0, 0, false, "morphology_guard", "hard_guard", "morph_early")
         return false
     }
     let typed = typed_word(k, lc)
@@ -736,6 +738,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let mut_context_resolved = p1.context_resolved
     let mut_maxd = maxd1
     let mut_gate = "fuzzy"
+    let mut_stage = "tier1"
     let tier1_gate = keep_reason_name(p1.last_reason)
     let deep_attempted = false
     let deep_hits: u64 = 0
@@ -774,6 +777,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 mut_cost = pd.last_cost
                 mut_accepted = pd.accepted
                 mut_context_resolved = pd.context_resolved
+                mut_stage = "deep"
             }
             let deep_word = match mut_best {
                 .Some(b) => b.word.clone(),
@@ -809,6 +813,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             mut_accepted = ps.accepted
             mut_context_resolved = ps.context_resolved
             mut_gate = "split"
+            mut_stage = "split"
         } else if split_hits > 0 && !fallback_keeps_prior_reason(mut_reason) {
             mut_reason = ps.last_reason
             mut_word = split_last_word.clone()
@@ -851,6 +856,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             mut_accepted = pn.accepted
             mut_context_resolved = pn.context_resolved
             mut_gate = "same_length_neighbor"
+            mut_stage = "neighbor"
         } else if neighbor_hits > 0 && !fallback_keeps_prior_reason(mut_reason) {
             mut_reason = pn.last_reason
             mut_word = neighbor_last_word.clone()
@@ -885,6 +891,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         mut_maxd = 3
         if mut_best is .Some(_) {
             mut_gate = "fuzzy"
+            mut_stage = "tier2"
         }
     }
     log_stage_trace(mut k, StageTrace {
@@ -908,7 +915,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             if morph.protected && !morphology_allows_correction(k, lc, best.lc, morph) {
                 log_morph_feature(mut k, morph)
                 log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true)
-                log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard")
+                log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
                 return false
             }
             let mut_chosen = best.clone()
@@ -952,7 +959,13 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             } else {
                 mut_gate
             }
-            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, accepted_gate)
+            let accepted_stage = if mut_context_resolved {
+                "context_resolved"
+            } else {
+                mut_stage
+            }
+            let accepted_pipeline = if mut_context_resolved { "ranking" } else { "commit" }
+            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, accepted_gate, accepted_pipeline, accepted_stage)
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
@@ -961,7 +974,23 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 log_morph_guard_block(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), "", false)
             }
             let reason = if morph.protected { "morphology_guard" } else { keep_reason_name(mut_reason) }
-            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, reason)
+            let keep_pipeline = if morph.protected {
+                "hard_guard"
+            } else if reason == "no_candidate" {
+                "candidate_generation"
+            } else {
+                "policy"
+            }
+            let keep_stage = if morph.protected {
+                "morph_no_candidate"
+            } else if reason == "no_candidate" {
+                "no_candidate"
+            } else if reason == "feature_disabled" {
+                "feature_disabled"
+            } else {
+                "policy_reject"
+            }
+            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, reason, keep_pipeline, keep_stage)
             false
         }
     }
@@ -1007,35 +1036,35 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
             let morph = morphology_guard(k, lc)
             if morph.protected {
                 log_morph_feature(mut k, morph)
-                log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, kb.morphology.reason_name(morph.reason))
+                log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, kb.morphology.reason_name(morph.reason), "hard_guard", "shape_morph_guard")
                 return false
             }
         }
-        log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, keep_reason_name(shape))
+        log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, keep_reason_name(shape), "precheck", "shape_guard")
         return false
     }
     let wlen = kb.text.char_count(lc)
     if wlen == 0 {
-        log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "empty")
+        log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "empty", "precheck", "empty")
         return false
     }
     let known = dict_contains(k, lc)
     if is_user_fixed(k, lc) {
-        log_autocorrect(mut k, word, known, log_word_count(k, lc), autocorrect_max_dist(wlen), "", 0, 0, false, "user_kept")
+        log_autocorrect(mut k, word, known, log_word_count(k, lc), autocorrect_max_dist(wlen), "", 0, 0, false, "user_kept", "precheck", "user_kept")
         return false
     }
     if k.settings.typo_guard && wlen <= 1 {
-        log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "typo_guard")
+        log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "typo_guard", "precheck", "typo_guard")
         return false
     }
     if touches_url_or_path(k, start, end) {
-        log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "url_or_path")
+        log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "url_or_path", "precheck", "url_or_path")
         return false
     }
     let gate = spatial_gate_eval(k, word)
     log_tap_bias_gate(mut k, word, gate)
     if !gate.allowed {
-        log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "spatial_gate")
+        log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "spatial_gate", "precheck", "spatial_gate")
         return false
     }
     let context_before = kb.text.char_slice(k.editor.text, 0, start)

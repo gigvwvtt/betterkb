@@ -29,7 +29,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe for kept spelling rows with an in-dictionary target, hard-guard morphology attribution and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe for kept spelling rows with an in-dictionary target, hard-guard morphology attribution and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -125,6 +125,30 @@ groups and sentences for next-word metrics. Typo groups are `all`,
 OOV-context, generic fallback, odd-low, source mix).
 
 Kept typo rows also report counts-only attribution for groups `all`,
+`kind:spelling` and `kind:yo`. Every typo row is first partitioned by whether
+its expected target exists in the active production dictionary. The
+target-present rows are the primary autocorrect algorithm-quality denominator;
+target-absent rows cannot be corrected from the active dictionary and are
+reported separately as dictionary/source coverage debt.
+`ext_typo_partition_eval` lines emit `total_rows`/`total_corrected`/
+`total_kept`/`total_wrong`, `present_rows` with `present_corrected`,
+`present_kept`, `present_wrong`, `present_corrected_rate`, `present_kept_rate`,
+`present_wrong_rate`, `present_folded_ok` and `present_folded_ok_rate`, then
+`absent_rows` with `absent_corrected`/`absent_kept`/`absent_wrong` and absent
+source counts `absent_lexicon_exact`, `absent_lexicon_folded`,
+`absent_morph_rule`, `absent_q6_only`, `absent_q6_vocab`, `absent_any_public`
+and `absent_none`. Disposition counts partition the same absent rows:
+`absent_disposition_lexicon` (explicit or folded open lexicon entry),
+`absent_disposition_morphology` (morphology rule/stem derived),
+`absent_disposition_source_decision` (Q6 vocabulary only, needs a public-source
+decision) and `absent_disposition_scope_or_new_source` (no public evidence).
+Invariants: present and absent rows sum to `total_rows`; present and absent
+corrected/kept/wrong each sum to the matching total; each side's
+corrected/kept/wrong sums to its row count; absent source categories and
+dispositions each sum to `absent_rows`. `ext_typo_pipeline_eval` lines report
+counts-only `outcome` (`corrected`/`kept`/`wrong`), `target`
+(`present`/`absent`), `pipeline` (`precheck`/`hard_guard`/`candidate_generation`/
+`policy`/`ranking`/`commit`), `stage`, `gate` and `count` for groups `all`,
 `kind:spelling` and `kind:yo`. `ext_typo_gate_eval` lines carry the final
 `gate` and `count` per kept row; `ext_typo_stage_eval` lines carry the
 candidate search `stage` (`tier1`, `deep`, `split`, `neighbor`, `tier2`),
@@ -480,7 +504,8 @@ third-party corpus data for normal PR checks.
   check job.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
-- External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
+- External eval: `eval external` prints `ext_typo_eval`,
+  `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`,
   `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`,
   `ext_typo_coverage_eval`, `ext_typo_absent_source_eval` and `ext_nextword_eval`
   lines with fixture
