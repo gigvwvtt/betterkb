@@ -1,0 +1,210 @@
+namespace kb.keyboard
+
+// Opt-in autocorrect safety guard tests: default-off behavior, bounded
+// decision rules, structured debug logs and release silence.
+
+fn safety_guard_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+test "safety guard presets validate normalize and reject uncertain oov decisions" {
+    assert autocorrect_guard_valid("off")
+    assert autocorrect_guard_valid("OOV_RATIO_1_25")
+    assert autocorrect_guard_valid("oov_ratio_1_5")
+    assert autocorrect_guard_valid("oov_rival_2")
+    assert autocorrect_guard_valid("oov_rival_4")
+    assert !autocorrect_guard_valid("ratio_10")
+    assert autocorrect_guard_normalize(" OOV_RATIO_1_5 ") == "oov_ratio_1_5"
+    assert autocorrect_guard_normalize("bogus") == "off"
+    assert keep_reason_name(.SafetyGuard) == "safety_guard"
+
+    let input = empty_safety_guard_input()
+    input.mode = "unified"
+    input.source = "tier1"
+    input.typed_known = false
+    input.edits = 1u64
+    input.margin = 0.31
+    input.threshold = 0.30
+    input.has_runner = true
+    input.rival_gap = 0.15
+    input.rival_floor = 0.10
+    input.context_terms = true
+    input.context_delta = 0.2
+    input.spatial = -0.1
+
+    let off = autocorrect_guard_reject("off", input.clone())
+    assert !off.0 && off.1 == "off"
+    let known = input.clone()
+    known.typed_known = true
+    let known_decision = autocorrect_guard_reject("oov_ratio_1_5", known)
+    assert !known_decision.0 && known_decision.1 == "known_skip"
+
+    let ratio_125 = autocorrect_guard_reject("oov_ratio_1_25", input.clone())
+    assert ratio_125.0 && ratio_125.1 == "ratio_floor"
+    let ratio_125_pass = input.clone()
+    ratio_125_pass.margin = 0.38
+    let pass = autocorrect_guard_reject("oov_ratio_1_25", ratio_125_pass)
+    assert !pass.0 && pass.1 == "ratio_pass"
+
+    let ratio_15 = autocorrect_guard_reject("oov_ratio_1_5", input.clone())
+    assert ratio_15.0 && ratio_15.1 == "ratio_floor"
+    let ratio_15_pass = input.clone()
+    ratio_15_pass.margin = 0.46
+    let pass_15 = autocorrect_guard_reject("oov_ratio_1_5", ratio_15_pass)
+    assert !pass_15.0 && pass_15.1 == "ratio_pass"
+
+    let rival_2 = autocorrect_guard_reject("oov_rival_2", input.clone())
+    assert rival_2.0 && rival_2.1 == "rival_floor"
+    let rival_2_pass = input.clone()
+    rival_2_pass.rival_gap = 0.25
+    let pass_2 = autocorrect_guard_reject("oov_rival_2", rival_2_pass)
+    assert !pass_2.0 && pass_2.1 == "rival_pass"
+
+    let rival_4 = autocorrect_guard_reject("oov_rival_4", input.clone())
+    assert rival_4.0 && rival_4.1 == "rival_floor"
+    let rival_4_pass = input.clone()
+    rival_4_pass.rival_gap = 0.45
+    let pass_4 = autocorrect_guard_reject("oov_rival_4", rival_4_pass)
+    assert !pass_4.0 && pass_4.1 == "rival_pass"
+
+    let no_runner = input.clone()
+    no_runner.has_runner = false
+    let no_runner_decision = autocorrect_guard_reject("oov_rival_2", no_runner)
+    assert !no_runner_decision.0 && no_runner_decision.1 == "no_runner"
+    let no_threshold = input.clone()
+    no_threshold.threshold = 0.0
+    let no_threshold_decision = autocorrect_guard_reject("oov_ratio_1_25", no_threshold)
+    assert !no_threshold_decision.0 && no_threshold_decision.1 == "no_threshold"
+    let unknown = autocorrect_guard_reject("mystery", input)
+    assert !unknown.0 && unknown.1 == "unknown_guard"
+}
+
+test "safety guard logs decisions fields and increments bounded metrics" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", safety_guard_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        let input = empty_safety_guard_input()
+        input.mode = "unified"
+        input.source = "tier1"
+        input.typed_known = false
+        input.edits = 1u64
+        input.margin = 0.31
+        input.threshold = 0.30
+        input.has_runner = true
+        input.rival_gap = 0.15
+        input.rival_floor = 0.10
+        input.context_terms = true
+        input.context_delta = 0.2
+        input.spatial = -0.1
+        let rejected = apply_safety_guard(mut k, "oov_ratio_1_5", input.clone())
+        assert rejected
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=safety_guard")
+        assert log.contains("guard=\"oov_ratio_1_5\"")
+        assert log.contains("mode=\"unified\"")
+        assert log.contains("source=\"tier1\"")
+        assert log.contains("typed_known=false")
+        assert log.contains("edits=1")
+        assert log.contains("margin=0.31")
+        assert log.contains("threshold=0.30")
+        assert log.contains("margin_ratio=")
+        assert log.contains("rival_ratio=")
+        assert log.contains("rejected=true")
+        assert log.contains("reason=\"ratio_floor\"")
+        assert log.contains("lang=\"ru\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.safety_guard.checked count=1")
+        assert metrics.contains("metric name=autocorrect.safety_guard.rejected count=1")
+        assert !metrics.contains("autocorrect.safety_guard.passed")
+
+        let passing = input.clone()
+        passing.margin = 0.80
+        let rejected2 = apply_safety_guard(mut k, "oov_ratio_1_5", passing)
+        assert !rejected2
+        let log2 = k.log.drain_text()
+        assert log2.contains("rejected=false")
+        assert log2.contains("reason=\"ratio_pass\"")
+        let metrics2 = k.log.metrics_snapshot()
+        assert metrics2.contains("metric name=autocorrect.safety_guard.checked count=2")
+        assert metrics2.contains("metric name=autocorrect.safety_guard.rejected count=1")
+        assert metrics2.contains("metric name=autocorrect.safety_guard.passed count=1")
+    }
+}
+
+test "safety guard hooks legacy and unified accepted decisions" {
+    provide { std.sys.Host } {
+        let legacy = kb.keyboard.load("fixtures/mini", safety_guard_settings())?
+        kb.keyboard.set_language(mut legacy, .Ru)
+        kb.keyboard.set_incognito(mut legacy, true)
+        legacy.autocorrect_guard = "oov_ratio_1_25"
+        kb.keyboard.enable_log(mut legacy, .Debug, 4096)
+        legacy.editor.set_text("превет")
+        let _ = kb.keyboard.commit_current_word(mut legacy)
+        let legacy_log = legacy.log.drain_text()
+        assert legacy_log.contains("src=autocorrect ev=safety_guard")
+        assert legacy_log.contains("mode=\"legacy\"")
+        assert legacy_log.contains("guard=\"oov_ratio_1_25\"")
+        assert legacy_log.contains("typed_known=false")
+        assert legacy.log.metrics_snapshot().contains("metric name=autocorrect.safety_guard.checked count=1")
+        if legacy.editor.text == "превет" {
+            assert legacy_log.contains("rejected=true")
+            assert legacy_log.contains("gate=\"safety_guard\"")
+        } else {
+            assert legacy.editor.text == "привет"
+            assert legacy_log.contains("rejected=false")
+        }
+
+        let unified = kb.keyboard.load("fixtures/mini", safety_guard_settings())?
+        kb.keyboard.set_language(mut unified, .Ru)
+        kb.keyboard.set_incognito(mut unified, true)
+        unified.autocorrect_scoring = .Unified
+        unified.autocorrect_guard = "oov_ratio_1_25"
+        kb.keyboard.enable_log(mut unified, .Debug, 4096)
+        unified.editor.set_text("превет")
+        let _ = kb.keyboard.commit_current_word(mut unified)
+        let unified_log = unified.log.drain_text()
+        assert unified_log.contains("src=autocorrect ev=safety_guard")
+        assert unified_log.contains("mode=\"unified\"")
+        assert unified_log.contains("guard=\"oov_ratio_1_25\"")
+        assert unified.log.metrics_snapshot().contains("metric name=autocorrect.safety_guard.checked count=1")
+        if unified.editor.text == "превет" {
+            assert unified_log.contains("rejected=true")
+            assert unified_log.contains("gate=\"safety_guard\"")
+        } else {
+            assert unified.editor.text == "привет"
+            assert unified_log.contains("rejected=false")
+        }
+    }
+}
+
+test "safety guard stays off by default and silent without logging" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", safety_guard_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        assert k.autocorrect_guard == "off"
+        assert !autocorrect_guard_active(k)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        k.editor.set_text("превет")
+        let changed = kb.keyboard.commit_current_word(mut k)
+        assert changed && k.editor.text == "привет"
+        let log = k.log.drain_text()
+        assert !log.contains("ev=safety_guard")
+        assert !k.log.metrics_snapshot().contains("autocorrect.safety_guard")
+
+        let silent = kb.keyboard.load("fixtures/mini", safety_guard_settings())?
+        kb.keyboard.set_language(mut silent, .Ru)
+        kb.keyboard.set_incognito(mut silent, true)
+        silent.autocorrect_guard = "oov_ratio_1_5"
+        let input = empty_safety_guard_input()
+        input.margin = 0.31
+        input.threshold = 0.30
+        assert apply_safety_guard(mut silent, "oov_ratio_1_5", input)
+        assert silent.log.pending() == 0
+        assert silent.log.metrics_snapshot().is_empty()
+    }
+}

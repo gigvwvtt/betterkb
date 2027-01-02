@@ -75,8 +75,8 @@ pkg/kb/
                prediction, context_fix, previous_word, typing, autocorrect,
                tap_bias, tap_geometry, noise_habits, autocorrect_scoring,
                autocorrect_policy, autocorrect_costs, autocorrect_guards,
-               autocorrect_prefix, autocorrect_morphology, autocorrect_phrases,
-               autocorrect_search,
+               autocorrect_safety_guard, autocorrect_prefix, autocorrect_morphology,
+               autocorrect_phrases, autocorrect_search,
                row_rules, editing, gestures, picker, dictionary_ops,
                blocked_sync, learning, autolearn_store, history, clipboard, preferences
   emoji/       emoji
@@ -85,6 +85,7 @@ pkg/kb/
                swipe_scorecard, spatial_noise_eval, noise_sweep, tap_bias_eval,
                tap_geometry_eval, noise_habits_eval,
                heldout_corpus, nextword_eval, morphology_cases,
+               hard_negative_attr,
                unified_scorecard, timing, golden, golden_snapshots,
                fixtures/
   public_pack/ public_pack, generate, authored_data

@@ -303,8 +303,14 @@ an `ext_negative_summary`. The expanded hard-negative fixtures
 `hard_negatives_ru.tsv` and `hard_negatives_en.tsv` (940 rows each, eight
 categories including `distractor` and `injected`, every row with deterministic
 split metadata) emit `ext_hard_negative_eval` with the same fields and
-`ext_hard_negative_summary`. No raw word or sentence text appears in these
-lines, and the original protected-negative files and hashes are unchanged.
+`ext_hard_negative_summary`. They also emit counts-only
+`ext_hard_negative_attr` and `ext_hard_negative_attr_summary` lines for dev and
+val false corrections, bucketed by the debug decision, scoring, calibration,
+context and tap-bias fields (`source`, `edits`, `typed_oov`, `class`,
+`length`, `context`, `tap`, `prior`, `spatial`, `decision_margin`, `rival`)
+with category scopes `all` and `injected`. No raw word or sentence text appears
+in these lines, the test split is excluded from attribution output, and the
+original protected-negative files and hashes are unchanged.
 
 The suite is report-only: tests assert runner success, determinism, parser
 counts and metric bounds, not a quality floor.
@@ -386,6 +392,37 @@ protected-negative summaries, appends them and timing lines to
 rows (dev/val typo families) into the job log. Tuning uses only the `dev` and
 `val` splits; the `test` split is excluded from the tuning summary and stays a
 final check.
+
+### Hard-negative attribution and opt-in safety guard experiment
+
+`pkg/kb/keyboard/autocorrect_safety_guard.blood` adds an opt-in, default-off
+guard applied after the existing legacy or unified acceptance decision for OOV
+typed tokens. `Keyboard.autocorrect_guard` defaults to `off`;
+`eval external --autocorrect-guard NAME` accepts `off`, `oov_ratio_1_25`,
+`oov_ratio_1_5`, `oov_rival_2` and `oov_rival_4`. The ratio presets require
+the accepted decision margin to reach `1.25` or `1.5` times the applicable
+confidence/threshold floor. The rival presets require the accepted top-vs-runner
+gap to reach `2` or `4` times the applicable rival floor when a runner exists.
+Known typed words, missing runners and non-positive floors skip the guard.
+A rejection keeps the typed word with `gate="safety_guard"` and stops fallback
+candidate stages so the kept decision is terminal. The guard does not change
+scoring weights and is not enabled by production defaults. `eval external`
+records an explicit selection on `autocorrect_guard_config`.
+
+`eval external` captures bounded debug decision lines while replaying hard
+negatives and emits only counts-only `ext_hard_negative_attr` rows plus
+`ext_hard_negative_attr_summary` (split `dev`, `val`, and aggregate `devval`)
+for false corrections. `pkg/kb/eval/hard_negative_attr.blood` parses legacy
+calibration and unified scoring decisions into fixed feature buckets and
+never prints typed or candidate text. Only `dev` and `val` rows leave the
+evaluator; `test` rows are rejected there. The CI `Autocorrect safety guard
+experiment (report-only)` step runs each preset in both scoring modes and
+writes compact dev/val negative, context-v2 and isolated-typo comparisons to
+`autocorrect-guard-eval.log`; `Hard-negative attribution baseline` writes the
+baseline counts to `hard-negative-attr-eval.log`. Both files are uploaded as
+`betterkb-autocorrect-guard-diag`. The guard is kept only if the dev/val hard
+negatives improve without losing isolated-typo or context-v2 recall; otherwise
+the attribution stays report-only and the guard experiment is removed.
 
 ### Candidate-generator recall audit and bounded candidate pool (opt-in)
 
@@ -1148,12 +1185,13 @@ third-party corpus data for normal PR checks.
   `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`,
   `ext_context_v2_split`, `ext_context_v2_tuning`, `ext_negative_eval`,
   `ext_negative_summary`, `ext_hard_negative_eval`,
-  `ext_hard_negative_summary`, `ext_candidate_audit`,
-  `ext_candidate_pool_eval`, `ext_row_funnel`, `ext_row_funnel_summary`,
-  `ext_row_funnel_total`, `ext_autocorrect_scoring_eval`,
-  `ext_autocorrect_scoring_split_eval`, `ext_scoring_diag`,
-  `autocorrect_scoring_variant_params` and `ext_nextword_eval` lines with
-  fixture bytes/SHA-256, input/skip counters,
+  `ext_hard_negative_summary`, `ext_hard_negative_attr`,
+  `ext_hard_negative_attr_summary`, `autocorrect_guard_config`,
+  `ext_candidate_audit`, `ext_candidate_pool_eval`, `ext_row_funnel`,
+  `ext_row_funnel_summary`, `ext_row_funnel_total`,
+  `ext_autocorrect_scoring_eval`, `ext_autocorrect_scoring_split_eval`,
+  `ext_scoring_diag`, `autocorrect_scoring_variant_params` and
+  `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
   metric counts/rates, bootstrap CI fields, deterministic split groups and
   counts-only kept-row gate, stage, candidate-probe, winner-trace,
   morphology-guard, no-candidate target-coverage, absent-target public-source,

@@ -221,6 +221,7 @@ pub struct ExtNegativeReport {
     pub scoring_mode: str
     pub pool_mode: str
     pub funnel_counts: Vec<ExtRowFunnelCount>
+    pub hard_attr: Vec<ExtHardNegAttrSample>
 }
 
 pub struct ExtContextCase {
@@ -4305,10 +4306,23 @@ pub fn load_ext_negative_fixture(path: str) -> (Vec<ExtNegativeCase>, ExtParseSt
 }
 
 pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, existing: Vec<kb.eval.EvalCase>) -> ExtNegativeReport {
+    evaluate_ext_negatives_capture(mut k, lang, cases, existing, false)
+}
+
+pub fn evaluate_ext_hard_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>) -> ExtNegativeReport {
+    let no_existing: Vec<kb.eval.EvalCase> = []
+    evaluate_ext_negatives_capture(mut k, lang, cases, no_existing, true)
+}
+
+fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, existing: Vec<kb.eval.EvalCase>, capture_attr: bool) -> ExtNegativeReport {
     let scoring_mode = kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring)
     let pool_mode = ext_pool_mode_name(k.autocorrect_pool)
     let counts: Map<str, u64> = Map.new()
     let funnel_counts: Map<str, u64> = Map.new()
+    let hard_attr: Vec<ExtHardNegAttrSample> = []
+    if capture_attr {
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+    }
     let total_rows: u64 = 0
     let kept_total: u64 = 0
     let false_total: u64 = 0
@@ -4329,6 +4343,12 @@ pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec
         kept_total += kept
         false_total += false_correction
         let split = ext_word_split(lang, c.category.clone(), c.word.clone())
+        if capture_attr {
+            let lines = k.log.drain_lines()
+            if false_correction == 1u64 && (split == "dev" || split == "val") {
+                hard_attr.push(ext_hard_neg_attr_sample_from_lines(lines, lang.clone(), c.category.clone(), split.clone(), scoring_mode.clone(), pool_mode.clone()))
+            }
+        }
         let outcome = if kept == 1u64 { "negative_safe" } else { "negative_unsafe" }
         let signals = ext_funnel_signals_empty(outcome)
         let cls = ext_row_funnel_classify(signals)
@@ -4386,6 +4406,9 @@ pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec
             rule_of_three_upper: rule3
         })
     }
+    if capture_attr {
+        kb.keyboard.disable_log(mut k)
+    }
     ExtNegativeReport {
         rows: rows
         total_rows: total_rows
@@ -4397,6 +4420,7 @@ pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec
         scoring_mode: scoring_mode.clone()
         pool_mode: pool_mode.clone()
         funnel_counts: ext_row_funnel_rows_from_map(funnel_counts)
+        hard_attr: hard_attr
     }
 }
 
@@ -5231,5 +5255,6 @@ pub fn ext_hard_negative_report_lines(lang: str, report: ExtNegativeReport, sha2
         out.push("ext_hard_negative_eval lang=${row.lang} group=${row.group} split=${row.split} category=${row.category} rows=${row.rows} kept=${row.kept} false_corrections=${row.false_corrections} rate=${ext_fixed(row.rate)} ci_low=${ext_fixed(row.ci_low)} ci_high=${ext_fixed(row.ci_high)} rule_of_three_upper=${ext_fixed(row.rule_of_three_upper)}\n")
     }
     out.push("ext_hard_negative_summary lang=${lang} fixture_sha256=${sha256} bytes=${bytes} rows=${report.total_rows} kept=${report.kept} false_corrections=${report.false_corrections}\n")
+    out.push(ext_hard_negative_attr_lines(lang, report.hard_attr))
     out
 }

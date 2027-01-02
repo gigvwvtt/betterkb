@@ -1171,7 +1171,38 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             rival_rejected = true
         }
     }
-    let final_reason: KeepReason = if proper_rejected {
+    let guard_rejected = false
+    if final_best is .Some(_) && kb.keyboard.autocorrect_guard_active(k) {
+        match final_best.clone() {
+            .Some(top) => {
+                let guard_input = kb.keyboard.empty_safety_guard_input()
+                guard_input.mode = "unified"
+                guard_input.source = source.clone()
+                guard_input.typed_known = typed.known
+                guard_input.edits = kb.keyboard.plain_edit_count(typed_lc.clone(), top.lc.clone())
+                guard_input.margin = final_score.delta
+                guard_input.threshold = final_score.threshold
+                guard_input.has_runner = runner is .Some(_)
+                guard_input.rival_gap = if guard_input.has_runner { final_score.total - runner_score } else { 0.0 }
+                guard_input.rival_floor = final_score.rival_margin
+                guard_input.context_terms = ctx.context_terms
+                guard_input.context_delta = final_score.ctx_term - ctx.typed_ctx_term
+                guard_input.spatial = final_score.spatial_term
+                let guard_name = k.autocorrect_guard.clone()
+                if kb.keyboard.apply_safety_guard(mut k, guard_name, guard_input) {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                    final_best = .None
+                    guard_rejected = true
+                }
+            }
+            .None => {}
+        }
+    }
+    let final_reason: KeepReason = if guard_rejected {
+        KeepReason.SafetyGuard
+    } else if proper_rejected {
         KeepReason.ProperLikeOov
     } else if short_rejected {
         KeepReason.ShortLengthEdit
