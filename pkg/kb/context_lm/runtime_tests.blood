@@ -590,7 +590,26 @@ priv fn rt_ref_valid_id(m: BkLmModel, id: u32) -> bool {
     i < m.words.len() && i < m.unigrams.len()
 }
 
+priv fn rt_ref_class_id(m: BkLmModel, id: u32) -> u8 {
+    let i = id.to_u64()
+    if i < m.classes.word_classes.len() {
+        m.classes.word_classes[i]
+    } else {
+        CLASS_SPECIAL
+    }
+}
+
+priv fn rt_ref_class_ready(m: BkLmModel) -> bool {
+    m.classes.class_count == CLASS_COUNT
+        && m.classes.unigram_costs_q8.len() == CLASS_COUNT
+        && m.classes.bigram_costs_q8.len() == CLASS_COUNT * CLASS_COUNT
+        && m.classes.trigram_costs_q8.len() == CLASS_COUNT * CLASS_COUNT * CLASS_COUNT
+        && m.classes.weight_bigram_q8 > 0u8
+        && m.classes.weight_trigram_q8 > 0u8
+}
+
 priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, candidate: Option<u32>) -> ScoreComponents {
+    let class_ready = rt_ref_class_ready(m)
     let known = match candidate {
         .Some(id) => rt_ref_valid_id(m, id),
         .None => false,
@@ -609,17 +628,53 @@ priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, c
         0.0
     }
     let cand_flags: u8 = if known { m.unigrams[cand_id.to_u64()].flags } else { 0u8 }
+    let cand_class: u8 = if class_ready {
+        if known { rt_ref_class_id(m, cand_id) } else { 0u8 }
+    } else {
+        CLASS_SPECIAL
+    }
+    let within: f64 = if class_ready && known {
+        let pc = decode_class_cost_probability(m.classes.unigram_costs_q8[cand_class.to_u64()])
+        if pc <= 0.0 {
+            0.0
+        } else {
+            let r = p1 / pc
+            if r > 1.0 { 1.0 } else if r < 0.0 { 0.0 } else { r }
+        }
+    } else if class_ready {
+        0.0
+    } else {
+        1.0
+    }
+    let mu2 = if class_ready { m.classes.weight_bigram_q8.to_f64() / 255.0 } else { 0.0 }
+    let mu3 = if class_ready { m.classes.weight_trigram_q8.to_f64() / 255.0 } else { 0.0 }
     let ctx1 = match prev1 {
         .Some(id) => if rt_ref_valid_id(m, id) { id } else if rt_ref_valid_id(m, UNK_ID) { UNK_ID } else if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
         .None => if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
     }
     let bo1 = if rt_ref_valid_id(m, ctx1) { m.unigrams[ctx1.to_u64()].backoff_q8 } else { 255u8 }
-    let brow = rt_ref_find_bigram_row(m, ctx1)
-    let mut_bigram_row = brow >= 0
+    let c_prev1: u8 = if class_ready { rt_ref_class_id(m, ctx1) } else { CLASS_SPECIAL }
+    let pcls2: f64 = if class_ready {
+        let idx = c_prev1.to_u64() * CLASS_COUNT + cand_class.to_u64()
+        decode_class_cost_probability(m.classes.bigram_costs_q8[idx])
+    } else {
+        0.0
+    }
+    let b2lower = if class_ready && known {
+        mu2 * pcls2 * within + (1.0 - mu2) * p1
+    } else {
+        p1
+    }
+    let mut_bigram_row = false
     let mut_bigram_direct = false
     let mut_bigram_backoff = 255u8
     let mut_p2 = p1
     let mut_bigram_layer = if p1 > 0.0 { LAYER_UNIGRAM } else { LAYER_NONE }
+    let mut_class_applied = false
+    let mut_class_backoff: f64 = 0.0
+    let mut_class_within: f64 = if class_ready && known { within } else { 0.0 }
+    let brow = rt_ref_find_bigram_row(m, ctx1)
+    mut_bigram_row = brow >= 0
     if mut_bigram_row && known {
         let ri = brow.to_u64()
         let ci = m.bigram_rows.find_entry(ri, cand_id)
@@ -631,41 +686,78 @@ priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, c
         }
     }
     if !mut_bigram_direct {
-        let weight = bo1.to_f64() / 255.0
-        mut_p2 = p1 * weight
-        mut_bigram_backoff = bo1
+        if class_ready && known {
+            if mut_bigram_row {
+                let weight = bo1.to_f64() / 255.0
+                mut_p2 = weight * b2lower
+                mut_bigram_backoff = bo1
+            } else {
+                mut_p2 = b2lower
+                mut_bigram_backoff = 255u8
+            }
+            mut_class_applied = true
+            mut_class_backoff = pcls2
+        } else if class_ready {
+            mut_p2 = 0.0
+            mut_bigram_backoff = bo1
+        } else {
+            let weight = bo1.to_f64() / 255.0
+            mut_p2 = p1 * weight
+            mut_bigram_backoff = bo1
+        }
     }
     let has_tri = prev1 is .Some(_)
     let mut_trigram_row = false
     let mut_trigram_direct = false
     let mut_trigram_backoff = 255u8
     let mut_p3 = mut_p2
+    let mut_c_prev2: u8 = CLASS_SPECIAL
     if has_tri {
         let a = match prev2 {
             .Some(id) => if rt_ref_valid_id(m, id) { id } else if rt_ref_valid_id(m, UNK_ID) { UNK_ID } else if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
             .None => if rt_ref_valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
         }
         let b = ctx1
+        if class_ready {
+            mut_c_prev2 = rt_ref_class_id(m, a)
+        }
         let key = (a.to_u64() << 32) | b.to_u64()
         let trow = rt_ref_find_trigram_row(m, key)
         mut_trigram_row = trow >= 0
-        if mut_trigram_row && known {
+        if mut_trigram_row {
             let ri = trow.to_u64()
-            let ci = m.trigram_rows.find_entry(ri, cand_id)
-            if ci >= 0 {
-                mut_trigram_direct = true
-                mut_trigram_backoff = 255u8
-                mut_p3 = cost_to_probability(m.trigram_rows.costs[ci.to_u64()])
+            if known {
+                let ci = m.trigram_rows.find_entry(ri, cand_id)
+                if ci >= 0 {
+                    mut_trigram_direct = true
+                    mut_trigram_backoff = 255u8
+                    mut_p3 = cost_to_probability(m.trigram_rows.costs[ci.to_u64()])
+                } else {
+                    let bo2 = m.trigram_rows.backoffs[ri]
+                    mut_trigram_backoff = bo2
+                    let weight = bo2.to_f64() / 255.0
+                    if class_ready {
+                        let pcls3 = decode_class_cost_probability(m.classes.trigram_costs_q8[(mut_c_prev2.to_u64() * CLASS_COUNT + c_prev1.to_u64()) * CLASS_COUNT + cand_class.to_u64()])
+                        let b3lower = mu3 * pcls3 * within + (1.0 - mu3) * mut_p2
+                        mut_p3 = weight * b3lower
+                        mut_class_applied = true
+                        mut_class_backoff = pcls3
+                    } else {
+                        mut_p3 = mut_p2 * weight
+                    }
+                }
             } else {
                 let bo2 = m.trigram_rows.backoffs[ri]
                 mut_trigram_backoff = bo2
                 mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
             }
-        } else if mut_trigram_row {
-            let ri = trow.to_u64()
-            let bo2 = m.trigram_rows.backoffs[ri]
-            mut_trigram_backoff = bo2
-            mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
+        } else if class_ready && known {
+            let pcls3 = decode_class_cost_probability(m.classes.trigram_costs_q8[(mut_c_prev2.to_u64() * CLASS_COUNT + c_prev1.to_u64()) * CLASS_COUNT + cand_class.to_u64()])
+            let b3lower = mu3 * pcls3 * within + (1.0 - mu3) * mut_p2
+            mut_p3 = b3lower
+            mut_trigram_backoff = 255u8
+            mut_class_applied = true
+            mut_class_backoff = pcls3
         }
     }
     let probability = if has_tri { mut_p3 } else { mut_p2 }
@@ -692,10 +784,10 @@ priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, c
         bigram_direct: mut_bigram_direct,
         trigram_backoff_q8: mut_trigram_backoff,
         bigram_backoff_q8: mut_bigram_backoff,
-        candidate_class: 255u8,
-        class_applied: false,
-        class_backoff: 0.0,
-        class_within: 0.0,
+        candidate_class: if class_ready { cand_class } else { 255u8 },
+        class_applied: mut_class_applied,
+        class_backoff: mut_class_backoff,
+        class_within: mut_class_within,
         oov_prior: false,
     }
 }
@@ -858,8 +950,14 @@ priv fn rt_suggest_equal(a: [Suggestion], b: [Suggestion]) -> bool {
     true
 }
 
-priv fn rt_parity_model(m: BkLmModel, use_v2: bool) -> bool {
-    let bytes = if use_v2 { encode_bytes_v2(m) } else { encode_bytes(m) }
+priv fn rt_parity_model(m: BkLmModel, version: u64) -> bool {
+    let bytes = if version == 3u64 {
+        encode_bytes_v3(m)
+    } else if version == 2u64 {
+        encode_bytes_v2(m)
+    } else {
+        encode_bytes(m)
+    }
     let full = match decode_bytes(bytes.clone()) {
         .Some(v) => v,
         .None => return false,
@@ -916,11 +1014,12 @@ priv fn rt_parity_model(m: BkLmModel, use_v2: bool) -> bool {
     true
 }
 
-test "q6 compact runtime v1 v2 score and suggestion parity against full decoder" {
-    assert rt_parity_model(rt_tiny_model(), false)
-    assert rt_parity_model(rt_tiny_model(), true)
-    assert rt_parity_model(rt_empty_model(), false)
-    assert rt_parity_model(rt_empty_model(), true)
+test "q6 compact runtime v1 v2 v3 score and suggestion parity against full decoder" {
+    assert rt_parity_model(rt_tiny_model(), 1u64)
+    assert rt_parity_model(rt_tiny_model(), 2u64)
+    assert rt_parity_model(rt_empty_model(), 1u64)
+    assert rt_parity_model(rt_empty_model(), 2u64)
+    assert rt_parity_model(rt_v3_model(), 3u64)
 }
 
 priv fn rt_public_parity(move bytes: Vec<u8>, lang: str) -> bool {
@@ -1025,7 +1124,7 @@ priv fn rt_public_parity(move bytes: Vec<u8>, lang: str) -> bool {
     rt_suggest_equal(a_text.view_of(), b_text.view_of())
 }
 
-test "public q6 v1 and v2 compact runtime matches full decoder" {
+test "public q6 v1 v2 v3 compact runtime matches full decoder" {
     provide { std.sys.Host } {
         let ru_bytes = std.sys.Fs.read("data/public/q6/q6_ru.bin")?
         assert rt_public_parity(move ru_bytes, "ru")

@@ -182,14 +182,11 @@ fn builtin_rules_text(lang: str) -> str {
 /// Load class rules from an optional morphology directory. An absent or
 /// empty rule file falls back to the built-in subset. The source tag is
 /// recorded in v3 metadata (`morphology-rules-v1` or `builtin-suffix-v1`).
-pub fn load_class_rules(lang: str, dir: str) -> (Vec<ClassRule>, str) needs { std.sys.Fs } {
+pub fn load_class_rules(lang: str, dir: str) -> (Vec<ClassRule>, str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     if !dir.is_empty() {
         let file = if lang == "ru" { "ru_rules.tsv" } else { "en_rules.tsv" }
         let path = std.path.join(dir, file)
-        let text = std.sys.Fs.read_text(path) catch {
-            std.sys.IoError { .. } => "",
-            std.Malformed { .. } => "",
-        }
+        let text = std.sys.Fs.read_text(path)?
         if !text.is_empty() {
             let rules = parse_class_rules(lang, text)
             if !rules.is_empty() {
