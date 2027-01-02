@@ -211,6 +211,12 @@ class Keyboard:
         # with a navigation-bar inset the view height also includes bottomInset,
         # so deriving yScale from height stretches every key and breaks gestures.
         self.scale_y = vertical_scale(self.width, self.size_factor)
+        # The candidate strip collapses to 0px when there are no candidates,
+        # feedback or panel content; derive its current height from the view
+        # instead of assuming the 30dp maximum so key coordinates stay exact
+        # in both states (the keyboard view top moves as its height changes).
+        key_area_h = (LAYOUT_H - 4.0) * self.scale_y
+        self.strip = max(0.0, self.height - key_area_h)
 
     def try_refresh_geometry(self):
         try:

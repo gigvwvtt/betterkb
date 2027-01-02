@@ -127,8 +127,13 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - JNI `read_json` переиспользует thread-local буфер вместо `malloc(256 KiB)`
   на каждый вызов.
 - `KeyboardCanvas` переиспользует пулы `RectF`, кисти, метрики темы и шрифты;
-  `CandidateStrip` анимирует строку кандидатов 120 мс fade-in. Чистые
-  классификаторы и геометрия вынесены в `input/`, `theme/`, `ui/` с JUnit-тестами.
+  `CandidateStrip` анимирует строку кандидатов 120 мс fade-in. Пустая строка
+  кандидатов сворачивается по `CandidateStripVisibility`/`StripTransition`:
+  высота окна IME уменьшается на 30 dp без изменения масштаба клавиш, показ
+  расширяет окно сразу, скрытие ждёт fade-out 140 мс и затем схлопывает
+  высоту; покадровая анимация системного resize окна IME не используется.
+  Чистые классификаторы и геометрия вынесены в `input/`, `theme/`, `ui/` с
+  JUnit-тестами.
 - `pkg/kb/keyboard/candidates.blood` пишет в `perf`: `p=` prefix/fuzzy, `z=` fuzzy, `c=`
   corrections/emoji, `r=` rerank, `f=` filter (микросекунды). Лог:
   `betterkb.perf: candidates bg=..ms refresh=..ms p=.. z=.. c=.. r=.. f=..
@@ -163,7 +168,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 | Внешний вид клавиш/подсказок | `ui/KeyboardView.java`, `ui/KeyPainter.java`, `ui/KeyboardCanvas.java`, `theme/ThemeRoles.java` |
 | Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java`; ширины раскладок нормализованы в `pkg/kb/layout/layout_builders.blood` |
 | Жесты, флики, свайпы | `ui/KeyboardTouchRouter.java`, `input/FlickGesture.java`, `input/TwoFingerGesture.java`, `input/TwoFingerTracker.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
-| Панели эмодзи и буфера | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/QuickActionsPanel.java` |
+| Панели эмодзи, буфера и редактора | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/EditorPanel.java`, `panels/EditorPanelLayout.java`, `panels/QuickActionsPanel.java`, `panels/QuickActionsLayout.java` |
 | Настройки | `SettingsActivity.java` (тонкий хост), `settings/core/*`, `settings/theme/*`, `settings/ui/*`, `settings/{home,tuning,appearance,sound,language,gestures,dictionary,quick,info,developer}/*`, `settings/TuningSettings.java`, `pkg/kb/config/settings.blood` |
 | Словарь и экспорт/импорт | `ui/DictionaryDialogs.java`, `ui/UiDialogs.java`, `engine/Engine.java`, `pkg/kb/dictionary/transfer.blood` |
 | IME-окно и системные бары | `BetterKbService.java`, `input/ImeTextMirror.java`, `input/ClipboardWatcher.java`, `ui/ImeWindowChrome.java`, `ui/EdgeToEdge.java` |
@@ -219,7 +224,8 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   (клавиши, превью, панель акцентов), `KeySurfaceStyle` (стиль поверхности
   клавиши), `KeyLabelLayout` (оптическое центрирование подписей),
   `KeyHints` (подписи подсказок на клавишах), `CandidateStrip` (3 слота,
-  context-fix, анимация), `KeyboardTouchRouter` (тапы, свайпы, флики,
+  context-fix, анимация), `CandidateStripVisibility`/`StripTransition` (чистое
+  решение высоты и fade/slide строки кандидатов), `KeyboardTouchRouter` (тапы, свайпы, флики,
   two-finger, side-delete, hold-панель), `TapRules`, `KeyHit`,
   `KeyProximityGrid` (сетка 32×16, до 16 клавиш на ячейку), `KeyHitCache`
   (кэш по раскладке, размеру и режиму), `HoldPanelLayout`, `SlideModifier`,
@@ -229,7 +235,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `KeyboardGeometry` (включая чистые `contentWidth`/`contentLeft` для
   one-handed dock), `KeyboardSize`, `EdgeToEdge`, `ImeWindowChrome`. Диалоги
   разбиты на `UiDialogs` (фасад), `DialogChrome`, `ThemePickerDialog`,
-  `EmojiDialog`, `ClipboardDialog`, `EditorDialog`, `LauncherDialog`,
+  `EmojiDialog`, `ClipboardDialog`, `LauncherDialog`,
   `CandidatePopoverDialog`, `DictionaryDialogs`, `SystemClipboard`.
 - **`pkg/kb/keyboard/proximity_grid.blood`** — чистая сетка ближайших клавиш
   32×16 и кэш `proximity_cache` в `Keyboard`; инвалидация по языку, режиму,
@@ -243,9 +249,13 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `PanelTouchState`, `EmojiPanel` (состояние, поиск, touch), `EmojiQuery`
   (чистое состояние строки поиска), `EmojiPanelRenderer` (сетка, поиск
   split/row, компактная клавиатура, пулы геометрии), `ClipboardPanel`
-  (карточки, pin, свайп-удаление), `ClipboardPanelState` (чистое отображение
-  заголовков карточек, hit-классификация и подсчёт закреплённых), `QuickActionsPanel`
-  (hold-and-slide меню), `EmojiCatalog`.
+  (карточки, pin, свайп-удаление, footer-подсказка и ellipsis текста),
+  `ClipboardPanelState` (чистое отображение заголовков карточек, hit-классификация,
+  footer/ellipsis-геометрия и подсчёт закреплённых), `EditorPanel` (встроенная
+  панель редактора вместо диалога), `EditorPanelLayout` (чистые группы, геометрия
+  и hit-тестинг действий), `QuickActionsPanel` (hold-and-slide меню),
+  `QuickActionsLayout` (чистое вертикальное центрирование иконок и подписей),
+  `EmojiCatalog`.
 - **`input/`** — `FlickGesture`, `TwoFingerGesture`, `TwoFingerTracker`,
   `PunctuationCycle`, `Accents`, `HoldOptions`, `SwipeTrace`,
   `ImeTextMirror`, `InputFieldSession`, `ClipboardWatcher`.
@@ -280,7 +290,8 @@ ru/betterkb/mobile/
              Accents, HoldOptions, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
              EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
-             ClipboardPanelState, QuickActionsPanel, EmojiCatalog
+             ClipboardPanelState, EditorPanel, EditorPanelLayout,
+             QuickActionsPanel, QuickActionsLayout, EmojiCatalog
   logging/   DebugLog, DebugLogConfig, LogSink, LogcatSink,
              DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
              DebugMetrics, DebugLogExportCopier, DebugLogExport
@@ -292,12 +303,13 @@ ru/betterkb/mobile/
   theme/     ThemeRoles
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
              KeyboardCanvas, KeyPainter, KeySurfaceStyle, KeyLabelLayout,
-             KeyHints, CandidateStrip, KeyFeedback, KeyboardFeedback,
+             KeyHints, CandidateStrip, CandidateStripVisibility,
+             StripTransition, KeyFeedback, KeyboardFeedback,
              KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
              KeyHit, KeyProximityGrid, KeyHitCache,
              TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
              EdgeToEdge, ImeWindowChrome, UiDialogs, DialogChrome,
-             ThemePickerDialog, EmojiDialog, ClipboardDialog, EditorDialog,
+             ThemePickerDialog, EmojiDialog, ClipboardDialog,
              LauncherDialog, CandidatePopoverDialog, DictionaryDialogs,
              SystemClipboard
   DebugActivity.java (src/debug)

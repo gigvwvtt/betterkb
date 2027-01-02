@@ -228,8 +228,8 @@ public final class EmojiPanel {
     }
 
     public void drawStrip(Canvas canvas, float width, Engine.Theme theme,
-                          int surface, boolean darkSurface) {
-        renderer.drawStrip(canvas, width, theme, surface, darkSurface);
+                          int surface, boolean darkSurface, float alpha) {
+        renderer.drawStrip(canvas, width, theme, surface, darkSurface, alpha);
     }
 
     public void drawContent(Canvas canvas, float width, Engine.Theme theme,

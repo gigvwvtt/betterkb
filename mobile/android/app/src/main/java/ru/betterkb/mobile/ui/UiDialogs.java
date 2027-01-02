@@ -32,10 +32,6 @@ public final class UiDialogs {
         ClipboardDialog.showClipboard(c, kv);
     }
 
-    public static void showEditor(Context c, KeyboardView kv) {
-        EditorDialog.showEditor(c, kv);
-    }
-
     public static void showLauncher(Context c, KeyboardView kv) {
         LauncherDialog.showLauncher(c, kv);
     }
