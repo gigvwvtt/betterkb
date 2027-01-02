@@ -249,7 +249,8 @@ test "unified scoring variants expose expected parameter modes" {
     assert unified_context_threshold(combo_clip_pos, 0.28, false, 0.2) == 0.28
     let relieved = unified_context_threshold(combo_clip_pos, 0.28, true, 0.2)
     assert relieved == 0.28 - UNIFIED_ITER6_CTX_POS_THRESHOLD_RELIEF
-    assert unified_context_threshold(combo_clip_pos, 0.10, true, 0.2) == 0.10 - UNIFIED_ITER6_CTX_POS_THRESHOLD_RELIEF
+    assert unified_context_threshold(combo_clip_pos, 0.10, true, 0.2) == 0.05
+    assert unified_context_threshold(combo_clip_pos, 0.16, true, 0.2) == 0.16 - UNIFIED_ITER6_CTX_POS_THRESHOLD_RELIEF
     assert unified_context_threshold(combo_clip_pos, 0.08, true, 0.2) == 0.05
     assert unified_context_mode_name(.RawLogProb) == "raw_logp"
     assert unified_context_mode_name(.Lift) == "lift"
