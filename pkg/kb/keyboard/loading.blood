@@ -14,7 +14,7 @@ namespace kb.keyboard
 //   dictionary loads return `false` and keep the previous language active;
 //   optional files (next-word model, rules, themes, extensions, morphology,
 //   Q6) fall back safely when missing.
-// - Optional BKLM v1 context models (`q6_ru.bin`, `q6_en.bin`) load on demand
+// - Optional BKLM v1/v2/v3 context models (`q6_ru.bin`, `q6_en.bin`) load on demand
 //   through `ensure_q6` (also attempted by `ensure_language` for the target
 //   language). `load_lazy` and `load_lazy_timed` keep them unloaded so missing
 //   or malformed files never gate startup; startup callers schedule

@@ -1,6 +1,6 @@
 namespace kb.context_lm
 
-// Optional runtime loading and scoring for BKLM v1/v2 models.
+// Optional runtime loading and scoring for BKLM v1/v2/v3 models.
 // Files are looked up as `<data_dir>/q6_ru.bin` and `<data_dir>/q6_en.bin`.
 // Missing, malformed, checksum-bad or unsupported files return a structured
 // status and no model; callers keep the legacy prediction path unchanged.

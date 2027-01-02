@@ -1104,7 +1104,7 @@ fn build_v3_model(cfg: GenerateConfig, p2: Pass2, selected_words: Vec<str>, sele
         all_words.push(selected_words[swi].clone())
         swi += 1
     }
-    let (rules, rules_source) = load_class_rules(cfg.lang, cfg.class_rules_dir)
+    let (rules, rules_source) = load_class_rules(cfg.lang, cfg.class_rules_dir)?
     let word_class: Vec<u8> = Vec.with_capacity(total_ids)
     let wci: u64 = 0
     while wci < total_ids {
