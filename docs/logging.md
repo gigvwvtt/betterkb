@@ -225,8 +225,12 @@ enabled, structured events flow through `kb.logging`:
   in the public dictionary the same eval also emits counts-only
   `ext_typo_candidate_probe` lines for bounded report-only cap/scope probes
   (`stage`, `probe`, `state`, `reason`, `gate`, `count`) without changing
-  defaults or emitting text. No raw typed, expected or candidate text leaves
-  the eval. Silent when logging is off.
+  defaults or emitting text, plus counts-only
+  `ext_typo_policy_census` axis/bucket counts and
+  `ext_typo_policy_sensitivity` bounded policy-variant counts (`scope`,
+  `outcome`, `variant`, `gate`, `reason`, `probe`, `metric`, `count`) with
+  calibration/class and guard-stage splits. No raw typed, expected or
+  candidate text leaves the eval. Silent when logging is off.
 - `src=autocorrect ev=morph_guard` (debug only, release-silent) — guarded
   block attribution with bounded metadata and no word or candidate text:
   `lang`, `gate` (`morphology_guard`/`morph_known_keep`), `point`

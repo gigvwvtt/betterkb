@@ -312,6 +312,40 @@ up to at most 12000, with an upper bound of 10 kept rows (8 excluding
 negative-input effects; this PR remains report-only and changes no default,
 guard or calibration.
 
+### Report-only pre-accept policy census and sensitivity
+
+`betterkb eval external` also emits counts-only `ext_typo_policy_census`
+lines for the target-present kept `kind:spelling` rows and
+`ext_typo_policy_sensitivity` lines for bounded report-only policy variants.
+Both are computed only in the report-only probe/eval modules: no production
+default, hard guard, calibration table or ranking behavior changes, and no
+raw typed, expected or candidate text is emitted.
+
+`ext_typo_policy_census` breaks the target-present kept spelling rows down by
+probe decision reason and final kept gate, with axes for decision subtype,
+candidate stage/class, rank bucket, log-frequency bucket, cost bucket, edit
+distance, length delta, typed class, calibration class/reason, target count
+bucket, and the candidate's evidence/confidence buckets. The calibration
+class/reason and evidence/confidence buckets show whether a pre-accept-gate
+candidate would still hit calibration if the pre-accept gate were relaxed.
+
+`ext_typo_policy_sensitivity` simulates bounded policy variants without
+touching production behavior: rank floors `0.70`, `0.65`, `0.58`, `0.50`,
+`0.40`, log-frequency floors `0.25` and `0.20`, cost ceiling `+2`/`+4`,
+distant-edit average ratios `10.0`/`12.0`, length-diff cap `2`, short
+unknown-substitution allowed, `known_weak_kept` disabled, and the combined
+`rank_floor_058 + freq_floor_025` neighbor-floor variant, next to a `base`
+control. Each target variant reports newly accepted targets and newly
+pre-accept-passing targets still blocked by default calibration, split by
+policy-relaxable final gate vs guarded final gate and candidate reach stage.
+A bounded exposure probe replays production candidate scans for external
+spelling rows and authored RU protected negative inputs, applies the
+unchanged guard chain, and counts rows where a previously rejected candidate
+would become accepted, split into expected-target vs non-target (wrong-risk)
+and protected-negative exposure. Rival-margin and final selected-winner
+effects are not simulated; these counts are upper-bound exposure diagnostics,
+not a quality floor or a production policy change.
+
 ### Report-only no_candidate coverage baseline
 
 The kept `no_candidate` target-coverage snapshot comes from CI run
