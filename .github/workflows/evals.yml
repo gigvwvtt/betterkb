@@ -84,8 +84,9 @@ jobs:
       - name: Verify eval build artifact
         run: |
           set -euo pipefail
-          test -x build/betterkb
+          test -f build/betterkb
           test -d build/data
+          chmod +x build/betterkb
 
       - name: Public Q6 next-word eval (report-only)
         run: |
@@ -128,8 +129,9 @@ jobs:
       - name: Verify eval build artifact
         run: |
           set -euo pipefail
-          test -x build/betterkb
+          test -f build/betterkb
           test -d build/data
+          chmod +x build/betterkb
 
       - name: Autocorrect scoring eval legacy vs unified variants (report-only)
         run: |
@@ -203,8 +205,9 @@ jobs:
       - name: Verify eval build artifact
         run: |
           set -euo pipefail
-          test -x build/betterkb
+          test -f build/betterkb
           test -d build/data
+          chmod +x build/betterkb
 
       - name: Autocorrect candidate pool eval legacy vs opt-in (report-only)
         run: |
@@ -248,8 +251,9 @@ jobs:
       - name: Verify eval build artifact
         run: |
           set -euo pipefail
-          test -x build/betterkb
+          test -f build/betterkb
           test -d build/data
+          chmod +x build/betterkb
 
       - name: Autocorrect deferred decision eval (report-only)
         run: |
@@ -290,8 +294,9 @@ jobs:
       - name: Verify eval build artifact
         run: |
           set -euo pipefail
-          test -x build/betterkb
+          test -f build/betterkb
           test -d build/data
+          chmod +x build/betterkb
 
       - name: Prepare guard baselines
         run: |
@@ -389,8 +394,9 @@ jobs:
       - name: Verify eval build artifact
         run: |
           set -euo pipefail
-          test -x build/betterkb
+          test -f build/betterkb
           test -d build/data
+          chmod +x build/betterkb
 
       - name: Prepare row disposition pool logs
         run: |
@@ -468,8 +474,9 @@ jobs:
       - name: Verify eval build artifact
         run: |
           set -euo pipefail
-          test -x build/betterkb
+          test -f build/betterkb
           test -d build/data
+          chmod +x build/betterkb
 
       - name: CLI latency probe (report-only)
         env:
