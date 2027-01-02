@@ -214,6 +214,14 @@ enabled, structured events flow through `kb.logging`:
   `scan_limit=0` and `gate="feature_disabled"`; metrics
   `autocorrect.deep_search` and `autocorrect.feature.deep_scan.enabled|disabled`
   count the path. Only emitted at debug level.
+- `src=autocorrect ev=availability` — per-unknown-word candidate stage trace
+  with counts and stage gates only: `lang`, `tier1_hits`, `tier1_gate`, and
+  `deep`/`split`/`neighbor`/`tier2` each with `*_attempted`, `*_hits` and
+  `*_gate`. Counts are bounded by the candidate search limits; no word or
+  candidate text is added beyond the existing debug events. The external typo
+  eval enables debug logging for one bounded case at a time, drains the buffer
+  immediately and emits only aggregate gate and stage counts. Silent when
+  logging is off.
 - `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
   dictionary neighbor fallback used when tier 1, deep scan and split found
   nothing: `lang`, `typed`, `hits`, `cand` (the accepted or rejected attempted
