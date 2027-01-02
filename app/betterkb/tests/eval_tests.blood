@@ -40,6 +40,8 @@ test "eval external usage documents report-only options" {
     assert usage.contains("--autocorrect-guard")
     assert usage.contains("--tap-sim")
     assert usage.contains("off|center|noise:<radius>|bias:<dx>:<dy>:<radius>")
+    assert usage.contains("--verifier-trace")
+    assert usage.contains("counts-only per-row expected-change verifier trace")
     assert usage.contains("Report-only")
 }
 

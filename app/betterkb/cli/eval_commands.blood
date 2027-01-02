@@ -469,6 +469,7 @@ fn eval_external_usage() -> str {
     s.push("  --autocorrect-decision D decision orchestration: staged|deferred (default staged)\n")
     s.push("  --autocorrect-guard NAME opt-in OOV safety guard: off|oov_ratio_1_25|oov_ratio_1_5|oov_rival_2|oov_rival_4 (default off)\n")
     s.push("  --tap-sim PROFILE        opt-in synthetic tap input: off|center|noise:<radius>|bias:<dx>:<dy>:<radius> (default off)\n")
+    s.push("  --verifier-trace PATH    write counts-only per-row expected-change verifier trace\n")
     s.push("  --help                   show this help\n")
     s
 }
@@ -507,6 +508,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let guard_explicit = false
     let tap_sim = kb.eval.tap_sim_off()
     let tap_sim_explicit = false
+    let verifier_trace_path = ""
     let i = start
     while i < args.len() {
         let flag = args[i].clone()
@@ -623,6 +625,8 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
                 }
             }
             tap_sim_explicit = true
+        } else if flag == "--verifier-trace" {
+            verifier_trace_path = args[i + 1].clone()
             i += 2
         } else {
             std.sys.Stdio.eprintln("eval external: unknown option: ${flag}")
@@ -685,7 +689,11 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         out(kb.eval.ext_tap_sim_config_line(tap_sim))?
     }
     let tap_collector = kb.eval.new_tap_sim_collector(tap_sim)
+    let verifier_rows: Vec<kb.eval.ExtVerifierRow> = []
     let typo_report = kb.eval.evaluate_ext_typo_tap_sim(mut typo_k, typo_fixture, tap_sim, mut tap_collector)
+    for row in typo_report.verifier_rows.clone() {
+        verifier_rows.push(row)
+    }
     out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report.clone()))?
     if scoring_explicit {
         out(kb.eval.ext_typo_scoring_summary_line(kb.keyboard.autocorrect_scoring_name(scoring), typo_report.clone()))?
@@ -766,6 +774,9 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
 
         let ctx_fixture = kb.eval.ext_build_context_fixture(lang.clone(), fixture.rows.clone())
         let ctx_report = kb.eval.evaluate_ext_context_tap_sim(mut pk, lang.clone(), ctx_fixture, tap_sim, mut tap_collector)
+        for row in ctx_report.verifier_rows.clone() {
+            verifier_rows.push(row)
+        }
         out(kb.eval.ext_context_report_lines(lang.clone(), ctx_report))?
 
         let ctx_v2_path = if lang == "ru" { ctx_v2_ru_path.clone() } else { ctx_v2_en_path.clone() }
@@ -782,6 +793,9 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
             }
         }
         let ctx_v2_report = kb.eval.evaluate_ext_context_v2_tap_sim(mut pk, lang.clone(), ctx_v2_fixture, tap_sim, mut tap_collector)
+        for row in ctx_v2_report.verifier_rows.clone() {
+            verifier_rows.push(row)
+        }
         out(kb.eval.ext_context_v2_report_lines(lang.clone(), ctx_v2_report))?
 
         let neg_path = if lang == "ru" { neg_ru_path.clone() } else { neg_en_path.clone() }
@@ -815,6 +829,9 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         }
         let neg_report = kb.eval.evaluate_ext_negatives_tap_sim(mut pk, lang.clone(), neg_loaded.0, existing_negatives, tap_sim, mut tap_collector)
         let existing_rows = neg_report.existing_rows
+        for row in neg_report.verifier_rows.clone() {
+            verifier_rows.push(row)
+        }
         out(kb.eval.ext_negative_report_lines(lang.clone(), neg_report, neg_loaded.3, neg_loaded.2, existing_rows))?
 
         let hard_path = if lang == "ru" { hard_neg_ru_path.clone() } else { hard_neg_en_path.clone() }
@@ -831,10 +848,24 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
             }
         }
         let hard_report = kb.eval.evaluate_ext_hard_negatives_tap_sim(mut pk, lang.clone(), hard_loaded.0, tap_sim, mut tap_collector)
+        for row in hard_report.verifier_rows.clone() {
+            verifier_rows.push(row)
+        }
         out(kb.eval.ext_hard_negative_report_lines(lang.clone(), hard_report, hard_loaded.3, hard_loaded.2))?
     }
     if kb.eval.tap_sim_is_on(tap_sim) {
         out(kb.eval.ext_tap_sim_lines(tap_collector))?
+    }
+    if !verifier_trace_path.is_empty() {
+        let trace_pool = if use_pool { "pool" } else { "legacy" }
+        let trace_decision = if use_deferred { "deferred" } else { "staged" }
+        let trace_text = kb.eval.ext_verifier_trace_text(kb.keyboard.autocorrect_scoring_name(scoring), scoring_variant.clone(), trace_pool, trace_decision, autocorrect_guard.clone(), verifier_rows)
+        std.sys.write_text(verifier_trace_path.clone(), trace_text) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("eval external: cannot write verifier trace path=${verifier_trace_path}")
+                return 1
+            }
+        }
     }
     0
 }

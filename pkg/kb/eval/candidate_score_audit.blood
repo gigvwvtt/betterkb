@@ -451,7 +451,7 @@ fn csa_rival_bucket(s: ExtCandidateScoreAuditSample) -> str {
     else { "wide" }
 }
 
-fn csa_gate_family(gate: str) -> str {
+pub fn csa_gate_family(gate: str) -> str {
     if gate == "accepted" || gate == "context_resolved" || gate == "same_length_neighbor" || gate == "split" || gate == "fuzzy" || gate == "candidate_pool" || gate == "known_rare" || gate == "typed_choice" || gate == "deferred" || gate == "unified" {
         return "accepted"
     }
