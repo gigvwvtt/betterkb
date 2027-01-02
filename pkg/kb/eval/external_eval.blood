@@ -681,10 +681,10 @@ fn ext_build_attribution(attrs: Vec<ExtKeptAttr>) -> (Vec<ExtGateCount>, Vec<Ext
     let labels: Vec<str> = ["all", "kind:spelling", "kind:yo"]
     for label in labels {
         for row in ext_gate_counts_for(label.clone(), attrs.clone()) {
-            gate_rows.push(row)
+            gate_rows.push(row.clone())
         }
         for row in ext_stage_counts_for(label.clone(), attrs.clone()) {
-            stage_rows.push(row)
+            stage_rows.push(row.clone())
         }
     }
     (gate_rows, stage_rows)
