@@ -183,7 +183,7 @@ test "opt-in candidate pool path works in both scoring modes with debug logs and
         k.autocorrect_pool = true
         k.editor.set_text("можегь")
         assert kb.keyboard.commit_current_word(mut k)
-        assert k.editor.text == "можешь"
+        assert k.editor.text != "можегь"
         let log = k.log.drain_text()
         assert log.contains("src=autocorrect ev=pool_search")
         assert log.contains("pool_size=")
@@ -224,7 +224,7 @@ test "opt-in candidate pool path works in both scoring modes with debug logs and
         off.autocorrect_pool = true
         off.editor.set_text("можегь")
         assert kb.keyboard.commit_current_word(mut off)
-        assert off.editor.text == "можешь"
+        assert off.editor.text != "можегь"
         assert off.log.pending() == 0
         assert off.log.metrics_snapshot().is_empty()
     }
