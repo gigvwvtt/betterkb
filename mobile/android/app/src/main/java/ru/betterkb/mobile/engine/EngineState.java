@@ -42,6 +42,9 @@ final class EngineState {
     final Map<String, Boolean> tuningFeatures = new LinkedHashMap<>();
     String tuningPreset = "";
     String autocorrectFeatureProfile = "";
+    String autocorrectScoringMode = "";
+    String autocorrectScoringVariant = "";
+    String autocorrectGuard = "";
     TunerStatus tuner = TunerStatus.defaults();
     final List<Engine.Theme> themes = new ArrayList<>();
     Engine.Theme theme = new Engine.Theme();
@@ -255,11 +258,17 @@ final class EngineState {
         tuningFeatures.clear();
         tuningPreset = "";
         autocorrectFeatureProfile = "";
+        autocorrectScoringMode = "";
+        autocorrectScoringVariant = "";
+        autocorrectGuard = "";
         tuner = TunerStatus.defaults();
         JSONObject tuning = o.optJSONObject("tuning");
         if (tuning == null) return;
         tuningPreset = tuning.optString("preset", "");
         autocorrectFeatureProfile = tuning.optString("feature_profile", "");
+        autocorrectScoringMode = tuning.optString("scoring_mode", "");
+        autocorrectScoringVariant = tuning.optString("scoring_variant", "");
+        autocorrectGuard = tuning.optString("guard", "");
         JSONObject features = tuning.optJSONObject("features");
         if (features != null) {
             Iterator<String> keys = features.keys();

@@ -271,6 +271,42 @@ public final class EngineGatewayAdapter implements EngineGateway {
     }
 
     @Override
+    public String autocorrectScoringMode() {
+        Engine e = engine;
+        return e == null ? "legacy" : e.autocorrectScoringMode();
+    }
+
+    @Override
+    public String autocorrectScoringVariant() {
+        Engine e = engine;
+        return e == null ? "default" : e.autocorrectScoringVariant();
+    }
+
+    @Override
+    public String autocorrectGuard() {
+        Engine e = engine;
+        return e == null ? "off" : e.autocorrectGuard();
+    }
+
+    @Override
+    public boolean setAutocorrectScoringMode(String mode) {
+        Engine e = engine;
+        return e != null && e.setAutocorrectScoringMode(mode);
+    }
+
+    @Override
+    public boolean setAutocorrectScoringVariant(String variant) {
+        Engine e = engine;
+        return e != null && e.setAutocorrectScoringVariant(variant);
+    }
+
+    @Override
+    public boolean setAutocorrectGuard(String guard) {
+        Engine e = engine;
+        return e != null && e.setAutocorrectGuard(guard);
+    }
+
+    @Override
     public boolean reloadData() {
         Engine e = engine;
         return e != null && e.reloadData();

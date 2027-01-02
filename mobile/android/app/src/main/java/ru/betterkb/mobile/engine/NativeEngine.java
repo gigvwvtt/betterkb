@@ -112,6 +112,22 @@ public final class NativeEngine {
         return handle != 0 && nativeApplyAutocorrectProfile(handle, bytes(id)) != 0;
     }
 
+    public synchronized boolean setAutocorrectScoringMode(String mode) {
+        return handle != 0 && nativeSetAutocorrectScoringMode(handle, bytes(mode)) != 0;
+    }
+
+    public synchronized boolean setAutocorrectScoringVariant(String variant) {
+        return handle != 0 && nativeSetAutocorrectScoringVariant(handle, bytes(variant)) != 0;
+    }
+
+    public synchronized boolean setAutocorrectGuard(String guard) {
+        return handle != 0 && nativeSetAutocorrectGuard(handle, bytes(guard)) != 0;
+    }
+
+    public synchronized boolean resetAutocorrectRuntime() {
+        return handle != 0 && nativeResetAutocorrectRuntime(handle) != 0;
+    }
+
     public synchronized boolean applyTuningPreset(String id) {
         return handle != 0 && nativeApplyTuningPreset(handle, bytes(id)) != 0;
     }
@@ -595,6 +611,14 @@ public final class NativeEngine {
     private static native int nativeSetAutocorrectFeature(long handle, byte[] key, int on);
 
     private static native int nativeApplyAutocorrectProfile(long handle, byte[] id);
+
+    private static native int nativeSetAutocorrectScoringMode(long handle, byte[] mode);
+
+    private static native int nativeSetAutocorrectScoringVariant(long handle, byte[] variant);
+
+    private static native int nativeSetAutocorrectGuard(long handle, byte[] guard);
+
+    private static native int nativeResetAutocorrectRuntime(long handle);
 
     private static native int nativeApplyTuningPreset(long handle, byte[] id);
 

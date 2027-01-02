@@ -1,0 +1,57 @@
+namespace betterkb_mobile
+
+// C ABI tests for the opt-in runtime autocorrect scoring mode, variant and
+// safety guard configuration: defaults, validation, persistence and reset.
+
+test "ffi runtime scoring config defaults validation persistence and reset" {
+    let h = bkb_open("fixtures/mini", "ru")
+    assert h != 0u64
+    let buf = [0u8; 16384]
+    let n0 = bkb_tuning_status(h, mut buf)
+    assert n0 > 0u64
+    let st0 = std.text.from_utf8_slice(buf[0..n0])?
+    assert st0.contains("\"scoring_mode\":\"legacy\"")
+    assert st0.contains("\"scoring_variant\":\"default\"")
+    assert st0.contains("\"guard\":\"off\"")
+
+    assert bkb_set_autocorrect_scoring_mode(h, "unified") == 1u64
+    assert bkb_set_autocorrect_scoring_mode(h, "nope") == 0u64
+    assert bkb_set_autocorrect_scoring_variant(h, "evshort2") == 1u64
+    assert bkb_set_autocorrect_scoring_variant(h, "nope") == 0u64
+    assert bkb_set_autocorrect_guard(h, "oov_ratio_1_25") == 1u64
+    assert bkb_set_autocorrect_guard(h, "nope") == 0u64
+    let n1 = bkb_tuning_status(h, mut buf)
+    let st1 = std.text.from_utf8_slice(buf[0..n1])?
+    assert st1.contains("\"scoring_mode\":\"unified\"")
+    assert st1.contains("\"scoring_variant\":\"evshort2\"")
+    assert st1.contains("\"guard\":\"oov_ratio_1_25\"")
+
+    let exp = [0u8; 65536]
+    let en = bkb_export_state(h, mut exp)
+    assert en > 0u64
+    let exported = std.text.from_utf8_slice(exp[0..en])?
+    assert exported.contains("scoring\tmode\tunified\n")
+    assert exported.contains("scoring\tvariant\tevshort2\n")
+    assert exported.contains("scoring\tguard\toov_ratio_1_25\n")
+
+    let h2 = bkb_open("fixtures/mini", "ru")
+    assert h2 != 0u64
+    assert bkb_import_state(h2, exported) == 1u64
+    let n2 = bkb_tuning_status(h2, mut buf)
+    let st2 = std.text.from_utf8_slice(buf[0..n2])?
+    assert st2.contains("\"scoring_mode\":\"unified\"")
+    assert st2.contains("\"scoring_variant\":\"evshort2\"")
+    assert st2.contains("\"guard\":\"oov_ratio_1_25\"")
+
+    assert bkb_reset_autocorrect_runtime_config(h2) == 1u64
+    let n3 = bkb_tuning_status(h2, mut buf)
+    let st3 = std.text.from_utf8_slice(buf[0..n3])?
+    assert st3.contains("\"scoring_mode\":\"legacy\"")
+    assert st3.contains("\"scoring_variant\":\"default\"")
+    assert st3.contains("\"guard\":\"off\"")
+    let en2 = bkb_export_state(h2, mut exp)
+    let exported2 = std.text.from_utf8_slice(exp[0..en2])?
+    assert !exported2.contains("scoring\t")
+    bkb_close(h)
+    bkb_close(h2)
+}
