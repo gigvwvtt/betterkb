@@ -66,10 +66,22 @@ pub struct ExtNextWordFixture {
 pub struct ExtTypoResult {
     pub domain: str,
     pub kind: str,
+    pub lang: str,
     pub exact: u64,
     pub folded: u64,
     pub kept: u64,
     pub wrong: u64,
+    pub target_present: bool,
+    pub target_has_yo: bool,
+    pub typed_has_yo: bool,
+    pub absent_lexicon_exact: bool,
+    pub absent_lexicon_folded: bool,
+    pub absent_morph_rule: bool,
+    pub absent_q6_vocab: bool,
+    pub q6_model_loaded: bool,
+    pub pipeline: str,
+    pub stage: str,
+    pub gate: str,
 }
 
 pub struct ExtTypoGroup {
@@ -263,10 +275,57 @@ pub struct ExtCoverageCount {
     pub neighbor_eligible: u64,
 }
 
+pub struct ExtPartitionCount {
+    pub lang: str,
+    pub group: str,
+    pub total_rows: u64,
+    pub total_corrected: u64,
+    pub total_kept: u64,
+    pub total_wrong: u64,
+    pub present_rows: u64,
+    pub present_corrected: u64,
+    pub present_kept: u64,
+    pub present_wrong: u64,
+    pub present_folded_ok: u64,
+    pub absent_rows: u64,
+    pub absent_corrected: u64,
+    pub absent_kept: u64,
+    pub absent_wrong: u64,
+    pub absent_folded_ok: u64,
+    pub absent_lexicon_exact: u64,
+    pub absent_lexicon_folded: u64,
+    pub absent_morph_rule: u64,
+    pub absent_q6_only: u64,
+    pub absent_q6_vocab: u64,
+    pub absent_any_public: u64,
+    pub absent_none: u64,
+    pub absent_disposition_lexicon: u64,
+    pub absent_disposition_morphology: u64,
+    pub absent_disposition_source_decision: u64,
+    pub absent_disposition_scope_or_new_source: u64,
+    pub absent_target_has_yo: u64,
+    pub absent_typed_has_yo: u64,
+    pub q6_model_loaded: bool,
+}
+
+pub struct ExtPipelineCount {
+    pub lang: str,
+    pub group: str,
+    pub outcome: str,
+    pub target: str,
+    pub pipeline: str,
+    pub stage: str,
+    pub gate: str,
+    pub count: u64,
+    pub accepted: bool,
+}
+
 pub struct ExtTypoReport {
     pub fixture: ExtTypoFixture,
     pub results: Vec<ExtTypoResult>,
     pub groups: Vec<ExtTypoGroup>,
+    pub partition_counts: Vec<ExtPartitionCount>,
+    pub pipeline_counts: Vec<ExtPipelineCount>,
     pub gate_counts: Vec<ExtGateCount>,
     pub stage_counts: Vec<ExtStageCount>,
     pub probe_counts: Vec<ExtCandidateProbeCount>,
@@ -743,6 +802,41 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
     }
     for c in cases {
         reset_for_sweep(mut k)
+        let expected_lc = kb.text.lower(c.expected.clone())
+        let target_id: Option<u64> = match k.lang {
+            .Ru => k.ru_dict.lookup(expected_lc.clone()),
+            .En => k.en_dict.lookup(expected_lc.clone()),
+        }
+        let target_present = target_id is .Some(_)
+        let target_has_yo = expected_lc.contains("ё")
+        let typed_has_yo = c.typed.clone().contains("ё")
+        let q6_loaded = ext_q6_model_loaded(k)
+        let lexicon_exact = false
+        let lexicon_folded = false
+        let morph_rule = false
+        let q6_vocab = false
+        if !target_present {
+            if ext_lexicon_has(k, expected_lc.clone()) {
+                lexicon_exact = true
+            } else if target_has_yo {
+                let e_form = expected_lc.clone().replace("ё", "е")
+                if ext_lexicon_has(k, e_form) {
+                    lexicon_folded = true
+                }
+            }
+            if !lexicon_exact && !lexicon_folded {
+                let guard = match k.lang {
+                    .Ru => kb.morphology.guard_word(k.morph, .Ru, expected_lc.clone(), k.ru_dict),
+                    .En => kb.morphology.guard_word(k.morph, .En, expected_lc.clone(), k.en_dict),
+                }
+                if guard.protected {
+                    morph_rule = true
+                }
+            }
+            if ext_q6_vocab_has(k, expected_lc.clone()) {
+                q6_vocab = true
+            }
+        }
         k.editor.set_text(c.typed.clone())
         let did = kb.keyboard.commit_current_word(mut k)
         let actual = if did { k.editor.text.clone() } else { c.typed.clone() }
@@ -750,9 +844,14 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
         let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(c.expected.clone()) { 1u64 } else { 0u64 }
         let kept = if exact == 0u64 && actual == c.typed { 1u64 } else { 0u64 }
         let wrong = if exact == 0u64 && kept == 0u64 { 1u64 } else { 0u64 }
+        let row_gate = "unknown"
+        let row_pipeline = "unknown"
+        let row_stage = "unknown"
         if capture {
             let lines = k.log.drain_lines()
             let gate = ""
+            let pipeline = "unknown"
+            let stage = "unknown"
             let avail = false
             let morph_point = "none"
             let morph_reason = "none"
@@ -786,6 +885,14 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                 let ev = kb.log_analysis.fstr(fields.clone(), "ev")
                 if src == "autocorrect" && ev == "decision" {
                     gate = kb.log_analysis.fstr(fields.clone(), "gate")
+                    let p = kb.log_analysis.fstr(fields.clone(), "pipeline")
+                    let s = kb.log_analysis.fstr(fields.clone(), "stage")
+                    if !p.is_empty() {
+                        pipeline = p
+                    }
+                    if !s.is_empty() {
+                        stage = s
+                    }
                 } else if src == "autocorrect" && ev == "morph_guard" {
                     morph_point = kb.log_analysis.fstr(fields.clone(), "point")
                     morph_reason = kb.log_analysis.fstr(fields.clone(), "reason")
@@ -817,6 +924,9 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     tier2_gate = kb.log_analysis.fstr(fields.clone(), "tier2_gate")
                 }
             }
+            row_gate = if gate.is_empty() { "unknown" } else { gate.clone() }
+            row_pipeline = pipeline.clone()
+            row_stage = stage.clone()
             if kept == 1u64 {
                 let stages: Vec<ExtStageAttr> = []
                 if avail {
@@ -854,19 +964,12 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                 let mut_target_in_dict = false
                 if ext_is_morph_hard_gate(gate_label.clone()) {
                     let typed_lc = kb.text.lower(c.typed.clone())
-                    let expected_lc = kb.text.lower(c.expected.clone())
                     mut_typed_len = kb.text.char_count(typed_lc.clone())
                     mut_edit = kb.keyboard.plain_edit_count(typed_lc.clone(), expected_lc.clone())
                     mut_typed_in_dict = ext_dict_contains(k, typed_lc)
-                    mut_target_in_dict = ext_dict_contains(k, expected_lc)
+                    mut_target_in_dict = ext_dict_contains(k, expected_lc.clone())
                 }
                 if gate_label == "no_candidate" {
-                    let expected_lc = kb.text.lower(c.expected.clone())
-                    let target_id: Option<u64> = match k.lang {
-                        .Ru => k.ru_dict.lookup(expected_lc.clone()),
-                        .En => k.en_dict.lookup(expected_lc.clone()),
-                    }
-                    let target_present = target_id is .Some(_)
                     let target_user = false
                     let target_rare_only = false
                     let target_zero_count = false
@@ -895,35 +998,6 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     let target_len = kb.text.char_count(c.expected.clone())
                     let target_eligible = target_present && (!target_rare_only || target_user) && (!target_zero_count || target_user)
                     let neighbor_eligible = target_eligible && edit_dist == 1u64 && typed_len == target_len && typed_len >= 5u64
-                    let target_has_yo = expected_lc.contains("ё")
-                    let typed_has_yo = c.typed.clone().contains("ё")
-                    let q6_loaded = ext_q6_model_loaded(k)
-                    let mut_lexicon_exact = false
-                    let mut_lexicon_folded = false
-                    let mut_morph_rule = false
-                    let mut_q6_vocab = false
-                    if !target_present {
-                        if ext_lexicon_has(k, expected_lc.clone()) {
-                            mut_lexicon_exact = true
-                        } else if target_has_yo {
-                            let e_form = expected_lc.clone().replace("ё", "е")
-                            if ext_lexicon_has(k, e_form) {
-                                mut_lexicon_folded = true
-                            }
-                        }
-                        if !mut_lexicon_exact && !mut_lexicon_folded {
-                            let guard = match k.lang {
-                                .Ru => kb.morphology.guard_word(k.morph, .Ru, expected_lc.clone(), k.ru_dict),
-                                .En => kb.morphology.guard_word(k.morph, .En, expected_lc.clone(), k.en_dict),
-                            }
-                            if guard.protected {
-                                mut_morph_rule = true
-                            }
-                        }
-                        if ext_q6_vocab_has(k, expected_lc.clone()) {
-                            mut_q6_vocab = true
-                        }
-                    }
                     coverage.push(ExtCoverageSample {
                         kind: c.kind.clone()
                         lang: k.lang.code()
@@ -935,10 +1009,10 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                         typed_len: typed_len
                         target_len: target_len
                         neighbor_eligible: neighbor_eligible
-                        lexicon_exact: mut_lexicon_exact
-                        lexicon_folded: mut_lexicon_folded
-                        morph_rule: mut_morph_rule
-                        q6_vocab: mut_q6_vocab
+                        lexicon_exact: lexicon_exact
+                        lexicon_folded: lexicon_folded
+                        morph_rule: morph_rule
+                        q6_vocab: q6_vocab
                         target_has_yo: target_has_yo
                         typed_has_yo: typed_has_yo
                         q6_model_loaded: q6_loaded
@@ -980,10 +1054,22 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
         out.push(ExtTypoResult {
             domain: c.domain.clone(),
             kind: c.kind.clone(),
+            lang: k.lang.code(),
             exact: exact,
             folded: folded,
             kept: kept,
             wrong: wrong,
+            target_present: target_present,
+            target_has_yo: target_has_yo,
+            typed_has_yo: typed_has_yo,
+            absent_lexicon_exact: lexicon_exact,
+            absent_lexicon_folded: lexicon_folded,
+            absent_morph_rule: morph_rule,
+            absent_q6_vocab: q6_vocab,
+            q6_model_loaded: q6_loaded,
+            pipeline: row_pipeline,
+            stage: row_stage,
+            gate: row_gate,
         })
     }
     if capture {
@@ -1932,6 +2018,193 @@ fn ext_build_absent_source(samples: Vec<ExtCoverageSample>) -> Vec<ExtAbsentSour
     rows
 }
 
+fn ext_result_in_group(label: str, r: ExtTypoResult) -> bool {
+    if label == "all" {
+        return true
+    }
+    label == "kind:${r.kind}" || label == "domain:${r.domain}"
+}
+
+fn ext_partition_zero(lang: str, group: str) -> ExtPartitionCount {
+    ExtPartitionCount {
+        lang: lang.clone()
+        group: group.clone()
+        total_rows: 0
+        total_corrected: 0
+        total_kept: 0
+        total_wrong: 0
+        present_rows: 0
+        present_corrected: 0
+        present_kept: 0
+        present_wrong: 0
+        present_folded_ok: 0
+        absent_rows: 0
+        absent_corrected: 0
+        absent_kept: 0
+        absent_wrong: 0
+        absent_folded_ok: 0
+        absent_lexicon_exact: 0
+        absent_lexicon_folded: 0
+        absent_morph_rule: 0
+        absent_q6_only: 0
+        absent_q6_vocab: 0
+        absent_any_public: 0
+        absent_none: 0
+        absent_disposition_lexicon: 0
+        absent_disposition_morphology: 0
+        absent_disposition_source_decision: 0
+        absent_disposition_scope_or_new_source: 0
+        absent_target_has_yo: 0
+        absent_typed_has_yo: 0
+        q6_model_loaded: false
+    }
+}
+
+fn ext_partition_add(mut row: ExtPartitionCount, r: ExtTypoResult) {
+    row.total_rows += 1
+    row.total_corrected += r.exact
+    row.total_kept += r.kept
+    row.total_wrong += r.wrong
+    if r.q6_model_loaded {
+        row.q6_model_loaded = true
+    }
+    if r.target_present {
+        row.present_rows += 1
+        row.present_corrected += r.exact
+        row.present_kept += r.kept
+        row.present_wrong += r.wrong
+        row.present_folded_ok += r.folded
+        return
+    }
+    row.absent_rows += 1
+    row.absent_corrected += r.exact
+    row.absent_kept += r.kept
+    row.absent_wrong += r.wrong
+    row.absent_folded_ok += r.folded
+    if r.target_has_yo {
+        row.absent_target_has_yo += 1
+    }
+    if r.typed_has_yo {
+        row.absent_typed_has_yo += 1
+    }
+    if r.absent_q6_vocab {
+        row.absent_q6_vocab += 1
+    }
+    if r.absent_lexicon_exact {
+        row.absent_lexicon_exact += 1
+        row.absent_any_public += 1
+        row.absent_disposition_lexicon += 1
+    } else if r.absent_lexicon_folded {
+        row.absent_lexicon_folded += 1
+        row.absent_any_public += 1
+        row.absent_disposition_lexicon += 1
+    } else if r.absent_morph_rule {
+        row.absent_morph_rule += 1
+        row.absent_any_public += 1
+        row.absent_disposition_morphology += 1
+    } else if r.absent_q6_vocab {
+        row.absent_q6_only += 1
+        row.absent_any_public += 1
+        row.absent_disposition_source_decision += 1
+    } else {
+        row.absent_none += 1
+        row.absent_disposition_scope_or_new_source += 1
+    }
+}
+
+fn ext_partition_row_for(lang: str, group: str, results: [ExtTypoResult]) -> ExtPartitionCount {
+    let row = ext_partition_zero(lang, group)
+    for r in results {
+        if r.lang != lang {
+            continue
+        }
+        if !ext_result_in_group(group, r) {
+            continue
+        }
+        ext_partition_add(mut row, r)
+    }
+    row
+}
+
+fn ext_build_partition(results: Vec<ExtTypoResult>) -> Vec<ExtPartitionCount> {
+    let keys: Set<str> = Set.new()
+    let labels: Vec<str> = []
+    let view: [ExtTypoResult] = results.view_of()
+    for r in view {
+        let kind_group = "kind:${r.kind}"
+        let domain_group = "domain:${r.domain}"
+        let groups: Vec<str> = ["all", kind_group.clone(), domain_group.clone()]
+        for group in groups {
+            let key = "${r.lang}\t${group}"
+            if !keys.contains(key.clone()) {
+                let _ = keys.insert(key.clone())
+                labels.push(key)
+            }
+        }
+    }
+    labels.sort()
+    let rows: Vec<ExtPartitionCount> = []
+    for key in labels {
+        let parts = key.split("\t")
+        if parts.len() != 2 {
+            continue
+        }
+        let lang = parts[0].clone()
+        let group = parts[1].clone()
+        rows.push(ext_partition_row_for(lang, group, results.view_of()))
+    }
+    rows
+}
+
+fn ext_pipeline_outcome(r: ExtTypoResult) -> str {
+    if r.exact == 1u64 {
+        return "corrected"
+    }
+    if r.kept == 1u64 {
+        return "kept"
+    }
+    "wrong"
+}
+
+fn ext_build_pipeline_counts(results: Vec<ExtTypoResult>) -> Vec<ExtPipelineCount> {
+    let counts: Map<str, u64> = Map.new()
+    let labels: Vec<str> = ["all", "kind:spelling", "kind:yo"]
+    for label in labels {
+        for r in results.view_of() {
+            if !ext_result_in_group(label, r) {
+                continue
+            }
+            let outcome = ext_pipeline_outcome(r)
+            let target = if r.target_present { "present" } else { "absent" }
+            let accepted = if r.folded == 1u64 { "true" } else { "false" }
+            let key = "${r.lang}\t${label}\t${outcome}\t${target}\t${r.pipeline}\t${r.stage}\t${r.gate}\t${accepted}"
+            let old: u64 = counts.lookup(key.clone()) ?? 0
+            counts.insert(key, old + 1)
+        }
+    }
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtPipelineCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 8 {
+            continue
+        }
+        rows.push(ExtPipelineCount {
+            lang: parts[0].clone()
+            group: parts[1].clone()
+            outcome: parts[2].clone()
+            target: parts[3].clone()
+            pipeline: parts[4].clone()
+            stage: parts[5].clone()
+            gate: parts[6].clone()
+            count: counts.lookup(key) ?? 0
+            accepted: parts[7] == "true"
+        })
+    }
+    rows
+}
+
 pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult>) -> ExtTypoReport {
     let groups: Vec<ExtTypoGroup> = []
     groups.push(ext_typo_group("all", results.clone()))
@@ -1968,6 +2241,8 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         fixture: fixture.clone(),
         results: results.clone(),
         groups: groups,
+        partition_counts: [],
+        pipeline_counts: [],
         gate_counts: [],
         stage_counts: [],
         probe_counts: [],
@@ -1983,6 +2258,8 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
     let (results, attrs, coverage) = evaluate_ext_typo_cases_attributed(mut k, fixture.cases.clone(), true)
     let sensitivity = ext_build_policy_sensitivity(mut k, fixture.cases.clone(), results.clone(), attrs.clone())
     let report = build_ext_typo_report(fixture, results)
+    report.partition_counts = ext_build_partition(report.results.clone())
+    report.pipeline_counts = ext_build_pipeline_counts(report.results.clone())
     let attr = ext_build_attribution(attrs.clone())
     report.gate_counts = attr.0
     report.stage_counts = attr.1
@@ -2506,6 +2783,56 @@ pub fn ext_typo_line(fixture_path: str, bytes: u64, sha256: str, stats: ExtParse
     out
 }
 
+pub fn ext_typo_partition_line(row: ExtPartitionCount) -> str {
+    let out = "ext_typo_partition_eval lang=${row.lang} group=${row.group}"
+    out.push(" total_rows=${row.total_rows}")
+    out.push(" total_corrected=${row.total_corrected}")
+    out.push(" total_kept=${row.total_kept}")
+    out.push(" total_wrong=${row.total_wrong}")
+    out.push(" present_rows=${row.present_rows}")
+    out.push(" present_corrected=${row.present_corrected}")
+    out.push(" present_kept=${row.present_kept}")
+    out.push(" present_wrong=${row.present_wrong}")
+    out.push(" present_corrected_rate=${ext_fixed(ext_rate(row.present_corrected, row.present_rows))}")
+    out.push(" present_kept_rate=${ext_fixed(ext_rate(row.present_kept, row.present_rows))}")
+    out.push(" present_wrong_rate=${ext_fixed(ext_rate(row.present_wrong, row.present_rows))}")
+    out.push(" present_folded_ok=${row.present_folded_ok}")
+    out.push(" present_folded_ok_rate=${ext_fixed(ext_rate(row.present_folded_ok, row.present_rows))}")
+    out.push(" present_accepted=${row.present_folded_ok}")
+    out.push(" present_accepted_rate=${ext_fixed(ext_rate(row.present_folded_ok, row.present_rows))}")
+    let present_rejected = if row.present_folded_ok >= row.present_rows { 0u64 } else { row.present_rows - row.present_folded_ok }
+    out.push(" present_rejected=${present_rejected}")
+    out.push(" absent_rows=${row.absent_rows}")
+    out.push(" absent_corrected=${row.absent_corrected}")
+    out.push(" absent_kept=${row.absent_kept}")
+    out.push(" absent_wrong=${row.absent_wrong}")
+    out.push(" absent_folded_ok=${row.absent_folded_ok}")
+    out.push(" absent_accepted=${row.absent_folded_ok}")
+    out.push(" absent_accepted_rate=${ext_fixed(ext_rate(row.absent_folded_ok, row.absent_rows))}")
+    let absent_rejected = if row.absent_folded_ok >= row.absent_rows { 0u64 } else { row.absent_rows - row.absent_folded_ok }
+    out.push(" absent_rejected=${absent_rejected}")
+    out.push(" absent_lexicon_exact=${row.absent_lexicon_exact}")
+    out.push(" absent_lexicon_folded=${row.absent_lexicon_folded}")
+    out.push(" absent_morph_rule=${row.absent_morph_rule}")
+    out.push(" absent_q6_only=${row.absent_q6_only}")
+    out.push(" absent_q6_vocab=${row.absent_q6_vocab}")
+    out.push(" absent_any_public=${row.absent_any_public}")
+    out.push(" absent_none=${row.absent_none}")
+    out.push(" absent_disposition_lexicon=${row.absent_disposition_lexicon}")
+    out.push(" absent_disposition_morphology=${row.absent_disposition_morphology}")
+    out.push(" absent_disposition_source_decision=${row.absent_disposition_source_decision}")
+    out.push(" absent_disposition_scope_or_new_source=${row.absent_disposition_scope_or_new_source}")
+    out.push(" absent_target_has_yo=${row.absent_target_has_yo}")
+    out.push(" absent_typed_has_yo=${row.absent_typed_has_yo}")
+    let q6_state = if row.q6_model_loaded { "present" } else { "absent" }
+    out.push(" q6_model=${q6_state}\n")
+    out
+}
+
+pub fn ext_typo_pipeline_line(row: ExtPipelineCount) -> str {
+    "ext_typo_pipeline_eval lang=${row.lang} group=${row.group} outcome=${row.outcome} target=${row.target} pipeline=${row.pipeline} stage=${row.stage} gate=${row.gate} count=${row.count} accepted=${ext_bool_text(row.accepted)}\n"
+}
+
 pub fn ext_typo_gate_line(row: ExtGateCount) -> str {
     "ext_typo_gate_eval lang=ru group=${row.group} outcome=kept gate=${row.gate} count=${row.count}\n"
 }
@@ -2590,6 +2917,8 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let stats = report.fixture.stats
     let bytes = report.fixture.bytes
     let sha = report.fixture.sha256.clone()
+    let partition_counts = report.partition_counts.clone()
+    let pipeline_counts = report.pipeline_counts.clone()
     let gate_counts = report.gate_counts.clone()
     let stage_counts = report.stage_counts.clone()
     let probe_counts = report.probe_counts.clone()
@@ -2600,6 +2929,12 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let absent_source_counts = report.absent_source_counts.clone()
     for group in report.groups {
         out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
+    }
+    for row in partition_counts {
+        out.push(ext_typo_partition_line(row))
+    }
+    for row in pipeline_counts {
+        out.push(ext_typo_pipeline_line(row))
     }
     for row in gate_counts {
         out.push(ext_typo_gate_line(row))

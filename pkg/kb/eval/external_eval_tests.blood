@@ -329,6 +329,120 @@ test "external typo absent source audit classifies lexicon folded rule q6 and no
     }
 }
 
+test "external typo partition isolates target-present denominator and absent source disposition without text" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "превет", expected: "привет" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "привет", expected: "приветик" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "веером", expected: "веера" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "неттакогоо" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "веером", expected: "неттакогоо" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "yo", typed: "ежик", expected: "ёжик" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "yo", typed: "еще", expected: "ещё" })
+        let report = evaluate_ext_typo(mut k, ext_test_typo_fixture(cases))
+        assert report.results.len() == 7
+        assert report.results[0].target_present && report.results[0].exact == 1
+        assert report.results[1].target_present && report.results[1].kept == 1
+        assert report.results[2].target_present && report.results[2].wrong == 1
+        assert !report.results[3].target_present && report.results[3].kept == 1
+        assert !report.results[4].target_present && report.results[4].wrong == 1
+        assert report.results[5].target_present && report.results[5].kind == "yo"
+        assert !report.results[6].target_present && report.results[6].kind == "yo"
+        assert report.results[6].absent_lexicon_exact
+        let all = report.partition_counts[0]
+        assert all.lang == "ru" && all.group == "all"
+        assert all.total_rows == 7 && all.present_rows == 4 && all.absent_rows == 3
+        assert all.total_corrected == all.present_corrected + all.absent_corrected
+        assert all.total_kept == all.present_kept + all.absent_kept
+        assert all.total_wrong == all.present_wrong + all.absent_wrong
+        assert all.total_corrected + all.total_kept + all.total_wrong == all.total_rows
+        assert all.present_corrected + all.present_kept + all.present_wrong == all.present_rows
+        assert all.absent_corrected + all.absent_kept + all.absent_wrong == all.absent_rows
+        assert all.present_corrected >= 1 && all.present_kept >= 1 && all.present_wrong >= 1
+        assert all.absent_kept >= 1 && all.absent_wrong >= 1
+        assert all.absent_folded_ok <= all.absent_rows
+        let categories = all.absent_lexicon_exact + all.absent_lexicon_folded
+            + all.absent_morph_rule + all.absent_q6_only + all.absent_none
+        assert categories == all.absent_rows
+        let dispositions = all.absent_disposition_lexicon + all.absent_disposition_morphology
+            + all.absent_disposition_source_decision + all.absent_disposition_scope_or_new_source
+        assert dispositions == all.absent_rows
+        assert all.absent_lexicon_exact >= 1 && all.absent_target_has_yo >= 1
+        let spelling_rows: u64 = 0
+        let yo_rows: u64 = 0
+        let yo_present_rows: u64 = 0
+        for p in report.partition_counts.clone() {
+            if p.lang == "ru" && p.group == "kind:spelling" {
+                spelling_rows = p.total_rows
+                assert p.present_rows == 3 && p.absent_rows == 2
+            } else if p.lang == "ru" && p.group == "kind:yo" {
+                yo_rows = p.total_rows
+                yo_present_rows = p.present_rows
+            }
+        }
+        assert spelling_rows == 5 && yo_rows == 2 && yo_present_rows == 1
+        assert report.pipeline_counts.len() > 0
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_partition_eval lang=ru group=all total_rows=7 total_corrected=")
+        assert lines.contains(" present_rows=4 present_corrected=")
+        assert lines.contains("absent_rows=3 absent_corrected=0")
+        assert lines.contains("present_wrong_rate=") && lines.contains("present_kept_rate=")
+        assert lines.contains("present_accepted=") && lines.contains("present_accepted_rate=")
+        assert lines.contains("present_rejected=")
+        assert lines.contains("absent_folded_ok=") && lines.contains("absent_accepted=")
+        assert lines.contains("absent_rejected=")
+        assert lines.contains("absent_disposition_lexicon=")
+        assert lines.contains("absent_disposition_morphology=")
+        assert lines.contains("absent_disposition_source_decision=")
+        assert lines.contains("absent_disposition_scope_or_new_source=")
+        assert lines.contains("ext_typo_partition_eval lang=ru group=kind:yo")
+        assert lines.contains("ext_typo_pipeline_eval lang=ru group=all outcome=corrected target=present pipeline=commit stage=tier1 gate=fuzzy count=1 accepted=true")
+        assert lines.contains("ext_typo_pipeline_eval lang=ru group=all outcome=wrong target=present")
+        assert lines.contains("ext_typo_pipeline_eval lang=ru group=all outcome=kept target=absent")
+        assert !lines.contains("превет") && !lines.contains("приветик") && !lines.contains("веером")
+        assert !lines.contains("фывапролдж") && !lines.contains("неттакогоо") && !lines.contains("ёжик")
+        assert !lines.contains("typed=") && !lines.contains("expected=") && !lines.contains("cand=")
+    }
+}
+
+test "external typo pipeline attribution covers morphology blocked policy and wrong commits" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "привета", expected: "привет" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "веером", expected: "веера" })
+        let report = evaluate_ext_typo(mut k, ext_test_typo_fixture(cases))
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_pipeline_eval lang=ru group=all outcome=kept target=present pipeline=hard_guard stage=morph_post_candidate gate=morphology_guard count=1 accepted=false")
+        assert lines.contains("ext_typo_pipeline_eval lang=ru group=all outcome=wrong target=present pipeline=commit stage=known_rare gate=known_rare count=1 accepted=false")
+        assert !lines.contains("привета") && !lines.contains("веером") && !lines.contains("вечера")
+        assert !lines.contains("typed=") && !lines.contains("expected=") && !lines.contains("cand=")
+
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.set_incognito(mut k2, true)
+        kb.keyboard.block_word(mut k2, "привет")
+        let blocked_cases: Vec<ExtTypoCase> = []
+        blocked_cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "превет", expected: "привет" })
+        let blocked_report = evaluate_ext_typo(mut k2, ext_test_typo_fixture(blocked_cases))
+        assert blocked_report.results.len() == 1 && blocked_report.results[0].kept == 1
+        assert blocked_report.results[0].target_present
+        let blocked_lines = ext_typo_report_lines("inline.tsv", blocked_report)
+        assert blocked_lines.contains("ext_typo_pipeline_eval lang=ru group=all outcome=kept target=present pipeline=policy stage=policy_reject gate=blocked count=1 accepted=false")
+        assert !blocked_lines.contains("превет") && !blocked_lines.contains("привет")
+        assert !blocked_lines.contains("typed=") && !blocked_lines.contains("expected=") && !blocked_lines.contains("cand=")
+    }
+}
+
 test "external typo morphology guard counts aggregate identical categories" {
     provide { std.sys.Host } {
         let stages: Vec<ExtStageAttr> = []

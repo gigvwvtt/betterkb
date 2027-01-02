@@ -161,8 +161,12 @@ enabled, structured events flow through `kb.logging`:
   `candidates.split_shown` counts the refresh (debug only).
 - `src=autocorrect ev=decision` — typed word, known flag, typed/candidate
   counts, max distance, candidate, cost, gate reason (`known_common`,
-  `count_gate`, `confidence_gate`, `blocked`, `same`, `prefix_drop_guard`, ...)
-  and accepted flag, `feature_profile` (`legacy`/`safe`/`balanced`/`custom`)
+  `count_gate`, `confidence_gate`, `blocked`, `same`, `prefix_drop_guard`, ...),
+  `pipeline` (`precheck`, `hard_guard`, `candidate_generation`, `policy`,
+  `ranking`, `commit`), `stage` (the concrete branch such as `known_guard`,
+  `morph_early`, `morph_post_candidate`, `morph_no_candidate`, `tier1`, `deep`,
+  `split`, `neighbor`, `tier2`, `context_resolved`, `policy_reject`) and
+  accepted flag, `feature_profile` (`legacy`/`safe`/`balanced`/`custom`)
   and `features` (`deep_scan=1,known_weak_kept=1,verb_guard=1,ru_yo_fold=1`
   by default). `prefix_drop_guard` marks a RU candidate that would drop the
   `вы-` prefix and change the word to its antonym. `morph_known_keep` marks a
@@ -220,9 +224,16 @@ enabled, structured events flow through `kb.logging`:
   `*_gate`. Counts are bounded by the candidate search limits; no word or
   candidate text is added beyond the existing debug events. The external typo
   eval enables debug logging for one bounded case at a time, drains the buffer
-  immediately and emits only aggregate gate, stage and no-candidate
-  target-coverage counts. For kept spelling rows whose expected target exists
-  in the public dictionary the same eval also emits counts-only
+  immediately and emits only aggregate partition, pipeline, gate, stage and
+  no-candidate target-coverage counts. `ext_typo_partition_eval` splits every
+  typo row into target-present and target-absent totals with additive
+  corrected/kept/wrong counts, accepted/rejected e/ё-folded metrics and absent
+  source/disposition counts. Owner decision 2027-01-02: Russian e/ё folded
+  equivalence is accepted in scoring and decision semantics; exact `ё`/`target_has_yo`
+  differences are informational, not failure or rollout blockers.
+  `ext_typo_pipeline_eval` groups each outcome by `pipeline`, `stage`, `gate`
+  and `accepted` (`true` when actual matches expected under e/ё folding). For kept spelling rows whose expected target
+  exists in the public dictionary the same eval also emits counts-only
   `ext_typo_candidate_probe` lines for bounded report-only cap/scope probes
   (`stage`, `probe`, `state`, `reason`, `gate`, `count`) without changing
   defaults or emitting text. Kept `no_candidate` rows with an absent expected
