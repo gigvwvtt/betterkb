@@ -577,3 +577,156 @@ test "legacy default path stays selected until unified is opted in" {
         assert !log.contains("ev=scoring")
     }
 }
+
+test "unified evidence guard rejects only short oov and distant plain candidates without context" {
+    assert keep_reason_name(.ShortOovKept) == "short_oov_kept"
+    assert keep_reason_name(.DistantPlainKept) == "distant_plain_kept"
+    let typed = TypedWord {
+        lc: "мри"
+        len: 3
+        known: false
+        count: 0
+        rank_score: 0.0
+        log_freq: 0.0
+        user: false
+    }
+    let cand = CandidateWord {
+        word: "мир"
+        lc: "мир"
+        len: 3
+        cost: 8
+        count: 98000
+        rank_score: 0.95
+        log_freq: 0.95
+        user: false
+        elongation: false
+        neighbor: false
+        split: false
+    }
+    let off = unified_evidence_guard_decision(unified_default_params(), typed.clone(), cand.clone(), false, 0.0)
+    assert !off.active && !off.rejected && off.reason == "off"
+    assert unified_params_for_variant("evshort3").short_oov_keep_len == 3u64
+    assert unified_params_for_variant("evshort2").short_oov_keep_len == 2u64
+    assert unified_variant_valid("evshort3_far10l7")
+    assert unified_variant_valid("evshort3_far8l5")
+    assert unified_variant_valid("evfar10l7")
+    assert unified_variant_valid("evfar8l5")
+    let short_params = unified_params_for_variant("evshort3")
+    let short = unified_evidence_guard_decision(short_params, typed.clone(), cand.clone(), false, 0.0)
+    assert short.active && short.rejected && short.reason == "short_oov_keep"
+    let context_pass = unified_evidence_guard_decision(short_params, typed.clone(), cand.clone(), true, 0.25)
+    assert context_pass.active && !context_pass.rejected && context_pass.reason == "context_pass"
+    let known = typed.clone()
+    known.known = true
+    let known_pass = unified_evidence_guard_decision(short_params, known, cand.clone(), false, 0.0)
+    assert known_pass.active && !known_pass.rejected && known_pass.reason == "known_skip"
+    let neighbor = cand.clone()
+    neighbor.neighbor = true
+    let neighbor_pass = unified_evidence_guard_decision(short_params, typed.clone(), neighbor, false, 0.0)
+    assert neighbor_pass.active && !neighbor_pass.rejected && neighbor_pass.reason == "non_plain_skip"
+    let len2_typed = TypedWord {
+        lc: "да"
+        len: 2
+        known: false
+        count: 0
+        rank_score: 0.0
+        log_freq: 0.0
+        user: false
+    }
+    let len2_cand = CandidateWord {
+        word: "да"
+        lc: "да"
+        len: 2
+        cost: 6
+        count: 81000
+        rank_score: 0.9
+        log_freq: 0.9
+        user: false
+        elongation: false
+        neighbor: false
+        split: false
+    }
+    let short2 = unified_evidence_guard_decision(unified_params_for_variant("evshort2"), len2_typed.clone(), len2_cand.clone(), false, 0.0)
+    assert short2.rejected && short2.reason == "short_oov_keep"
+    let mid_typed = TypedWord {
+        lc: "пример"
+        len: 6
+        known: false
+        count: 0
+        rank_score: 0.0
+        log_freq: 0.0
+        user: false
+    }
+    let mid_cand = CandidateWord {
+        word: "пример"
+        lc: "пример"
+        len: 6
+        cost: 10
+        count: 50000
+        rank_score: 0.9
+        log_freq: 0.9
+        user: false
+        elongation: false
+        neighbor: false
+        split: false
+    }
+    let far7 = unified_params_for_variant("evfar10l7")
+    let far_reject = unified_evidence_guard_decision(far7, mid_typed.clone(), mid_cand.clone(), false, 0.0)
+    assert far_reject.active && far_reject.rejected && far_reject.reason == "noctx_distant_plain"
+    let far8 = unified_params_for_variant("evfar8l5")
+    let far_len_pass = unified_evidence_guard_decision(far8, mid_typed.clone(), mid_cand.clone(), false, 0.0)
+    assert far_len_pass.active && !far_len_pass.rejected && far_len_pass.reason == "pass"
+}
+
+test "unified evidence guard logs decisions metrics and stays silent when off or disabled" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", unified_test_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let typed = TypedWord {
+            lc: "мри"
+            len: 3
+            known: false
+            count: 0
+            rank_score: 0.0
+            log_freq: 0.0
+            user: false
+        }
+        let cand = CandidateWord {
+            word: "мир"
+            lc: "мир"
+            len: 3
+            cost: 8
+            count: 98000
+            rank_score: 0.95
+            log_freq: 0.95
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        let off = apply_unified_evidence_guard(mut k, unified_default_params(), typed.clone(), cand.clone(), "tier1", false, 0.0)
+        assert !off.0 && off.1 == "off"
+        assert k.log.metrics_snapshot().is_empty()
+        kb.keyboard.enable_log(mut k, .Debug, 512)
+        let rejected = apply_unified_evidence_guard(mut k, unified_params_for_variant("evshort3"), typed.clone(), cand.clone(), "tier1", false, 0.0)
+        assert rejected.0 && rejected.1 == "short_oov_keep"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=evidence_guard")
+        assert log.contains("reason=\"short_oov_keep\"")
+        assert log.contains("rejected=true")
+        assert log.contains("edit_cost=8")
+        assert log.contains("short_keep_len=3")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.evidence_guard.checked count=1")
+        assert metrics.contains("metric name=autocorrect.evidence_guard.rejected count=1")
+        let passed = apply_unified_evidence_guard(mut k, unified_params_for_variant("evshort3"), typed, cand, "tier1", true, 0.4)
+        assert !passed.0 && passed.1 == "context_pass"
+        let log2 = k.log.drain_text()
+        assert log2.contains("reason=\"context_pass\"")
+        assert log2.contains("rejected=false")
+        let metrics2 = k.log.metrics_snapshot()
+        assert metrics2.contains("metric name=autocorrect.evidence_guard.checked count=2")
+        assert metrics2.contains("metric name=autocorrect.evidence_guard.passed count=1")
+    }
+}

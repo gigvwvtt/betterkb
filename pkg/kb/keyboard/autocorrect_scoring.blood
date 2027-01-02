@@ -122,6 +122,17 @@ pub const UNIFIED_ITER4_CTX_NEG_FLOOR_MILD: f64 = 0.90
 pub const UNIFIED_ITER4_CTX_NEG_FLOOR_STRONG: f64 = 0.50
 pub const UNIFIED_ITER4_SPATIAL_WEIGHT: f64 = 0.40
 
+// Iteration 5 report-only candidate evidence guards. Short OOV tokens can be
+// kept when the candidate has no positive context support; distant plain
+// candidates above a raw touch-cost floor can be kept for bounded lengths when
+// context is not positively supporting them. Limits are chosen independently
+// for this experiment; production defaults stay off.
+pub const UNIFIED_ITER5_SHORT_KEEP_LEN: u64 = 3
+pub const UNIFIED_ITER5_NOCTX_COST_NEAR: u64 = 8
+pub const UNIFIED_ITER5_NOCTX_COST_FAR: u64 = 10
+pub const UNIFIED_ITER5_NOCTX_LEN_SHORT: u64 = 5
+pub const UNIFIED_ITER5_NOCTX_LEN_MID: u64 = 7
+
 @derive(Copy)
 pub struct UnifiedScoringParams {
     pub context_mode: UnifiedContextMode
@@ -129,6 +140,9 @@ pub struct UnifiedScoringParams {
     pub ctx_prob_floor: f64
     pub ctx_neg_floor: f64
     pub ctx_aux_neutral: bool
+    pub short_oov_keep_len: u64
+    pub noctx_cost_min: u64
+    pub noctx_len_max: u64
     pub spatial_mode: UnifiedSpatialMode
     pub spatial_weight: f64
     pub prior_rank_weight: f64
@@ -155,6 +169,9 @@ pub fn unified_base_params() -> UnifiedScoringParams {
         ctx_prob_floor: UNIFIED_CTX_PROB_FLOOR
         ctx_neg_floor: 0.0
         ctx_aux_neutral: false
+        short_oov_keep_len: 0u64
+        noctx_cost_min: 0u64
+        noctx_len_max: 0u64
         spatial_mode: .Normalized
         spatial_weight: UNIFIED_SPATIAL_WEIGHT
         prior_rank_weight: UNIFIED_PRIOR_RANK_WEIGHT
@@ -303,6 +320,42 @@ pub fn unified_params_for_variant(variant: str) -> UnifiedScoringParams {
         p.spatial_weight = UNIFIED_ITER4_SPATIAL_WEIGHT
         return p
     }
+    if name == "evshort2" {
+        let p = unified_default_params()
+        p.short_oov_keep_len = 2u64
+        return p
+    }
+    if name == "evshort3" {
+        let p = unified_default_params()
+        p.short_oov_keep_len = UNIFIED_ITER5_SHORT_KEEP_LEN
+        return p
+    }
+    if name == "evshort3_far10l7" {
+        let p = unified_default_params()
+        p.short_oov_keep_len = UNIFIED_ITER5_SHORT_KEEP_LEN
+        p.noctx_cost_min = UNIFIED_ITER5_NOCTX_COST_FAR
+        p.noctx_len_max = UNIFIED_ITER5_NOCTX_LEN_MID
+        return p
+    }
+    if name == "evshort3_far8l5" {
+        let p = unified_default_params()
+        p.short_oov_keep_len = UNIFIED_ITER5_SHORT_KEEP_LEN
+        p.noctx_cost_min = UNIFIED_ITER5_NOCTX_COST_NEAR
+        p.noctx_len_max = UNIFIED_ITER5_NOCTX_LEN_SHORT
+        return p
+    }
+    if name == "evfar10l7" {
+        let p = unified_default_params()
+        p.noctx_cost_min = UNIFIED_ITER5_NOCTX_COST_FAR
+        p.noctx_len_max = UNIFIED_ITER5_NOCTX_LEN_MID
+        return p
+    }
+    if name == "evfar8l5" {
+        let p = unified_default_params()
+        p.noctx_cost_min = UNIFIED_ITER5_NOCTX_COST_NEAR
+        p.noctx_len_max = UNIFIED_ITER5_NOCTX_LEN_SHORT
+        return p
+    }
     unified_default_params()
 }
 
@@ -328,6 +381,12 @@ pub fn unified_variant_valid(raw: str) -> bool {
         || name == "ctxaux_s020"
         || name == "ctxcombo_s020"
         || name == "ctxcombo_s040"
+        || name == "evshort2"
+        || name == "evshort3"
+        || name == "evshort3_far10l7"
+        || name == "evshort3_far8l5"
+        || name == "evfar10l7"
+        || name == "evfar8l5"
 }
 
 pub fn unified_source_is_aux(source: str) -> bool {
@@ -356,6 +415,94 @@ pub fn unified_gate_ctx_term(params: UnifiedScoringParams, source: str, term: f6
         mut_out.gated = true
     }
     mut_out
+}
+
+pub struct UnifiedEvidenceGuardDecision {
+    pub active: bool
+    pub rejected: bool
+    pub reason: str
+}
+
+pub fn unified_evidence_guard_active(params: UnifiedScoringParams) -> bool {
+    params.short_oov_keep_len > 0u64 || params.noctx_cost_min > 0u64
+}
+
+fn unified_evidence_candidate_is_plain(cand: CandidateWord) -> bool {
+    !cand.neighbor && !cand.split && !cand.elongation && !cand.user
+}
+
+/// Report-only candidate evidence guard. Inactive unless a variant sets a
+/// short OOV keep length or a no-context raw cost floor. Known words, user
+/// candidates, neighbor/split/elongation candidates and candidates with
+/// positive context support are never rejected.
+pub fn unified_evidence_guard_decision(params: UnifiedScoringParams, typed: TypedWord, cand: CandidateWord, context_terms: bool, context_delta: f64) -> UnifiedEvidenceGuardDecision {
+    let out = UnifiedEvidenceGuardDecision {
+        active: false
+        rejected: false
+        reason: "off"
+    }
+    if !unified_evidence_guard_active(params) {
+        return out
+    }
+    out.active = true
+    if typed.known {
+        out.reason = "known_skip"
+        return out
+    }
+    if !unified_evidence_candidate_is_plain(cand.clone()) {
+        out.reason = "non_plain_skip"
+        return out
+    }
+    if context_terms && context_delta > 0.0 {
+        out.reason = "context_pass"
+        return out
+    }
+    if params.short_oov_keep_len > 0u64 && typed.len <= params.short_oov_keep_len {
+        out.rejected = true
+        out.reason = "short_oov_keep"
+        return out
+    }
+    if params.noctx_cost_min > 0u64 && params.noctx_len_max > 0u64
+            && typed.len <= params.noctx_len_max && cand.cost >= params.noctx_cost_min {
+        out.rejected = true
+        out.reason = "noctx_distant_plain"
+        return out
+    }
+    out.reason = "pass"
+    out
+}
+
+pub fn apply_unified_evidence_guard(mut k: Keyboard, params: UnifiedScoringParams, typed: TypedWord, cand: CandidateWord, source: str, context_terms: bool, context_delta: f64) -> (bool, str) {
+    let decision = unified_evidence_guard_decision(params, typed.clone(), cand.clone(), context_terms, context_delta)
+    if !decision.active {
+        return (false, decision.reason.clone())
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.evidence_guard.checked")
+    if decision.rejected {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.evidence_guard.rejected")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.evidence_guard.passed")
+    }
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return (decision.rejected, decision.reason.clone())
+    }
+    log_event(mut k, .Debug, "autocorrect", "evidence_guard", [
+        kb.logging.text("variant", "unified"),
+        kb.logging.text("source", source),
+        kb.logging.flag("typed_known", typed.known),
+        kb.logging.uint("typed_len", typed.len),
+        kb.logging.text("cand_type", candidate_type_name(cand.clone())),
+        kb.logging.uint("edit_cost", cand.cost),
+        kb.logging.flag("context_terms", context_terms),
+        kb.logging.float("context_delta", context_delta),
+        kb.logging.uint("short_keep_len", params.short_oov_keep_len),
+        kb.logging.uint("noctx_cost_min", params.noctx_cost_min),
+        kb.logging.uint("noctx_len_max", params.noctx_len_max),
+        kb.logging.flag("rejected", decision.rejected),
+        kb.logging.text("reason", decision.reason.clone()),
+        kb.logging.text("lang", k.lang.code()),
+    ])
+    (decision.rejected, decision.reason.clone())
 }
 
 pub struct UnifiedQ6Term {
@@ -390,6 +537,7 @@ pub struct UnifiedScoreContext {
 pub struct UnifiedCandidateScore {
     pub class: CorrectionClass
     pub edits: u64
+    pub cand_cost: u64
     pub ctx_logp: f64
     pub ctx_lift: f64
     pub ctx_term: f64
@@ -845,6 +993,7 @@ pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext,
     UnifiedCandidateScore {
         class: cls
         edits: edits
+        cand_cost: cand.cost
         ctx_logp: mut_ctx.raw_logp
         ctx_lift: mut_ctx.lift
         ctx_term: mut_ctx.term
@@ -878,6 +1027,7 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
         kb.logging.text("typed_class", kb.keyboard.typed_class_name(typed.clone())),
         kb.logging.text("cand", cand.word.clone()),
         kb.logging.text("cand_type", kb.keyboard.candidate_type_name(cand.clone())),
+        kb.logging.uint("edit_cost", cand.cost),
         kb.logging.float("typed_ctx_logp", ctx.typed_ctx_logp),
         kb.logging.float("cand_ctx_logp", sc.ctx_logp),
         kb.logging.float("spatial", sc.spatial_term),
@@ -927,6 +1077,7 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
         kb.logging.text("typed_class", kb.keyboard.typed_class_name(typed.clone())),
         kb.logging.text("cand", top_word),
         kb.logging.flag("has_candidate", has_top),
+        kb.logging.uint("edit_cost", sc.cand_cost),
         kb.logging.text("source", source),
         kb.logging.float("typed_ctx_logp", ctx.typed_ctx_logp),
         kb.logging.float("cand_ctx_logp", sc.ctx_logp),
@@ -1054,6 +1205,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     let best_score: UnifiedCandidateScore = UnifiedCandidateScore {
         class: .NoError
         edits: 0
+        cand_cost: 0u64
         ctx_logp: 0.0
         ctx_lift: 0.0
         ctx_term: 0.0
@@ -1272,6 +1424,25 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             rival_rejected = true
         }
     }
+    let evidence_guard_rejected = false
+    let evidence_guard_reason = ""
+    if final_best is .Some(_) && kb.keyboard.unified_evidence_guard_active(ctx.params) {
+        match final_best.clone() {
+            .Some(top) => {
+                let context_delta = final_score.ctx_term - ctx.typed_ctx_term
+                let evidence = kb.keyboard.apply_unified_evidence_guard(mut k, ctx.params, typed.clone(), top.clone(), source.clone(), ctx.context_terms, context_delta)
+                if evidence.0 {
+                    last_word = top.word.clone()
+                    last_count = top.count
+                    last_cost = top.cost
+                    final_best = .None
+                    evidence_guard_rejected = true
+                    evidence_guard_reason = evidence.1.clone()
+                }
+            }
+            .None => {}
+        }
+    }
     let guard_rejected = false
     if final_best is .Some(_) && kb.keyboard.autocorrect_guard_active(k) {
         match final_best.clone() {
@@ -1303,6 +1474,12 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     }
     let final_reason: KeepReason = if guard_rejected {
         KeepReason.SafetyGuard
+    } else if evidence_guard_rejected {
+        if evidence_guard_reason == "short_oov_keep" {
+            KeepReason.ShortOovKept
+        } else {
+            KeepReason.DistantPlainKept
+        }
     } else if proper_rejected {
         KeepReason.ProperLikeOov
     } else if short_rejected {

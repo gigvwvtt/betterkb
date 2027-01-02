@@ -644,6 +644,8 @@ fn fallback_keeps_prior_reason(reason: KeepReason) -> bool {
         .PhraseGuarded => true
         .MorphologyProtected => true
         .SafetyGuard => true
+        .ShortOovKept => true
+        .DistantPlainKept => true
         _ => false
     }
 }

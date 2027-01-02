@@ -32,7 +32,7 @@ fn csa_test_unified_lines() -> Vec<str> {
     let lines: Vec<str> = []
     lines.push("lvl=debug src=autocorrect ev=decision typed=\"превет\" cand=\"привет\" known=false accepted=true gate=\"accepted\" pipeline=\"unified_scoring\" stage=\"unified\"")
     lines.push("lvl=debug src=autocorrect ev=candidate_trace cand=\"привет\" verdict=\"accepted\" reason=\"accepted\" source=\"tier1\"")
-    lines.push("lvl=debug src=autocorrect ev=calibration mode=\"unified\" source=\"tier1\" typed=\"превет\" known=false len=6 typed_class=\"unknown\" cand=\"привет\" cand_type=\"plain\" correction_class=\"missed_tap\" candidate_score=0.9 typed_no_error_score=0.1 margin=0.8 threshold=0.32 rival_margin=0.05 has_runner=true runner_score=0.6 spatial=-0.1 word_prior=0.5 class_prior=-0.08 personal=0.0 feedback=0.0 context_terms=true typed_ctx_term=0.0 cand_ctx_term=0.2 cand_ctx_lift=0.3 typed_ctx_lift=0.0 cand_ctx_logp=-1.0 typed_ctx_logp=-2.0 accepted=true gate=\"accepted\"")
+    lines.push("lvl=debug src=autocorrect ev=calibration mode=\"unified\" source=\"tier1\" typed=\"превет\" known=false len=6 typed_class=\"unknown\" cand=\"привет\" cand_type=\"plain\" correction_class=\"missed_tap\" candidate_score=0.9 typed_no_error_score=0.1 margin=0.8 threshold=0.32 rival_margin=0.05 has_runner=true runner_score=0.6 spatial=-0.1 word_prior=0.5 class_prior=-0.08 personal=0.0 feedback=0.0 context_terms=true typed_ctx_term=0.0 cand_ctx_term=0.2 cand_ctx_lift=0.3 typed_ctx_lift=0.0 cand_ctx_logp=-1.0 typed_ctx_logp=-2.0 edit_cost=8 accepted=true gate=\"accepted\"")
     lines
 }
 
@@ -40,7 +40,7 @@ fn csa_test_legacy_lines() -> Vec<str> {
     let lines: Vec<str> = []
     lines.push("lvl=debug src=autocorrect ev=decision typed=\"превет\" cand=\"привет\" known=false accepted=false gate=\"rank_gate\" pipeline=\"policy\" stage=\"policy_reject\"")
     lines.push("lvl=debug src=autocorrect ev=candidate_trace cand=\"привет\" verdict=\"policy\" reason=\"rank_gate\" source=\"tier1\"")
-    lines.push("lvl=debug src=autocorrect ev=calibration source=\"tier1\" typed=\"превет\" known=false len=6 typed_class=\"unknown\" cand=\"привет\" cand_type=\"plain\" top_score=0.42 confidence=0.42 confidence_floor=0.6 evidence=0.8 evidence_floor=0.5 spatial_cost=0.2 class_cost=-0.1 margin=0.03 margin_floor=0.05 has_runner=true accepted=false gate=\"rank_gate\"")
+    lines.push("lvl=debug src=autocorrect ev=calibration source=\"tier1\" typed=\"превет\" known=false len=6 typed_class=\"unknown\" cand=\"привет\" cand_type=\"plain\" top_score=0.42 confidence=0.42 confidence_floor=0.6 evidence=0.8 evidence_floor=0.5 spatial_cost=0.2 class_cost=-0.1 edit_cost=6 margin=0.03 margin_floor=0.05 has_runner=true accepted=false gate=\"rank_gate\"")
     lines
 }
 
@@ -62,6 +62,7 @@ test "candidate score audit parser covers unified and legacy fields without raw 
     assert unified.context_delta > 0.19 && unified.context_delta < 0.21
     assert unified.context_lift > 0.29 && unified.context_lift < 0.31
     assert unified.spatial < -0.09 && unified.spatial > -0.11
+    assert unified.cand_cost == 8u64 && unified.context_active
     assert unified.word_prior > 0.49 && unified.class_prior < -0.07
     assert unified.feedback == 0.0 && unified.personal == 0.0
 
@@ -77,6 +78,7 @@ test "candidate score audit parser covers unified and legacy fields without raw 
     assert legacy.threshold > 0.59 && legacy.evidence > 0.79
     assert legacy.evidence_floor > 0.49 && legacy.rival_floor > 0.049
     assert legacy.spatial > 0.19 && legacy.class_cost < -0.09
+    assert legacy.cand_cost == 6u64
 
     let folded = ext_candidate_score_audit_sample_from_lines(csa_test_unified_lines(), "typo", "ru", "yo", "dev", "unified", "legacy", "folded", "привёт")
     assert folded.target_state == "winner_target" || folded.target_state == "no_trace"
@@ -102,6 +104,12 @@ test "candidate score audit aggregation is dev-val only counts-only and determin
     assert lines.contains("dimension=margin_ratio bucket=ge2")
     assert lines.contains("dimension=ctx_term bucket=pos_small")
     assert lines.contains("dimension=spatial bucket=neg_small")
+    assert lines.contains("dimension=cand_cost bucket=cost_7_8")
+    assert lines.contains("dimension=context_band bucket=positive")
+    assert lines.contains("dimension=length_cost bucket=len_6_7:cost_7_8")
+    assert lines.contains("dimension=context_spatial bucket=positive:near")
+    assert lines.contains("dimension=length_class bucket=len_6_7:same_length")
+    assert lines.contains("dimension=length_source bucket=len_6_7:tier1")
     assert lines.contains("ext_candidate_score_audit lang=ru scope=typo split=devval family=all scoring=legacy pool=legacy outcome=kept dimension=final_gate bucket=rank_gate count=1")
     assert lines.contains("dimension=gate_family bucket=pre_accept_filter")
     assert lines.contains("dimension=target_state bucket=policy_rank_gate")
