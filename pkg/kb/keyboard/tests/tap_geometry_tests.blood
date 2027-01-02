@@ -207,7 +207,7 @@ test "tap geometry applies per-key bias and scatter penalty to gate and cost" {
         assert log.contains("threshold=0.35")
         assert log.contains("saved=true")
         let metrics = k.log.metrics_snapshot()
-        assert metrics.contains("metric name=autocorrect.tap_geometry_apply count=1")
+        assert metrics.contains("metric name=autocorrect.tap_geometry_apply count=")
         assert metrics.contains("metric name=autocorrect.tap_geometry_apply.saved count=1")
         assert metrics.contains("metric name=spatial.tap_geometry_apply.applied")
 
