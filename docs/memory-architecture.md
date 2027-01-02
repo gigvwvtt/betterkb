@@ -91,10 +91,14 @@ emoji index.
   preferences apply. State import uses `ensure_language_lazy` (dictionary and
   next-word only). Language switches and enabling `context_model` still load
   Q6 synchronously so their behavior is unchanged.
-- JNI `nativeTrimMemory` and `nativeClose` call `mallopt(M_PURGE, 0)` on
-  Android (glibc fallback `malloc_trim(0)`) after `bkb_trim_memory` /
-  `bkb_close`, returning freed allocator pages to the OS. Active-language
-  retention, user words, learned pairs and `state.txt` are unchanged.
+- JNI `nativeTrimMemory` and `nativeClose` call `trim_native_heap` after
+  `bkb_trim_memory` / `bkb_close`, returning freed allocator pages to the OS.
+  `betterkb_jni.c` branches on platform: `__ANDROID__` calls
+  `mallopt(M_PURGE, 0)`, and `__GLIBC__` (desktop glibc) calls
+  `malloc_trim(0)`. `std.mem.trim_heap()` is a separate glibc/macOS/Windows
+  runtime helper with no Android `mallopt` branch, so it does not replace the
+  JNI path. Active-language retention, user words, learned pairs and
+  `state.txt` are unchanged.
 - Debug diagnostics: `ev=data.stage` includes `manifest_ms`, `state_ms`,
   `copy_ms` and `marker_ms`; `EngineHolder open` includes
   `profile_ms`/`hints_ms`/`stage_ms`/`engine_ms`; engine init splits
@@ -585,13 +589,20 @@ documented in `docs/dictionary-pack-format.md`.
   separately from heap `total_bytes`. `Keyboard.memory_report()` adds
   `dict_mapped_bytes`, and the debug `src=memory ev=engine.memory` event logs
   it next to `dict_bytes` and `rss_bytes`.
-- The current Blood 0.0.30 public API has no non-linear closable mapping handle
-  compatible with the shared `Dict` value, so the loader snapshots each pack
-  into an owned flat buffer once and reads it through bounds-checked accessors.
-  That keeps the layout mmap-ready (one contiguous byte range, section offsets,
-  no pointers, full CRC before exposure) while reporting `mapped=false` and
-  counting the buffer in heap `total_bytes`. A future public mapping handle can
-  replace the buffer without changing the format.
+- In pinned Blood v0.0.30, `std.rt.ReadView` is a copyable, generation-checked,
+  closable non-linear mapping handle with pin/unpin per read, but `std.rt` is
+  internal and hidden from `std.sig`. `std.MmapTableBacking` is non-linear and
+  holds a `ReadView`, yet it exposes only `from_map` and no public `close`,
+  `slice` or `view_of`. Public zero-copy handles, `std.ReadMap` and
+  `std.MmapTable`, are linear; `ReadMap.view_of` returns a raw `[u8]`.
+- Because the shared `Dict` value lends borrowed `[u8]` and `str` slices from
+  an owned buffer, the loader snapshots each pack into an owned flat buffer
+  once and reads it through bounds-checked accessors. That keeps the layout
+  mmap-ready (one contiguous byte range, section offsets, no pointers, full
+  CRC before exposure) while reporting `mapped=false` and counting the buffer
+  in heap `total_bytes`. Adopting mapping requires a view-owning or
+  copy-on-read accessor redesign, or exposing a public non-linear handle; the
+  format does not need to change.
 - Public text files remain the authoring and fallback loader. Preferring the
   sibling pack is automatic in `load_file`/`load_file_with_alphabet`; Android
   loading calls the checked pack loader explicitly and logs
