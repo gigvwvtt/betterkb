@@ -837,6 +837,9 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
     let typed = typed_word(k, lc)
     let pool_used = k.autocorrect_pool
+    if k.autocorrect_deferred_decision && !pool_used {
+        return commit_unknown_word_deferred(mut k, start, end, word, lc, wlen, context_before, uctx)
+    }
     let mut_pool_size: u64 = 0
     let mut_pool_cap_hit = false
     let tier1: Vec<CorrectCandidate> = []
@@ -1158,6 +1161,274 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 "policy_reject"
             }
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, reason, keep_pipeline, keep_stage)
+            false
+        }
+    }
+}
+
+fn deferred_candidate_better(new_c: CorrectCandidate, old_c: CorrectCandidate) -> bool {
+    if new_c.cost != old_c.cost {
+        return new_c.cost < old_c.cost
+    }
+    if new_c.rank_score != old_c.rank_score {
+        return new_c.rank_score > old_c.rank_score
+    }
+    if new_c.log_freq != old_c.log_freq {
+        return new_c.log_freq > old_c.log_freq
+    }
+    if new_c.count != old_c.count {
+        return new_c.count > old_c.count
+    }
+    new_c.user && !old_c.user
+}
+
+fn deferred_merge_candidates(mut out: Vec<CorrectCandidate>, incoming: Vec<CorrectCandidate>) {
+    for c in incoming {
+        let found: Option<u64> = .None
+        let i: u64 = 0
+        while i < out.len() {
+            if out[i].lc == c.lc {
+                found = .Some(i)
+                break
+            }
+            i += 1
+        }
+        match found {
+            .Some(idx) => {
+                if deferred_candidate_better(c.clone(), out[idx].clone()) {
+                    out[idx] = c.clone()
+                }
+            }
+            .None => {
+                out.push(c.clone())
+            }
+        }
+    }
+}
+
+fn deferred_min_edits(typed_lc: str, candidates: Vec<CorrectCandidate>) -> u64 {
+    if candidates.len() == 0 {
+        return 0
+    }
+    let mut_min = plain_edit_count(typed_lc, candidates[0].lc)
+    let i: u64 = 1
+    while i < candidates.len() {
+        let e = plain_edit_count(typed_lc, candidates[i].lc)
+        if e < mut_min {
+            mut_min = e
+        }
+        i += 1
+    }
+    mut_min
+}
+
+fn deferred_contains(candidates: Vec<CorrectCandidate>, lc: str) -> bool {
+    if lc.is_empty() {
+        return false
+    }
+    for c in candidates {
+        if c.lc == lc {
+            return true
+        }
+    }
+    false
+}
+
+fn deferred_candidate_stage(lc: str, tier1: Vec<CorrectCandidate>, deep: Vec<CorrectCandidate>, split: Vec<CorrectCandidate>, neighbor: Vec<CorrectCandidate>, tier2: Vec<CorrectCandidate>) -> str {
+    if deferred_contains(tier1.clone(), lc.clone()) {
+        return "tier1"
+    }
+    if deferred_contains(deep.clone(), lc.clone()) {
+        return "deep"
+    }
+    if deferred_contains(split.clone(), lc.clone()) {
+        return "split"
+    }
+    if deferred_contains(neighbor.clone(), lc.clone()) {
+        return "neighbor"
+    }
+    if deferred_contains(tier2.clone(), lc.clone()) {
+        return "tier2"
+    }
+    "none"
+}
+
+fn log_deferred_decision(mut k: Keyboard, typed: str, scoring: str, tier1_hits: u64, deep_attempted: bool, deep_hits: u64, split_attempted: bool, split_hits: u64, neighbor_attempted: bool, neighbor_hits: u64, tier2_attempted: bool, tier2_hits: u64, merged_candidates: u64, winner_stage: str, cand: str, accepted: bool, reason: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("typed", typed),
+        kb.logging.text("scoring", scoring),
+        kb.logging.flag("pool_used", false),
+        kb.logging.uint("tier1_hits", tier1_hits),
+        kb.logging.flag("deep_attempted", deep_attempted),
+        kb.logging.uint("deep_hits", deep_hits),
+        kb.logging.flag("split_attempted", split_attempted),
+        kb.logging.uint("split_hits", split_hits),
+        kb.logging.flag("neighbor_attempted", neighbor_attempted),
+        kb.logging.uint("neighbor_hits", neighbor_hits),
+        kb.logging.flag("tier2_attempted", tier2_attempted),
+        kb.logging.uint("tier2_hits", tier2_hits),
+        kb.logging.uint("merged_candidates", merged_candidates),
+        kb.logging.text("winner_stage", winner_stage),
+        kb.logging.text("cand", cand),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.text("gate", reason),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "deferred_decision", fields)
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deferred_decision")
+    if accepted {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deferred_decision.accepted")
+    } else {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deferred_decision.kept")
+    }
+    kb.logging.Log.metrics_observe(mut k.log, "autocorrect.deferred_merged_candidates", merged_candidates)
+}
+
+fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, wlen: u64, context_before: str, uctx: UnifiedScoreContext) -> bool {
+    let maxd1 = autocorrect_max_dist(wlen)
+    let log_on = kb.logging.Log.wants(k.log, .Debug)
+    let typed = typed_word(k, lc)
+    let tier1 = autocorrect_tier1(mut k, lc)
+    let tier1_hits = tier1.len()
+    let shallow_edits = deferred_min_edits(typed.lc, tier1.clone())
+    let deep_attempted = false
+    let deep: Vec<CorrectCandidate> = []
+    if autocorrect_feature_enabled(k.tuning.features, .DeepScan) && shallow_edits >= 2 {
+        deep_attempted = true
+        deep = autocorrect_tier1_deep(mut k, lc)
+    }
+    let deep_hits = deep.len()
+    let split_attempted = k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN
+    let split: Vec<CorrectCandidate> = []
+    if split_attempted {
+        split = autocorrect_split_candidates(k, lc)
+    }
+    let split_hits = split.len()
+    let neighbor_attempted = wlen >= AUTOCORRECT_NEIGHBOR_MIN_LEN
+    let neighbor: Vec<CorrectCandidate> = []
+    if neighbor_attempted {
+        neighbor = autocorrect_neighbor_candidates(mut k, lc)
+    }
+    let neighbor_hits = neighbor.len()
+    let tier2_attempted = wlen >= AUTOCORRECT_WIDE_MIN_LEN
+    let tier2: Vec<CorrectCandidate> = []
+    if tier2_attempted {
+        tier2 = autocorrect_tier2(mut k, lc)
+    }
+    let tier2_hits = tier2.len()
+    let merged: Vec<CorrectCandidate> = []
+    deferred_merge_candidates(mut merged, tier1.clone())
+    deferred_merge_candidates(mut merged, deep.clone())
+    deferred_merge_candidates(mut merged, split.clone())
+    deferred_merge_candidates(mut merged, neighbor.clone())
+    deferred_merge_candidates(mut merged, tier2.clone())
+    let merged_candidates = merged.len()
+    let p = pick_correction(mut k, typed, lc, merged.clone(), false, log_on, context_before, .Confidence, "deferred", uctx)
+    let mut_maxd = maxd1
+    if tier2_attempted {
+        mut_maxd = 3
+    }
+    let final_gate = keep_reason_name(p.last_reason)
+    log_stage_trace(mut k, StageTrace {
+        tier1_hits: tier1_hits
+        tier1_gate: final_gate.clone()
+        pool_used: false
+        pool_size: 0
+        pool_cap_hit: false
+        deep_attempted: deep_attempted
+        deep_hits: deep_hits
+        deep_gate: final_gate.clone()
+        split_attempted: split_attempted
+        split_hits: split_hits
+        split_gate: final_gate.clone()
+        neighbor_attempted: neighbor_attempted
+        neighbor_hits: neighbor_hits
+        neighbor_gate: final_gate.clone()
+        tier2_attempted: tier2_attempted
+        tier2_hits: tier2_hits
+        tier2_gate: final_gate.clone()
+        pre_tier2_gate: ""
+        pre_tier2_reason: ""
+        pre_tier2_word: ""
+        pre_tier2_count: 0
+    })
+    match p.best {
+        .Some(best) => {
+            if morph.protected && !morphology_allows_correction(k, lc, best.lc, morph) {
+                log_morph_feature(mut k, morph)
+                log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true)
+                log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
+                log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, "tier1", best.word.clone(), false, "morphology_guard")
+                return false
+            }
+            let mut_chosen = best.clone()
+            let has_ctx_model = false
+            match k.lang {
+                .Ru => if k.ru_next.model is .Some(_) {
+                    has_ctx_model = true
+                }
+                .En => if k.en_next.model is .Some(_) {
+                    has_ctx_model = true
+                }
+            }
+            if k.autocorrect_scoring == .Legacy && has_ctx_model && !morph.protected && !context_before.trim().is_empty() && p.accepted.len() >= 2 {
+                let entries: Vec<str> = [lc.clone()]
+                let mut_selected: u64 = 0
+                let i: u64 = 0
+                while i < p.accepted.len() {
+                    entries.push(p.accepted[i].word.clone())
+                    if p.accepted[i].lc == best.lc {
+                        mut_selected = i + 1
+                    }
+                    i += 1
+                }
+                if mut_selected > 0 {
+                    let adjusted = kb.keyboard.context_choice_index(mut k, entries.view_of(), mut_selected, context_before)
+                    if adjusted != mut_selected && adjusted >= 1 && adjusted < entries.len() {
+                        let want = entries[adjusted].clone()
+                        let j: u64 = 0
+                        while j < p.accepted.len() {
+                            if p.accepted[j].lc == kb.text.lower(want) {
+                                mut_chosen = p.accepted[j].clone()
+                                break
+                            }
+                            j += 1
+                        }
+                    }
+                }
+            }
+            let winner_stage = deferred_candidate_stage(mut_chosen.lc.clone(), tier1.clone(), deep.clone(), split.clone(), neighbor.clone(), tier2.clone())
+            log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, "deferred", "deferred_decision", "deferred")
+            log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, winner_stage.clone(), mut_chosen.word.clone(), true, "accepted")
+            apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
+        }
+        .None => {
+            if morph.protected {
+                log_morph_feature(mut k, morph)
+                log_morph_guard_block(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), "", false)
+            }
+            let reason = if morph.protected { "morphology_guard" } else { final_gate.clone() }
+            let keep_pipeline = if morph.protected {
+                "hard_guard"
+            } else {
+                "deferred_decision"
+            }
+            let keep_stage = if morph.protected {
+                "morph_no_candidate"
+            } else if reason == "no_candidate" {
+                "no_candidate"
+            } else if reason == "feature_disabled" {
+                "feature_disabled"
+            } else {
+                "policy_reject"
+            }
+            let rejected_lc = kb.text.lower(p.last_word.clone())
+            let rejected_stage = deferred_candidate_stage(rejected_lc.clone(), tier1.clone(), deep.clone(), split.clone(), neighbor.clone(), tier2.clone())
+            log_autocorrect(mut k, word, false, 0, mut_maxd, p.last_word, p.last_count, p.last_cost, false, reason.clone(), keep_pipeline, keep_stage)
+            log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, rejected_stage.clone(), p.last_word.clone(), false, reason.clone())
             false
         }
     }

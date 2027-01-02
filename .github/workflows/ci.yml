@@ -257,6 +257,25 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-row-funnel-eval.log
 
+      - name: Autocorrect deferred decision eval (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Autocorrect deferred decision eval (report-only)"
+            echo '```'
+            for scoring in legacy unified; do
+              for decision in staged deferred; do
+                echo "autocorrect_deferred_section scoring=${scoring} decision=${decision}"
+                start=$(date +%s%N)
+                ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$scoring" --autocorrect-decision "$decision" > "autocorrect-deferred-${scoring}-${decision}.log"
+                end=$(date +%s%N)
+                echo "autocorrect_deferred_timing scoring=${scoring} decision=${decision} eval_external_ms=$(((end - start) / 1000000))"
+                grep -E '^ext_(autocorrect_scoring_eval|typo_eval|typo_pipeline_eval|typo_partition_eval lang=ru group=all|context_typo_eval lang=(ru|en)|context_typo_family lang=(ru|en) family=(single_key|omission|transposition|two_edit) |negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary)' "autocorrect-deferred-${scoring}-${decision}.log" || true
+              done
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-deferred-eval.log
+
       - name: CLI latency probe (report-only)
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data

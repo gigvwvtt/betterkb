@@ -1,0 +1,135 @@
+namespace kb.keyboard
+
+// Deferred decision orchestration tests: default-off flag, deterministic
+// candidate merge/dedup, early-accept deferral letting a split candidate
+// compete and win, debug logs/metrics and debug-off silence.
+
+fn dd_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn dd_cand(word: str, lc: str, cost: u64, rank_score: f64, log_freq: f64, count: u64) -> CorrectCandidate {
+    CorrectCandidate {
+        word: word.clone()
+        lc: lc.clone()
+        cost: cost
+        count: count
+        rank_score: rank_score
+        log_freq: log_freq
+        user: false
+        elongation: false
+        neighbor: false
+        split: false
+    }
+}
+
+fn dd_dict_text() -> str {
+    "кот 100000
+коткот 100
+велосипед 50000
+путешествие 49000
+абракадабра 48000
+магнитофон 47000
+библиотека 46000
+фантастика 45000
+журналист 44000
+правительство 43000
+университет 42000
+телевизор 41000
+лаборатория 40000
+эксперимент 39000
+архитектура 38000
+фотография 37000
+инструмент 36000
+компьютер 35000
+навигация 34000
+аудиозапись 33000
+видеокамера 32000
+микроскоп 31000
+телеграмма 30000
+типография 29000
+электроника 28000
+грамматика 27000
+литература 26000
+математика 25000
+география 24000
+астрономия 23000
+биология 22000
+химический 21000
+"
+}
+
+test "deferred decision merge dedups lowercase words keeping cheaper candidate" {
+    let cheap = dd_cand("вечером", "вечером", 6, 0.2, 0.2, 10)
+    let costly = dd_cand("вечером", "вечером", 10, 0.9, 0.9, 1000)
+    let out: Vec<CorrectCandidate> = []
+    deferred_merge_candidates(mut out, [costly.clone()])
+    deferred_merge_candidates(mut out, [cheap.clone()])
+    assert out.len() == 1
+    assert out[0].cost == 6
+    let stronger = dd_cand("вечером", "вечером", 6, 0.8, 0.7, 100)
+    deferred_merge_candidates(mut out, [stronger.clone()])
+    assert out.len() == 1
+    assert out[0].rank_score == 0.8
+    assert deferred_contains(out.clone(), "вечером")
+    assert !deferred_contains(out.clone(), "")
+    assert deferred_candidate_stage("вечером", [cheap.clone()], [], [], [], []) == "tier1"
+    assert deferred_candidate_stage("вечером", [], [cheap.clone()], [], [], []) == "deep"
+    assert deferred_candidate_stage("вечером", [], [], [cheap.clone()], [], []) == "split"
+    assert deferred_candidate_stage("вечером", [], [], [], [cheap.clone()], []) == "neighbor"
+    assert deferred_candidate_stage("вечером", [], [], [], [], [cheap.clone()]) == "tier2"
+    assert deferred_candidate_stage("нет", [], [], [], [], []) == "none"
+}
+
+test "deferred decision defers early tier1 accept so split candidate competes" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", dd_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        k.ru_dict = kb.dictionary.load_text(.Ru, dd_dict_text())
+        assert !k.autocorrect_deferred_decision
+        kb.keyboard.enable_log(mut k, .Debug, 32768)
+
+        k.editor.set_text("котткот")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "коткот"
+        let staged_log = k.log.drain_text()
+        assert staged_log.contains("src=autocorrect ev=decision")
+        assert staged_log.contains("stage=\"tier1\"")
+        assert !staged_log.contains("src=autocorrect ev=deferred_decision")
+
+        k.autocorrect_deferred_decision = true
+        k.choices = kb.swipe_rank.choice_store()
+        k.editor.set_text("котткот")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "кот кот"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=deferred_decision")
+        assert log.contains("winner_stage=\"split\"")
+        assert log.contains("split_hits=1")
+        assert log.contains("merged_candidates=2")
+        assert log.contains("accepted=true")
+        assert log.contains("gate=\"deferred\"")
+        assert log.contains("pipeline=\"deferred_decision\"")
+        assert log.contains("stage=\"deferred\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.deferred_decision")
+        assert metrics.contains("metric name=autocorrect.deferred_decision.accepted")
+    }
+}
+
+test "deferred decision stays silent when debug logging is off" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", dd_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        k.ru_dict = kb.dictionary.load_text(.Ru, dd_dict_text())
+        k.autocorrect_deferred_decision = true
+        k.editor.set_text("котткот")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "кот кот"
+        assert k.log.pending() == 0
+    }
+}

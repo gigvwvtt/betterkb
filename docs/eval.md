@@ -403,6 +403,37 @@ surfaces that do not change the default legacy path:
   to `autocorrect-pool-eval.log`; the default remains legacy unless paired CI
   shows a recall gain without wrong-exposure or latency regression.
 
+### Deferred decision orchestration (opt-in)
+
+`Keyboard.autocorrect_deferred_decision` (default `false`) selects an
+alternative orchestration for unknown words when the candidate pool is off.
+The staged path accepts the first stage that produces an accepted candidate,
+so later stages never run. The deferred path gathers the bounded tier-1, deep
+(when the shallow minimum edit count is at least two and `deep_scan` is on),
+split, neighbor and tier-2 candidate lists regardless of early acceptance,
+deduplicates by lowercase word keeping the lower-cost candidate, and runs one
+`pick_correction` decision over the merged list with the configured scoring
+mode (`legacy` or `unified`). Hard guards, morphology post-candidate guard,
+phrase/split guards and the final threshold/rival-margin policy still apply
+once to the merged decision. The default staged path, defaults, thresholds and
+candidate generation limits are unchanged. `Keyboard.autocorrect_pool` keeps
+its existing merged-pool behavior; the deferred flag applies to the staged
+generator path.
+
+Paired report-only commands:
+
+```bash
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring legacy --autocorrect-decision staged
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring legacy --autocorrect-decision deferred
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-decision staged
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-decision deferred
+```
+
+CI runs all four combinations in the report-only `Autocorrect deferred
+decision eval` step and appends timing, typo partition/pipeline, context and
+protected-negative lines to `autocorrect-deferred-eval.log`. The default stays
+staged.
+
 ### Correction feedback replay (opt-in, report-only)
 
 `pkg/kb/keyboard/autocorrect_feedback.blood` stores bounded session-only
