@@ -113,7 +113,7 @@ fn ed_binary_words(levels: u64) -> Vec<str> {
         let i = level_start
         while i < level_end {
             let base = words[i].clone()
-            words.push(ed_append_cp(base.clone(), 97u32))
+            words.push(ed_append_cp(base, 97u32))
             words.push(ed_append_cp(base, 98u32))
             i += 1
         }
@@ -169,7 +169,7 @@ test "dictionary edit distance explicit byte categories match std" {
         let j: u64 = 0
         while j < words.len() {
             let b = words[j].clone()
-            ed_assert_pair(a.clone(), b)
+            ed_assert_pair(a, b)
             j += 1
         }
         i += 1
