@@ -382,7 +382,7 @@ floor. Known typed words, user/neighbor/split/elongation candidates and
 candidates with positive context support (`context_terms` active and context
 delta `> 0`) bypass the guard. Rejections keep the typed word with
 `gate="short_oov_kept"` or `gate="distant_plain_kept"` and are terminal.
-Iteration 6 adds four report-only promotion combos on `raw_s035`
+Iteration 6 adds seven report-only promotion combos on `raw_s035`
 (raw log probability, `ctx_weight=0.22`, normalized spatial weight `0.35`,
 margins `0.05`/`0.08`) with the recall-neutral `evshort2` short-OOV guard:
 `combo_raw035_ev2` adds only the guard;
@@ -390,11 +390,16 @@ margins `0.05`/`0.08`) with the recall-neutral `evshort2` short-OOV guard:
 `combo_raw045_ctxrel20_mrel06_ev2` raise normalized spatial weight to
 `0.40`/`0.45`/`0.45` and add acceptance-threshold relief
 (`0.15`/`0.15`/`0.20`) and rival-margin relief (`0.04`/`0.04`/`0.06`) applied
-only when context terms are active (`context_terms=true`). The threshold floors
-at `0.05` and the rival margin at `0.01`; neither relief applies to no-context
-isolated typo scoring. All combo values remain
-report-only; defaults stay at thresholds `0.28`/`0.50` and dictionary prior
-weights `1.15`/`0.85`. No variant changes the production `Legacy` default.
+only when context terms are active (`context_terms=true`). The three
+`..._sup_ev2` variants use the same spatial weight and relief pairs but apply
+relief only when the candidate context delta is non-negative
+(`ctx_active_min_delta=0.0`). The threshold floors at `0.05` and the rival
+margin at `0.01`; neither relief applies to no-context isolated typo scoring.
+Relief requires context terms active and context delta at or above
+`ctx_active_min_delta` (default `-1000.0`, any active context). All combo
+values remain report-only; defaults stay at thresholds `0.28`/`0.50` and
+dictionary prior weights `1.15`/`0.85`. No variant changes the production
+`Legacy` default.
 
 Paired report-only commands:
 
@@ -414,7 +419,8 @@ also print `autocorrect_scoring_variant_params` with the resolved context mode,
 context weight, floor, negative clamp `ctx_neg_floor`, auxiliary neutralization
 `ctx_aux_neutral`, context-active threshold relief
 `ctx_active_threshold_relief`, context-active rival-margin relief
-`ctx_active_margin_relief`, evidence-guard limits `short_oov_keep_len`,
+`ctx_active_margin_relief`, context-active minimum context delta
+`ctx_active_min_delta`, evidence-guard limits `short_oov_keep_len`,
 `noctx_cost_min`, `noctx_len_max`, spatial mode, spatial weight, margins and
 thresholds.
 The context-bearing `ext_context_typo_eval` and `ext_context_typo_family` lines

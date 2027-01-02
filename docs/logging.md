@@ -295,8 +295,13 @@ enabled, structured events flow through `kb.logging`:
   typed no-error term); default variants log `ctx_gated=false`.
   `ctx_active_relief=true` means an iteration 6 combo applied its report-only
   acceptance-threshold or rival-margin relief because context terms were
-  active; variants without that relief log `ctx_active_relief=false`. The
-  `ext_scoring_diag` lines count these rows in `ctx_active_relief=<n>` and the
+  active and the candidate context delta met `ctx_active_min_delta` (default
+  `-1000.0`, `0.0` for non-negative-support `_sup_` variants); variants without
+  that relief, or below the delta threshold, log `ctx_active_relief=false`. The
+  `ext_scoring_diag` lines count these rows in `ctx_active_relief=<n>`, the
+  `autocorrect_scoring_variant_params` line records
+  `ctx_active_threshold_relief`, `ctx_active_margin_relief` and
+  `ctx_active_min_delta`, and the
   candidate audit emits `dimension=ctx_relief` (`active`/`inactive`) plus
   `dimension=evidence_guard` with the terminal guard reason so activation is
   measurable per outcome. The
