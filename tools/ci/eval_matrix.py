@@ -50,6 +50,135 @@ REGISTRY_DRIFT_FIELDS = (
     "provenance",
 )
 
+REPLAY_CLASS_REPLAYABLE = "replayable_if_facts_recorded"
+REPLAY_CLASS_REQUIRES_RECORD = "requires_record"
+REPLAY_CLASS_REQUIRES_SEPARATE_RUN = "requires_separate_run"
+REPLAY_CLASS_CONTRACT_ARTIFACT = "contract_artifact"
+REPLAY_CLASS_UNKNOWN = "unknown_requiring_review"
+REPLAY_CLASSES = (
+    REPLAY_CLASS_REPLAYABLE,
+    REPLAY_CLASS_REQUIRES_RECORD,
+    REPLAY_CLASS_REQUIRES_SEPARATE_RUN,
+    REPLAY_CLASS_CONTRACT_ARTIFACT,
+    REPLAY_CLASS_UNKNOWN,
+)
+
+_REPLAYABLE_KNOBS = frozenset({
+    "scoring_variant",
+    "feature_profile",
+    "calibration_preset",
+    "guard_preset",
+    "safety_guard",
+    "morphology_early_guard",
+    "morphology_post_guard",
+    "multiword_guard",
+    "length_diff_guard",
+    "cost_limit_guard",
+    "rank_floor_guard",
+    "freq_floor_guard",
+    "distant_edits_guard",
+    "calibration_confidence_guard",
+    "calibration_evidence_guard",
+    "rival_margin_guard",
+    "unified_threshold_guard",
+    "known_weak_kept",
+    "verb_guard",
+    "ru_yo_fold",
+    "morphology_guard",
+    "morph_lexicon",
+    "morph_rules",
+    "morph_yo",
+    "word_shape_guard",
+    "user_fixed_guard",
+    "typo_guard",
+    "url_guard",
+    "spatial_gate",
+    "phrase_guard",
+    "prefix_guard",
+    "known_guard",
+    "known_common_guard",
+    "known_morph_guard",
+    "proper_like_guard",
+    "short_length_guard",
+    "evidence_guard",
+    "context_guard",
+    "blocked_guard",
+    "tap_bias",
+    "tap_geometry",
+    "noise_habits",
+    "ctx_weight",
+    "ctx_prob_floor",
+    "ctx_neg_floor",
+    "ctx_aux_neutral",
+    "short_oov_keep_len",
+    "noctx_cost_min",
+    "noctx_len_max",
+    "shape_weight",
+    "spatial_mode",
+    "spatial_weight",
+    "prior_rank_weight",
+    "prior_log_weight",
+    "prior_user_boost",
+    "personal_cap",
+    "personal_user_boost",
+    "personal_learned_boost",
+    "personal_next_boost",
+    "multi_edit_penalty",
+    "multi_edit_cap",
+    "rival_margin_base",
+    "rival_margin_known",
+    "threshold_oov",
+    "threshold_known",
+    "class_scale",
+    "typed_oov_prior",
+})
+
+_REQUIRES_RECORD_KNOBS = frozenset({
+    "morph_variant",
+    "deep_scan_trigger",
+    "commit_scan_cap",
+    "deep_on_empty",
+    "deep_scan",
+    "context_source",
+    "context_mode",
+    "feedback",
+    "autolearn",
+    "tap_profile",
+})
+
+_REQUIRES_SEPARATE_RUN_KNOBS = frozenset({
+    "scoring_mode",
+    "pool",
+    "decision",
+})
+
+_CONTRACT_ARTIFACT_KNOBS = frozenset()
+
+
+def knob_replay_class(knob_name: str) -> str:
+    """Return the finite replay classification for a registry knob name."""
+    if knob_name in _REPLAYABLE_KNOBS:
+        return REPLAY_CLASS_REPLAYABLE
+    if knob_name in _REQUIRES_RECORD_KNOBS:
+        return REPLAY_CLASS_REQUIRES_RECORD
+    if knob_name in _REQUIRES_SEPARATE_RUN_KNOBS:
+        return REPLAY_CLASS_REQUIRES_SEPARATE_RUN
+    if knob_name in _CONTRACT_ARTIFACT_KNOBS:
+        return REPLAY_CLASS_CONTRACT_ARTIFACT
+    return REPLAY_CLASS_UNKNOWN
+
+
+def replay_class_counts(registry: Dict[str, Dict[str, Any]]) -> Dict[str, int]:
+    counts: Dict[str, int] = {cls: 0 for cls in REPLAY_CLASSES}
+    for name in registry:
+        cls = knob_replay_class(name)
+        counts[cls] = counts.get(cls, 0) + 1
+    return counts
+
+
+def format_replay_class_counts(counts: Dict[str, int]) -> str:
+    return " ".join(f"{cls}={int(counts.get(cls, 0))}" for cls in REPLAY_CLASSES)
+
 DERIVED_METRICS = [
     "target_delivered",
     "wrong_rewrite",
@@ -111,6 +240,7 @@ def load_registry(path: Path) -> Dict[str, Dict[str, Any]]:
         enriched.setdefault("id", f"knob.{name}")
         enriched.setdefault("status", _default_knob_status(name, enriched))
         enriched.setdefault("provenance", _default_knob_provenance(name))
+        enriched.setdefault("replay_class", knob_replay_class(name))
         out[name] = enriched
     return out
 
@@ -135,6 +265,7 @@ def enumerate_arms(registry: Dict[str, Dict[str, Any]], provenance: Dict[str, An
             "values": meta.get("levels", "") if meta.get("kind") in ("bool", "enum") else f"{meta.get('min', '')}..{meta.get('max', '')} step {meta.get('step', '')}",
             "status": meta.get("status", "axis"),
             "provenance": meta.get("provenance", ""),
+            "replay_class": knob_replay_class(name),
         })
         if meta.get("kind") == "enum":
             for level in [x for x in str(meta.get("levels", "")).split(",") if x]:
@@ -148,6 +279,7 @@ def enumerate_arms(registry: Dict[str, Dict[str, Any]], provenance: Dict[str, An
                     "values": level,
                     "status": "enum_arm_retained",
                     "provenance": meta.get("provenance", ""),
+                    "replay_class": knob_replay_class(name),
                 })
     for retired in provenance.get("retired_arms", []) if isinstance(provenance, dict) else []:
         if isinstance(retired, dict):
@@ -160,6 +292,7 @@ def enumerate_arms(registry: Dict[str, Dict[str, Any]], provenance: Dict[str, An
                 "status": retired.get("status", ""),
                 "provenance": retired.get("provenance", ""),
                 "disposition": retired.get("disposition", ""),
+                "replay_class": knob_replay_class(str(retired.get("axis", ""))),
             })
     return arms
 
@@ -2440,6 +2573,7 @@ def render_summary_md(
     lines.append(f"- states generated: {gen_summary['generated']} / requested {gen_summary['requested']} (budget={gen_summary['max_states']})")
     lines.append(f"- budget/invalid skipped: {gen_summary['skipped_budget_or_invalid']} (total skipped entries {gen_summary['skipped_total_entries']})")
     lines.append(f"- tap_sim profile: {gen_summary.get('tap_profile', 'none')} (synthetic tap rows only; not real-user proof)")
+    lines.append(f"- replay classes: {format_replay_class_counts(replay_class_counts(registry))} (classification only; facts tape and replay are not implemented)")
     if gen_summary.get("partial"):
         lines.append(
             f"- coverage status: {gen_summary.get('status')} partial=true reason={gen_summary.get('partial_reason')}; "
@@ -2625,13 +2759,13 @@ def render_summary_md(
     lines.append("")
     lines.append("## Registry snapshot: arms, status and provenance")
     lines.append("")
-    lines.append("| id | knob | kind | default | min | max | step | levels | status | provenance |")
-    lines.append("|---|---|---|---|---|---|---|---|---|---|")
+    lines.append("| id | knob | kind | default | min | max | step | levels | status | replay_class | provenance |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|")
     for name, meta in registry.items():
         lines.append(
             f"| {meta.get('id', 'knob.' + name)} | {name} | {meta.get('kind', '')} | {meta.get('default', '')} | "
             f"{meta.get('min', '')} | {meta.get('max', '')} | {meta.get('step', '')} | {meta.get('levels', '')} | "
-            f"{meta.get('status', '')} | {meta.get('provenance', '')} |"
+            f"{meta.get('status', '')} | {knob_replay_class(name)} | {meta.get('provenance', '')} |"
         )
     lines.append("")
     prov = provenance or {}
@@ -2808,8 +2942,12 @@ def run_matrix(
         "spec_name": spec.get("name", "matrix"),
         "baselines": baselines,
         "default_baseline": default_baseline,
-        "registry": registry,
+        "registry": {
+            name: {**meta, "replay_class": knob_replay_class(name)}
+            for name, meta in registry.items()
+        },
         "arms": arms_rows,
+        "replay_class_counts": replay_class_counts(registry),
         "provenance": provenance,
         "generation": gen_summary,
         "tap_profile": tap_profile,
@@ -2867,6 +3005,55 @@ def _run_self_test() -> int:
         raise AssertionError("bad enum accepted")
     except SpecError:
         pass
+
+    # replay classification contract: finite, deterministic, explicit, counts-only
+    assert set(REPLAY_CLASSES) == {
+        REPLAY_CLASS_REPLAYABLE,
+        REPLAY_CLASS_REQUIRES_RECORD,
+        REPLAY_CLASS_REQUIRES_SEPARATE_RUN,
+        REPLAY_CLASS_CONTRACT_ARTIFACT,
+        REPLAY_CLASS_UNKNOWN,
+    }
+    replay_groups = (_REPLAYABLE_KNOBS, _REQUIRES_RECORD_KNOBS, _REQUIRES_SEPARATE_RUN_KNOBS, _CONTRACT_ARTIFACT_KNOBS)
+    assert sum(len(group) for group in replay_groups) == len(set().union(*replay_groups))
+    assert set().union(*replay_groups) == set(registry.keys())
+    first_classes = {name: knob_replay_class(name) for name in registry}
+    second_classes = {name: knob_replay_class(name) for name in registry}
+    assert first_classes == second_classes
+    for knob_name, cls in first_classes.items():
+        assert cls in REPLAY_CLASSES and cls != REPLAY_CLASS_UNKNOWN
+        assert registry[knob_name].get("replay_class") == cls
+    assert knob_replay_class("selftest_unknown_knob") == REPLAY_CLASS_UNKNOWN
+    assert knob_replay_class("morphology_guard") == REPLAY_CLASS_REPLAYABLE
+    assert knob_replay_class("threshold_oov") == REPLAY_CLASS_REPLAYABLE
+    assert knob_replay_class("deep_on_empty") == REPLAY_CLASS_REQUIRES_RECORD
+    assert knob_replay_class("tap_profile") == REPLAY_CLASS_REQUIRES_RECORD
+    assert knob_replay_class("morph_variant") == REPLAY_CLASS_REQUIRES_RECORD
+    assert knob_replay_class("context_source") == REPLAY_CLASS_REQUIRES_RECORD
+    assert knob_replay_class("pool") == REPLAY_CLASS_REQUIRES_SEPARATE_RUN
+    assert knob_replay_class("scoring_mode") == REPLAY_CLASS_REQUIRES_SEPARATE_RUN
+    counts = replay_class_counts(registry)
+    assert set(counts) == set(REPLAY_CLASSES)
+    assert sum(counts.values()) == len(registry)
+    assert counts[REPLAY_CLASS_UNKNOWN] == 0
+    assert all(cls in REPLAY_CLASSES and isinstance(value, int) for cls, value in counts.items())
+    assert json.loads(json.dumps(counts)) == counts
+    replay_line = format_replay_class_counts(counts)
+    replay_tokens = replay_line.split(" ")
+    assert len(replay_tokens) == len(REPLAY_CLASSES)
+    assert all(token.split("=")[0] in REPLAY_CLASSES and token.split("=")[1].isdigit() for token in replay_tokens)
+    arms = enumerate_arms(registry, load_provenance())
+    knob_arms = [a for a in arms if a["kind"] != "enum_level" and a["kind"] != "retired_or_external_arm"]
+    assert {a["axis"] for a in knob_arms} == set(registry)
+    assert all(a.get("replay_class") in REPLAY_CLASSES and a.get("replay_class") != REPLAY_CLASS_UNKNOWN for a in knob_arms)
+    enum_arms = [a for a in arms if a["kind"] == "enum_level"]
+    assert all(a.get("replay_class") == knob_replay_class(a["axis"]) for a in enum_arms)
+    prov_doc = load_provenance()
+    assert prov_doc.get("schema") == "betterkb-eval-matrix-provenance-v2"
+    contract = prov_doc.get("replay_contract", {})
+    assert contract.get("version") and isinstance(contract.get("classes"), dict)
+    assert set(contract["classes"]) == set(REPLAY_CLASSES)
+    assert all(isinstance(contract["classes"][cls], str) and contract["classes"][cls] for cls in REPLAY_CLASSES)
 
     spec = {
         "name": "selftest",

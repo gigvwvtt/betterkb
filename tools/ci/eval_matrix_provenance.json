@@ -1,8 +1,19 @@
 {
-  "schema": "betterkb-eval-matrix-provenance-v1",
+  "schema": "betterkb-eval-matrix-provenance-v2",
   "base": "f2984fcfde9bffe555c62aa40f8d9caa2cf48a45",
   "policy": "No arm is deleted for a negative or null result. Every arm stays default-off or diagnostic-only, while production Legacy defaults remain locked on.",
   "tap_profile_contract": "Top-level spec tap_profile selects Blood --tap-sim (none|off|center|noise:<radius>|bias:<dx>:<dy>:<radius>). The experiment-state tap_profile knob stays none until Blood exposes more descriptor levels; synthetic tap rows are not real-user proof.",
+  "replay_contract": {
+    "version": "betterkb-replay-contract-v1",
+    "status": "CLASSIFICATION_ONLY_NO_FACTS_TAPE_OR_REPLAY_IMPLEMENTED",
+    "classes": {
+      "replayable_if_facts_recorded": "Same recorded decision facts and score components replay without a new eval run when the knob changes. Covers guard/feature toggles, thresholds, weights, margins, floors and named scoring/feature/calibration/guard presets. Tap toggles (tap_bias, tap_geometry, noise_habits) need recorded tap facts in the tape.",
+      "requires_record": "Changes candidate generation sets, term values, tap input source or session state, so replay needs recorded facts covering the affected branch or candidate set. Covers deep/scan switches and caps, context_source and context_mode, morph_variant, feedback, autolearn and tap_profile.",
+      "requires_separate_run": "Changes the candidate generation strategy, orchestration path or scoring engine enough that recorded facts from another mode are not compatible. Covers scoring_mode, pool and decision; a fresh evaluation run is required.",
+      "contract_artifact": "Reserved for dictionary, morphology and context artifact versions or fingerprints that are part of the tape header; incompatible artifact identities refuse replay with a typed error. No artifact version knob is represented in the current 80-knob registry, so the class currently has zero knobs.",
+      "unknown_requiring_review": "Unknown knob names are never silently defaulted. knob_replay_class returns this class until a new knob receives explicit classification and rationale."
+    }
+  },
   "patches": [
     {
       "id": "patch.re_j_shape_integration",
