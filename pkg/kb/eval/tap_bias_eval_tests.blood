@@ -1,0 +1,89 @@
+namespace kb.eval
+
+// Synthetic and held-out checks for per-user tap-bias gate calibration.
+// Training words and bias values are authored locally; evaluation corpora are
+// the repository's curated cases and dictionary-derived held-out cases.
+
+fn tap_bias_eval_assert_close(actual: f64, expected: f64, tol: f64) {
+    assert actual > expected - tol && actual < expected + tol
+}
+
+test "tap bias synthetic sweep calibration improves biased recall without new false corrections" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        let en = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut en, .En)
+        let ru_trained = train_tap_bias_eval(mut ru, "ru", TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, TAP_BIAS_EVAL_TRAIN_RADIUS)
+        let en_trained = train_tap_bias_eval(mut en, "en", TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, TAP_BIAS_EVAL_TRAIN_RADIUS)
+        assert kb.keyboard.tap_bias_active(ru_trained)
+        assert kb.keyboard.tap_bias_active(en_trained)
+        let ru_off = kb.keyboard.tap_bias_offsets(ru_trained)
+        let en_off = kb.keyboard.tap_bias_offsets(en_trained)
+        tap_bias_eval_assert_close(ru_off.0, TAP_BIAS_EVAL_X, 0.02)
+        tap_bias_eval_assert_close(ru_off.1, TAP_BIAS_EVAL_Y, 0.02)
+        tap_bias_eval_assert_close(en_off.0, TAP_BIAS_EVAL_X, 0.02)
+        tap_bias_eval_assert_close(en_off.1, TAP_BIAS_EVAL_Y, 0.02)
+
+        let all = curated_cases()
+        let ru_cases = tap_eval_cases_for(all, "ru", kb.layout.layout(.Ru))
+        let en_cases = tap_eval_cases_for(all, "en", kb.layout.layout(.En))
+        assert ru_cases.len() > 0 && en_cases.len() > 0
+
+        let raw_031_ru = run_tap_bias_sweep(mut ru, ru_cases, 0.31, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, false, ru_trained)
+        let cal_031_ru = run_tap_bias_sweep(mut ru, ru_cases, 0.31, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, true, ru_trained)
+        let raw_031_en = run_tap_bias_sweep(mut en, en_cases, 0.31, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, false, en_trained)
+        let cal_031_en = run_tap_bias_sweep(mut en, en_cases, 0.31, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, true, en_trained)
+        assert cal_031_ru.corrected == raw_031_ru.corrected && cal_031_ru.kept == raw_031_ru.kept
+        assert cal_031_en.corrected == raw_031_en.corrected && cal_031_en.kept == raw_031_en.kept
+
+        let raw_055_ru = run_tap_bias_sweep(mut ru, ru_cases, TAP_BIAS_EVAL_RADIUS, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, false, ru_trained)
+        let cal_055_ru = run_tap_bias_sweep(mut ru, ru_cases, TAP_BIAS_EVAL_RADIUS, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, true, ru_trained)
+        let raw_055_en = run_tap_bias_sweep(mut en, en_cases, TAP_BIAS_EVAL_RADIUS, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, false, en_trained)
+        let cal_055_en = run_tap_bias_sweep(mut en, en_cases, TAP_BIAS_EVAL_RADIUS, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, true, en_trained)
+        assert cal_055_ru.corrected >= raw_055_ru.corrected
+        assert cal_055_en.corrected >= raw_055_en.corrected
+        assert cal_055_ru.false_correction <= raw_055_ru.false_correction
+        assert cal_055_en.false_correction <= raw_055_en.false_correction
+        assert cal_055_ru.preserve_rate() >= raw_055_ru.preserve_rate()
+        assert cal_055_en.preserve_rate() >= raw_055_en.preserve_rate()
+
+        let raw_060_ru = run_tap_bias_sweep(mut ru, ru_cases, 0.60, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, false, ru_trained)
+        let cal_060_ru = run_tap_bias_sweep(mut ru, ru_cases, 0.60, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, true, ru_trained)
+        let raw_060_en = run_tap_bias_sweep(mut en, en_cases, 0.60, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, false, en_trained)
+        let cal_060_en = run_tap_bias_sweep(mut en, en_cases, 0.60, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, true, en_trained)
+        assert raw_060_ru.corrected == 0 && cal_060_ru.corrected == 0
+        assert raw_060_en.corrected == 0 && cal_060_en.corrected == 0
+        assert cal_060_ru.false_correction == 0 && cal_060_en.false_correction == 0
+    }
+}
+
+test "tap bias calibration preserves held-out protection and does not lower recall" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("data/public", sweep_settings())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        let en = kb.keyboard.load("data/public", sweep_settings())?
+        kb.keyboard.set_language(mut en, .En)
+        let ru_trained = train_tap_bias_eval(mut ru, "ru", TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, TAP_BIAS_EVAL_TRAIN_RADIUS)
+        let en_trained = train_tap_bias_eval(mut en, "en", TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, TAP_BIAS_EVAL_TRAIN_RADIUS)
+        assert kb.keyboard.tap_bias_active(ru_trained)
+        assert kb.keyboard.tap_bias_active(en_trained)
+        let ru_all = heldout_all_cases("ru", ru.ru_dict, kb.layout.layout(.Ru), 10, 3)
+        let en_all = heldout_all_cases("en", en.en_dict, kb.layout.layout(.En), 10, 3)
+        let ru_cases = tap_eval_cases_for(ru_all, "ru", kb.layout.layout(.Ru))
+        let en_cases = tap_eval_cases_for(en_all, "en", kb.layout.layout(.En))
+        assert ru_cases.len() > 0 && en_cases.len() > 0
+
+        let ru_raw = run_tap_bias_sweep(mut ru, ru_cases, TAP_BIAS_EVAL_RADIUS, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, false, ru_trained)
+        let ru_cal = run_tap_bias_sweep(mut ru, ru_cases, TAP_BIAS_EVAL_RADIUS, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, true, ru_trained)
+        let en_raw = run_tap_bias_sweep(mut en, en_cases, TAP_BIAS_EVAL_RADIUS, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, false, en_trained)
+        let en_cal = run_tap_bias_sweep(mut en, en_cases, TAP_BIAS_EVAL_RADIUS, TAP_BIAS_EVAL_X, TAP_BIAS_EVAL_Y, true, en_trained)
+        assert ru_cal.total == ru_raw.total && en_cal.total == en_raw.total
+        assert ru_cal.corrected >= ru_raw.corrected
+        assert en_cal.corrected >= en_raw.corrected
+        assert ru_cal.false_correction <= ru_raw.false_correction
+        assert en_cal.false_correction <= en_raw.false_correction
+        assert ru_cal.preserve_rate() >= ru_raw.preserve_rate()
+        assert en_cal.preserve_rate() >= en_raw.preserve_rate()
+    }
+}

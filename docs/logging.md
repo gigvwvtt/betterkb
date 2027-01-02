@@ -220,12 +220,13 @@ enabled, structured events flow through `kb.logging`:
   `*_gate`. Counts are bounded by the candidate search limits; no word or
   candidate text is added beyond the existing debug events. The external typo
   eval enables debug logging for one bounded case at a time, drains the buffer
-  immediately and emits only aggregate gate and stage counts. For kept
-  spelling rows whose expected target exists in the public dictionary the same
-  eval also emits counts-only `ext_typo_candidate_probe` lines for bounded
-  report-only cap/scope probes (`stage`, `probe`, `state`, `reason`, `gate`,
-  `count`) without changing defaults or emitting text. Silent when logging is
-  off.
+  immediately and emits only aggregate gate, stage and no-candidate
+  target-coverage counts. For kept spelling rows whose expected target exists
+  in the public dictionary the same eval also emits counts-only
+  `ext_typo_candidate_probe` lines for bounded report-only cap/scope probes
+  (`stage`, `probe`, `state`, `reason`, `gate`, `count`) without changing
+  defaults or emitting text. No raw typed, expected or candidate text leaves
+  the eval. Silent when logging is off.
 - `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
   dictionary neighbor fallback used when tier 1, deep scan and split found
   nothing: `lang`, `typed`, `hits`, `cand` (the accepted or rejected attempted
@@ -251,6 +252,14 @@ enabled, structured events flow through `kb.logging`:
   accepted `ev=decision` line uses `gate="context_resolved"` and the normal
   `src=row_rules ev=decision rule="context-choice"` line records the row-rule
   step. Silent when logging is off.
+- `src=autocorrect ev=tap_bias_gate` (debug only) — per-user tap-bias
+  calibration decision for the spatial gate when bounded evidence is active:
+  `gate="spatial_gate"`, typed word, `samples`, `bias_x`/`bias_y`,
+  `raw_dist2`, calibrated `dist2`, `raw_allowed`, `allowed`, `saved`,
+  `blocked` and `lang`; metrics `autocorrect.tap_bias_gate`,
+  `autocorrect.tap_bias_gate.saved` and `autocorrect.tap_bias_gate.blocked`.
+  The threshold `0.35` is unchanged and an inactive or zero-bias state uses
+  the raw distance. Silent when logging is off and in release.
 - `src=autocorrect ev=feature_gate` — debug feature decision for a gated
   mechanic: `feature` (`known_weak_kept`/`verb_guard`), `enabled`, `gate`
   (`known_weak_kept`, `morphology_guard`, `feature_disabled`), `lang` and
@@ -267,14 +276,20 @@ enabled, structured events flow through `kb.logging`:
   at debug level and silent when logging is off.
 - `src=state ev=language.change|mode.change|setting.change|theme.change|
   phonetic.change|layout.variant|incognito.change|input.change|extension.toggle|
-  learned.trim|tuning.preset|tuning.reset`
+  learned.trim|tuning.preset|tuning.reset|tap_bias.observe|tap_bias.clear`
   and `src=engine ev=log.configured`. `input.change` carries `input_type`,
   `caps_mode`, `ime_options`, `new_field`, `mode_reset`, `mode_before`, `mode`,
   `allows_words`, `allows_learning`, `allow_swipe` and `secret`, so a new-field
   symbols/numbers reset is visible alongside the `mode.change` line.
   `learned.trim` (debug only) carries `gate="state_load"`, `lang`,
   `pairs_before` and `pairs_after` when persisted learned state exceeded
-  retention bounds and was trimmed on load. Tuning
+  retention bounds and was trimmed on load. `tap_bias.observe` (debug only)
+  carries `gate="tap_bias"`, `accepted`, `samples`, `bias_x`/`bias_y`,
+  `active` and `lang` after each committed word with tap geometry;
+  `tap_bias.clear` (debug only) carries `reason` (`incognito`,
+  `input_policy`, `state_load`) and `samples_before`/`samples`. Privacy
+  clearing removes the aggregate on incognito, non-learning fields and state
+  load; metrics `tap_bias.observe` and `tap_bias.clear` count the path. Tuning
   events carry `id=`, `unknown=`,
   `applied=`, `failed=` and `failed_keys=` plus metrics `state.tuning.preset`,
   `state.tuning.preset.<id>`, `state.tuning.reset`, `state.tuning.failed` and
@@ -725,6 +740,9 @@ betterkb --log info --data data autocorrect ru превет
   metrics), `pkg/kb/logging/observability_tests.blood` (structured sink/level
   config stub), `pkg/kb/keyboard/tests/diagnostics_tests.blood`
   (autocorrect/state diagnostics, disabled path),
+  `pkg/kb/keyboard/tests/tap_bias_tests.blood` (bounded tap-bias estimator,
+  raw-gate parity, saved biased correction, privacy clearing and debug-only
+  `tap_bias.observe`/`tap_bias_gate`/`tap_bias.clear` fields and metrics),
   `app/betterkb/tests/logging_tests.blood` (CLI options/file output),
   `pkg/kb/log_analysis/log_analysis_tests.blood` and
   `app/betterkb/tests/log_analysis_tests.blood` (Blood log parser/analyzer and

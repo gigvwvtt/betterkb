@@ -68,15 +68,13 @@ public final class QuickActionsPanel {
         rectCount = 0;
         if (n <= 0) return;
         KeyboardCanvas kit = host.canvas();
-        float margin = 6f * kit.density;
-        float gap = 4f * kit.density;
-        float itemH = 56f * kit.density;
-        float bottom = host.bottomRowTop() - 8f * kit.density;
+        float density = kit.density;
+        float itemH = QuickActionsLayout.CARD_HEIGHT_DP * density;
+        float bottom = host.bottomRowTop() - 8f * density;
         float top = bottom - itemH;
-        float total = width - margin * 2f;
-        float itemW = (total - gap * (n - 1)) / n;
+        float itemW = QuickActionsLayout.cardWidth(width, density, n);
         for (int i = 0; i < n; i++) {
-            float left = margin + i * (itemW + gap);
+            float left = QuickActionsLayout.cardLeft(i, width, density, n);
             KeyboardCanvas.pooledRect(rects, i, left, top, left + itemW, bottom);
             rectCount++;
         }
@@ -100,6 +98,9 @@ public final class QuickActionsPanel {
         kit.fill.setColor(0xB8000000);
         canvas.drawRect(0, host.stripHeight(), width, height, kit.fill);
         float radius = 14f * kit.density;
+        float density = kit.density;
+        float labelSize = QuickActionsLayout.labelSizePx(density);
+        float labelOffset = kit.centerOffset(kit.keyFont, labelSize);
         for (int i = 0; i < n; i++) {
             if (i >= rectCount) break;
             RectF r = rects.get(i);
@@ -114,13 +115,23 @@ public final class QuickActionsPanel {
             int fg = KeyboardCanvas.readableOn(
                     bg, isSelected ? theme.actionFg : theme.buttonFg, theme);
             float cx = r.centerX();
-            float iconCy = r.top + r.height() * 0.38f;
-            kit.drawIcon(canvas, icon(id), cx, iconCy, 22f * kit.density, fg);
+            float iconCy = QuickActionsLayout.iconCenterY(r.top, r.height(), density);
+            kit.drawIcon(canvas, icon(id), cx, iconCy,
+                    QuickActionsLayout.iconSizePx(density), fg);
             kit.textPaint.setTypeface(kit.keyFont);
-            kit.textPaint.setTextSize(9.5f * kit.density);
+            kit.textPaint.setFakeBoldText(false);
+            kit.textPaint.setTextSize(labelSize);
+            kit.textPaint.setTextAlign(Paint.Align.CENTER);
             kit.textPaint.setColor(fg);
             String label = host.context().getString(labelRes(id));
-            kit.drawCentered(canvas, label, cx, r.top + r.height() * 0.76f, kit.textPaint);
+            String fitted = ClipboardPanelState.ellipsize(label,
+                    QuickActionsLayout.labelMaxWidth(r.width(), density),
+                    kit.textPaint.measureText("\u2026"), kit.textPaint::measureText);
+            float labelCy = QuickActionsLayout.labelCenterY(r.top, r.height(), density);
+            canvas.save();
+            canvas.clipRect(r.left + 4f * density, r.top, r.right - 4f * density, r.bottom);
+            kit.drawCentered(canvas, fitted, cx, labelCy, kit.textPaint, labelOffset);
+            canvas.restore();
         }
         kit.textPaint.setAlpha(255);
     }

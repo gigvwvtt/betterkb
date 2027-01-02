@@ -19,6 +19,7 @@ import ru.betterkb.mobile.input.TwoFingerTracker;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.panels.ClipboardPanel;
+import ru.betterkb.mobile.panels.EditorPanel;
 import ru.betterkb.mobile.panels.EmojiPanel;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.panels.QuickActionsPanel;
@@ -56,6 +57,7 @@ final class KeyboardTouchRouter {
         CandidateStrip candidateStrip();
         EmojiPanel emojiPanel();
         ClipboardPanel clipboardPanel();
+        EditorPanel editorPanel();
         QuickActionsPanel quickActions();
         KeyboardFeedback keyboardFeedback();
         PunctuationCycle punctuation();
@@ -377,6 +379,7 @@ final class KeyboardTouchRouter {
         host.quickActions().reset();
         host.emojiPanel().resetTouch();
         host.clipboardPanel().resetTouch();
+        host.editorPanel().resetTouch();
         punctFlickHandled = false;
         candidateFlickHandled = false;
         sideDeleteActive = false;
@@ -648,6 +651,7 @@ final class KeyboardTouchRouter {
         }
         if (host.panelMode() != PanelMode.LETTERS && y < host.bottomRowTop()) {
             if (host.panelMode() == PanelMode.EMOJI) return host.emojiPanel().beginTouch(x, y);
+            if (host.panelMode() == PanelMode.EDITOR) return host.editorPanel().beginTouch(x, y);
             return host.clipboardPanel().beginTouch(x, y);
         }
         beginKeyTouch(x, y);
@@ -787,6 +791,9 @@ final class KeyboardTouchRouter {
         }
         if (host.clipboardPanel().hasPanelTouch()) {
             return host.clipboardPanel().moveTouch(x, y);
+        }
+        if (host.editorPanel().hasPanelTouch()) {
+            return host.editorPanel().moveTouch(x, y);
         }
         if (spaceMenuOpened) {
             return true;
@@ -1028,6 +1035,9 @@ final class KeyboardTouchRouter {
         }
         if (host.clipboardPanel().hasPanelTouch()) {
             return host.clipboardPanel().finishTouch(x, y);
+        }
+        if (host.editorPanel().hasPanelTouch()) {
+            return host.editorPanel().finishTouch(x, y);
         }
         if (spaceMenuOpened) {
             resetTouch();

@@ -157,22 +157,24 @@ final class EmojiPanelRenderer {
     }
 
     void drawStrip(Canvas canvas, float width, Engine.Theme theme,
-                   int surface, boolean darkSurface) {
+                   int surface, boolean darkSurface, float alpha) {
         beginFrame();
         KeyboardCanvas kit = kit();
         if (!panel.searchAvailable()) return;
+        float clampedAlpha = Math.max(0f, Math.min(1f, alpha));
         ensurePalette(theme, surface, darkSurface);
         float margin = 6f * kit.density;
         RectF pill = searchRect;
         pill.set(margin, 4f * kit.density, width - margin,
                 host.stripHeight() - 4f * kit.density);
-        kit.fill.setColor(palButtonBg);
+        kit.fill.setColor(ThemeRoles.withAlpha(palButtonBg, Math.round(255f * clampedAlpha)));
         canvas.drawRoundRect(pill, pill.height() / 2f, pill.height() / 2f, kit.fill);
         float hintSize = 13.5f * kit.density;
         kit.textPaint.setTypeface(kit.keyFont);
         kit.textPaint.setTextSize(hintSize);
         kit.textPaint.setTextAlign(Paint.Align.LEFT);
         kit.textPaint.setColor(panel.searchActive() ? palButtonFg : palSuggestionFg);
+        kit.textPaint.setAlpha(Math.round(255f * clampedAlpha));
         float hintOffset = kit.centerOffset(kit.keyFont, hintSize);
         if (searchHint.isEmpty()) {
             searchHint = host.context().getString(R.string.emoji_search_hint);
@@ -188,6 +190,7 @@ final class EmojiPanelRenderer {
             canvas.drawRect(cx, pill.top + 6f * kit.density, cx + 1.5f * kit.density,
                     pill.bottom - 6f * kit.density, kit.textPaint);
         }
+        kit.textPaint.setAlpha(255);
     }
 
     void drawContent(Canvas canvas, float width, Engine.Theme theme,

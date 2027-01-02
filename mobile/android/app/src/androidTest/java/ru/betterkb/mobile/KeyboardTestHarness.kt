@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import ru.betterkb.mobile.engine.Engine
 import ru.betterkb.mobile.engine.EngineHolder
 import ru.betterkb.mobile.input.TwoFingerGesture
+import ru.betterkb.mobile.panels.EditorPanelLayout
 import ru.betterkb.mobile.panels.PanelMode
 import ru.betterkb.mobile.settings.QuickActionsPrefs
 import ru.betterkb.mobile.ui.KeyboardView
@@ -246,6 +247,48 @@ class KeyboardTestHarness {
             x = view.contentLeft() + left + itemWidth / 2f,
             y = top + itemHeight / 2f,
         )
+    }
+
+    private fun editorLayout(view: KeyboardView): EditorPanelLayout {
+        val density = view.density()
+        val kit = view.canvas()
+        val closeLabel = view.context.getString(R.string.dialog_close)
+        kit.textPaint.typeface = kit.keyFont
+        kit.textPaint.textSize = 10f * density
+        val closeWidth = kit.textPaint.measureText(closeLabel) + 18f * density
+        val layout = EditorPanelLayout()
+        layout.compute(
+            view.contentWidth(),
+            view.stripHeight() + 4f * density,
+            view.bottomRowTop() - 4f * density,
+            density,
+            closeWidth,
+        )
+        return layout
+    }
+
+    fun editorActionCenter(action: String): Point = withView { view ->
+        val index = EditorPanelLayout.ACTIONS.indexOf(action)
+        require(index >= 0) { "unknown editor action $action" }
+        val layout = editorLayout(view)
+        Point(
+            x = view.contentLeft() + layout.actionCenterX(index),
+            y = layout.actionCenterY(index),
+        )
+    }
+
+    fun editorClosePoint(): Point = withView { view ->
+        val layout = editorLayout(view)
+        Point(
+            x = view.contentLeft() + layout.closeCenterX(),
+            y = layout.closeCenterY(),
+        )
+    }
+
+    fun tap(point: Point) {
+        val downTime = SystemClock.uptimeMillis()
+        gestures.down(downTime, downTime, point)
+        gestures.up(downTime, downTime, point)
     }
 
     fun panelMode(): PanelMode = withView { it.panelMode() }

@@ -4,11 +4,11 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 
-/** Reads and writes the Android primary clipboard for editor and clipboard dialogs. */
-final class SystemClipboard {
+/** Reads and writes the Android primary clipboard for the editor panel and dialogs. */
+public final class SystemClipboard {
     private SystemClipboard() {}
 
-    static String systemClipboardText(Context c) {
+    public static String systemClipboardText(Context c) {
         ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null || !cm.hasPrimaryClip()) return "";
         ClipData clip = cm.getPrimaryClip();
@@ -17,7 +17,7 @@ final class SystemClipboard {
         return cs == null ? "" : cs.toString();
     }
 
-    static void setSystemClipboard(Context c, String text) {
+    public static void setSystemClipboard(Context c, String text) {
         ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null && text != null && !text.isEmpty()) {
             cm.setPrimaryClip(ClipData.newPlainText("betterkb", text));

@@ -220,6 +220,38 @@ test "external typo candidate probe counts target scope without text" {
     }
 }
 
+test "external typo coverage diagnostic counts target presence and edit distance without text" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "привет" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "неттакогоо" })
+        let fixture = ext_test_typo_fixture(cases)
+        let report = evaluate_ext_typo(mut k, fixture)
+        assert report.results.len() == 2
+        assert report.results[0].kept == 1 && report.results[1].kept == 1
+        assert report.coverage_counts.len() == 2
+        let all = report.coverage_counts[0]
+        assert all.lang == "ru" && all.group == "all"
+        assert all.rows == 2 && all.target_present == 1 && all.target_absent == 1
+        assert all.dist_3plus == 2 && all.same_len == 1 && all.target_shorter == 1 && all.target_longer == 0
+        assert all.typed_len_ge9 == 2 && all.target_len_le4 == 0 && all.target_len_ge9 == 1
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_gate_eval lang=ru group=all outcome=kept gate=no_candidate count=2")
+        assert lines.contains("ext_typo_coverage_eval lang=ru group=all outcome=kept gate=no_candidate rows=2 target_present=1 target_absent=1")
+        assert lines.contains("ext_typo_coverage_eval lang=ru group=kind:spelling outcome=kept gate=no_candidate rows=2 target_present=1 target_absent=1")
+        assert lines.contains("dist_3plus=2 present_dist_0=")
+        assert lines.contains("present_dist_3plus=1 ")
+        assert lines.contains("absent_dist_3plus=1 ")
+        assert lines.contains("same_len=1 target_longer=0 target_shorter=1")
+        assert lines.contains("neighbor_eligible=0")
+        assert !lines.contains("фывапролдж") && !lines.contains("привет") && !lines.contains("неттакогоо")
+        assert !lines.contains("typed=") && !lines.contains("cand=") && !lines.contains("expected=")
+    }
+}
+
 fn ext_test_model() -> kb.context_lm.BkLmModel {
     let meta: Vec<kb.context_lm.MetaEntry> = []
     meta.push(kb.context_lm.MetaEntry { key: "format", value: "BKLM1" })

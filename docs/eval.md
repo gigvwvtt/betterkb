@@ -23,12 +23,13 @@ touch or swipe corpus is copied into the repository.
 | `heldout_corpus.blood` | Dictionary rank-band held-out targets, deterministic synthetic mutations and OOV negatives. Also reads the held-out swipe replay manifest `pkg/kb/eval/fixtures/replay_traces.tsv`. |
 | `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthesized swipe traces from the layouts and dictionary words, with top-1, top-3, rank-miss and beam-miss counts. |
 | `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch noise at 0, 0.13, 0.22, 0.31 and 0.60 key spacing. Measures autocorrect accuracy, protected-input preservation, false corrections and candidate prefix presence. |
+| `tap_bias_eval.blood` | Deterministic per-user tap-bias experiment: authored training words with a rotating 0.13 noise pattern and fixed `(0.25, 0.0)` bias train the bounded aggregate; tap sweeps at 0.31/0.55/0.60 compare raw (bias-inactive) and calibrated (bias-subtracted) spatial gate decisions on curated and `data/public` held-out cases. |
 | `nextword_eval.blood` | Learned next-word ranking over authored RU/EN pairs. |
 | `production_nextword_eval.blood` | Production next-word pipeline evaluation through `kb.keyboard.refresh_candidates` (legacy candidates, Q6 union, fused ranking, display restoration): top-1/top-3 accuracy, wider coverage, MRR, non-empty rate, OOV-context rate, generic fallback rate, odd-low-frequency top-1 rate, user-top rate, source mix, and authored personalization replay before/after adaptation and rollback. The odd-low metric counts model-only rare/fallback top-1 without explicit user, learned or n-gram evidence. Output uses stable `prod_nextword_eval` and `prod_personalization_eval key=value` lines. |
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, counts-only candidate-generation probe for kept spelling rows with an in-dictionary target, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, counts-only candidate-generation probe for kept spelling rows with an in-dictionary target, and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_coverage_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -69,8 +70,12 @@ only from a built CLI with an intentional command and review the diff:
 ```
 
 `eval report` loads the active data directory and prints RU/EN rows for
-autocorrect, swipe, spatial-gate noise levels, candidate prefixes and learned
-next-word ranking. `eval report --json` prints the same rows as JSON.
+autocorrect, swipe, spatial-gate noise levels, tap-bias raw/calibrated
+sweeps, candidate prefixes and learned next-word ranking. The tap-bias rows
+form `tap_bias_raw_<label>` and `tap_bias_cal_<label>` pairs at labels
+`0.31`, `0.55` and `0.60`, using fresh non-incognito keyboards trained by
+`train_tap_bias_eval` and frozen during evaluation. `eval report --json`
+prints the same rows as JSON.
 
 `eval q6` loads one BKLM v1, v2 or v3 model and prints stable `q6_eval key=value` lines.
 Without `--corpus`, it evaluates the authored RU/EN probes through the model
@@ -126,6 +131,20 @@ candidate search `stage` (`tier1`, `deep`, `split`, `neighbor`, `tier2`),
 presence `state` (`present`/`absent`) and stage `gate` with a `count`.
 The eval temporarily enables the bounded debug log to read these stable gate
 fields and drains it per case; no word, candidate or sentence text is emitted.
+Kept rows whose final `gate=no_candidate` also emit `ext_typo_coverage_eval`
+counts per active language and group (`all`, `kind:spelling`, `kind:yo`). The
+eval looks the expected target up in the active production dictionary and
+records `target_present`/`target_absent`, target `target_user`,
+`target_rare_only` and `target_zero_count` subsets, edit-distance buckets
+`dist_0`/`dist_1`/`dist_2`/`dist_3plus` split by target presence
+(`present_dist_*`/`absent_dist_*`), length relation (`same_len`,
+`target_longer`, `target_shorter`), typed and target length windows
+(`<=4`, `5-8`, `>=9`) and `neighbor_eligible` (a present usable target at
+distance 1 with same length and typed length >= 5, which the same-length
+neighbor fallback can generate). Distance is the policy code-point
+optimal-string-alignment count used by autocorrect; its saturated `9` value
+falls in `3plus`. These are counts only: no typed, expected or candidate word
+and no dictionary entry ID is emitted.
 Kept `kind:spelling` rows whose expected target exists in the public dictionary
 also get a counts-only `ext_typo_candidate_probe` line per
 `gate`/`stage`/`probe`/`state`/`reason` combination. The probe replays
@@ -287,6 +306,36 @@ up to at most 12000, with an upper bound of 10 kept rows (8 excluding
 negative-input effects; this PR remains report-only and changes no default,
 guard or calibration.
 
+### Report-only no_candidate coverage baseline
+
+The kept `no_candidate` target-coverage snapshot comes from CI run
+[`53273966109`](https://github.com/gigvwvtt/betterkb/actions/runs/53273966109)
+on `2027-01-02`, commit `a3c5caf` (check job `164980937870`, `external-eval.log`
+from the check job). It uses the same staged public CLI data and reproduces the
+57/32/25 kept `no_candidate` counts above.
+
+| Coverage field | `all` (57) | `kind:spelling` (32) | `kind:yo` (25) |
+|---|---:|---:|---:|
+| `target_present` | 23 | 9 | 14 |
+| `target_absent` | 34 | 23 | 11 |
+| `dist_1` / `dist_2` / `dist_3plus` | 49 / 7 / 1 | 24 / 7 / 1 | 25 / 0 / 0 |
+| `present_dist_1` / `present_dist_2` / `present_dist_3plus` | 19 / 3 / 1 | 5 / 3 / 1 | 14 / 0 / 0 |
+| `absent_dist_1` / `absent_dist_2` / `absent_dist_3plus` | 30 / 4 / 0 | 19 / 4 / 0 | 11 / 0 / 0 |
+| `same_len` / `target_longer` / `target_shorter` | 41 / 7 / 9 | 16 / 7 / 9 | 25 / 0 / 0 |
+| `typed_len_le4` / `typed_len_5_8` / `typed_len_ge9` | 1 / 19 / 37 | 1 / 8 / 23 | 0 / 11 / 14 |
+| `target_len_le4` / `target_len_5_8` / `target_len_ge9` | 0 / 19 / 38 | 0 / 8 / 24 | 0 / 11 / 14 |
+| `neighbor_eligible` | 14 | 0 | 14 |
+
+`dist_0`, `target_user`, `target_rare_only` and `target_zero_count` were `0` in
+every group. For the 32 kept spelling rows, 23 expected targets are absent from
+the active public dictionary and 9 are present (5 at distance 1, 3 at distance
+2, 1 at distance 3+); none of the 9 present targets satisfies the neighbor
+fallback preconditions (`neighbor_eligible=0`). All 25 kept `kind:yo` rows are
+same-length distance-1 pairs; 14 targets are present and neighbor-eligible. The
+`no_candidate` gate can be overwritten by an empty final `tier2` stage for typed
+length >= 9, so some of these rows may have had earlier candidates rejected
+instead of none generated. These are report-only counts, not a quality floor.
+
 ## Benchmarks
 
 Benchmark scripts use only the Python standard library and need a built CLI,
@@ -330,10 +379,11 @@ third-party corpus data for normal PR checks.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
 - External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
-  `ext_typo_stage_eval`, `ext_typo_candidate_probe` and `ext_nextword_eval`
-  lines with fixture bytes/SHA-256, input/skip counters, metric counts/rates,
-  bootstrap CI fields and counts-only kept-row gate, stage and candidate-probe
-  attribution; CI writes them to the job summary and `external-eval.log`.
+  `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_coverage_eval`
+  and `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip
+  counters, metric counts/rates, bootstrap CI fields and counts-only kept-row
+  gate, stage, candidate-probe and no-candidate target-coverage attribution; CI
+  writes them to the job summary and `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events

@@ -94,6 +94,25 @@ fn eval_report(dir: str) -> kb.eval.UnifiedReport needs { std.sys.Fs } fails { s
         }
     }
 
+    let bias_ru = kb.keyboard.load(dir, st)?
+    kb.keyboard.set_language(mut bias_ru, .Ru)
+    let bias_en = kb.keyboard.load(dir, st)?
+    kb.keyboard.set_language(mut bias_en, .En)
+    let ru_bias = kb.eval.train_tap_bias_eval(mut bias_ru, "ru", kb.eval.TAP_BIAS_EVAL_X, kb.eval.TAP_BIAS_EVAL_Y, kb.eval.TAP_BIAS_EVAL_TRAIN_RADIUS)
+    let en_bias = kb.eval.train_tap_bias_eval(mut bias_en, "en", kb.eval.TAP_BIAS_EVAL_X, kb.eval.TAP_BIAS_EVAL_Y, kb.eval.TAP_BIAS_EVAL_TRAIN_RADIUS)
+    for level in kb.eval.tap_bias_eval_levels() {
+        let raw_ru = kb.eval.run_tap_bias_sweep(mut bias_ru, ru_tap, level.radius, kb.eval.TAP_BIAS_EVAL_X, kb.eval.TAP_BIAS_EVAL_Y, false, ru_bias)
+        let cal_ru = kb.eval.run_tap_bias_sweep(mut bias_ru, ru_tap, level.radius, kb.eval.TAP_BIAS_EVAL_X, kb.eval.TAP_BIAS_EVAL_Y, true, ru_bias)
+        let raw_en = kb.eval.run_tap_bias_sweep(mut bias_en, en_tap, level.radius, kb.eval.TAP_BIAS_EVAL_X, kb.eval.TAP_BIAS_EVAL_Y, false, en_bias)
+        let cal_en = kb.eval.run_tap_bias_sweep(mut bias_en, en_tap, level.radius, kb.eval.TAP_BIAS_EVAL_X, kb.eval.TAP_BIAS_EVAL_Y, true, en_bias)
+        let raw_family = "tap_bias_raw_${level.label}"
+        let cal_family = "tap_bias_cal_${level.label}"
+        report.add(kb.eval.row_autocorrect("ru", raw_family, raw_ru))
+        report.add(kb.eval.row_autocorrect("ru", cal_family, cal_ru))
+        report.add(kb.eval.row_autocorrect("en", raw_family, raw_en))
+        report.add(kb.eval.row_autocorrect("en", cal_family, cal_en))
+    }
+
     let ru_probes = kb.eval.candidate_probes("ru")
     let en_probes = kb.eval.candidate_probes("en")
     let ru_total: u64 = 0

@@ -58,4 +58,49 @@ public class ClipboardPanelStateTest {
         assertTrue(ClipboardPanelState.showsPin(true));
         assertFalse(ClipboardPanelState.showsPin(false));
     }
+
+    @Test
+    public void swipeHintReservesFooterBelowTheScrollList() {
+        float density = 2.75f;
+        float bottom = 400f;
+        assertTrue(ClipboardPanelState.showsSwipeHint(true, 2));
+        assertTrue(ClipboardPanelState.showsSwipeHint(true, 5));
+        assertFalse(ClipboardPanelState.showsSwipeHint(true, 1));
+        assertFalse(ClipboardPanelState.showsSwipeHint(true, 0));
+        assertFalse(ClipboardPanelState.showsSwipeHint(false, 3));
+        float hintFooter = ClipboardPanelState.footerHeightPx(true, density);
+        float noFooter = ClipboardPanelState.footerHeightPx(false, density);
+        assertEquals(ClipboardPanelState.SWIPE_HINT_HEIGHT_DP * density, hintFooter, 0.001f);
+        assertEquals(0f, noFooter, 0.001f);
+        float shownListBottom = ClipboardPanelState.listBottom(bottom, true, density);
+        assertEquals(bottom - hintFooter, shownListBottom, 0.001f);
+        assertEquals(bottom, ClipboardPanelState.listBottom(bottom, false, density), 0.001f);
+        float hintCy = ClipboardPanelState.hintCenterY(bottom, true, density);
+        assertTrue(hintCy > shownListBottom);
+        assertTrue(hintCy < bottom);
+        assertEquals(shownListBottom + hintFooter / 2f, hintCy, 0.001f);
+    }
+
+    @Test
+    public void cardTextKeepsClearGapBeforePinAndEllipsizes() {
+        float density = 2.75f;
+        float pinLeft = 300f;
+        assertEquals(pinLeft - ClipboardPanelState.CARD_TEXT_PIN_GAP_DP * density,
+                ClipboardPanelState.cardTextRight(pinLeft, density), 0.001f);
+        assertTrue(ClipboardPanelState.cardTextRight(pinLeft, density) < pinLeft);
+
+        ClipboardPanelState.WidthMeasure measure = text -> text.length() * 10f;
+        assertEquals("short", ClipboardPanelState.ellipsize("short", 100f, 10f, measure));
+        assertEquals("", ClipboardPanelState.ellipsize(null, 100f, 10f, measure));
+        assertEquals("", ClipboardPanelState.ellipsize("text", 0f, 10f, measure));
+        assertEquals("", ClipboardPanelState.ellipsize("text", 5f, 10f, measure));
+        assertEquals("abc\u2026", ClipboardPanelState.ellipsize("abcdefgh", 40f, 10f, measure));
+        assertEquals("abcd\u2026", ClipboardPanelState.ellipsize("abcdefgh", 50f, 10f, measure));
+        assertEquals("\u2026", ClipboardPanelState.ellipsize("abcdefgh", 15f, 10f, measure));
+        String longText = "a".repeat(2000);
+        String fitted = ClipboardPanelState.ellipsize(longText, 120f, 10f, measure);
+        assertEquals("aaaaaaaaaaa\u2026", fitted);
+        assertTrue(measure.width(fitted) <= 120f);
+        assertEquals("abcdefgh", ClipboardPanelState.ellipsize("abcdefgh", 80f, 10f, measure));
+    }
 }
