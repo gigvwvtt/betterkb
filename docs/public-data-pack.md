@@ -219,7 +219,9 @@ workflow logs and artifacts as evidence instead of local runs.
   pinned above.
 - The tracked `data/` tree contains only the public pack, Q6 models, open
   morphology pack, open themes/fonts and license texts. Synthetic test fixtures
-  live under `fixtures/mini/` with their own manifest.
+  live under `fixtures/mini/` with their own manifest; report-only external
+  eval fixtures live under `pkg/kb/eval/fixtures/external/` with their own
+  manifest, notice and license texts, and are never staged into `data/`.
 - Q6 model data stays out of this manifest. It lives in `data/public/q6/` and
   the guard validates `data/public/q6/manifest.json` when that directory is
   present.
@@ -232,4 +234,7 @@ modification notes and author lists in `data/public/q6/attribution-ru.txt` and
 `attribution-en.txt` when redistributing those models. The full license text
 is at `data/licenses/Tatoeba-CC-BY-2.0-FR.txt`. Pipeline, pin and attribution
 details live in [q6-public-data.md](q6-public-data.md) and
-[context-lm-data.md](context-lm-data.md).
+[context-lm-data.md](context-lm-data.md). The report-only external eval sample
+in `pkg/kb/eval/fixtures/external/` uses the same pinned snapshot and carries
+its own notice, license copy, manifest and per-row author columns; it is not
+part of `data/public/` or the APK.

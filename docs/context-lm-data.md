@@ -2,8 +2,11 @@
 
 This document defines the manual, reproducible Tatoeba pipeline that feeds the
 Q6 context-LM generator. Corpus acquisition is offline/manual. The repository
-does not contain the Tatoeba corpus or its derived sentence files, and PR CI
-does not download or parse it.
+does not contain the Tatoeba training corpus or prepared pipeline files, and PR
+CI does not download or parse it. A small frozen report-only held-out sample
+for external next-word evaluation is committed under
+`pkg/kb/eval/fixtures/external/` with per-row authors, CC BY 2.0 FR license
+text, notice and manifest hashes; see [eval.md](eval.md).
 
 All heavy work (TSV parsing, language filtering, validation, sentence
 extraction, attribution and metadata writing) runs in Blood under

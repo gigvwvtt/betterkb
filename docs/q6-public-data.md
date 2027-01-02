@@ -125,9 +125,13 @@ jq '{ru: .outputs.ru | {bytes, sha256, contributors, unknown_author_sentences},
   data/public/q6/manifest.json
 ```
 
-Do not commit raw Tatoeba exports, prepared sentence files, held-out sentences
-or per-sentence attribution maps. The workflow keeps those in Actions
-artifacts only.
+Do not commit raw Tatoeba exports, prepared training sentence files, full
+held-out sentence lists or per-sentence attribution maps. The workflow keeps
+those in Actions artifacts only. The only committed Tatoeba sentences are the
+500-row-per-language report-only held-out sample under
+`pkg/kb/eval/fixtures/external/`, which carries per-row author attribution,
+the CC BY 2.0 FR notice, license text and manifest hashes; see
+[eval.md](eval.md).
 
 ## Pinned source and license
 
@@ -156,6 +160,9 @@ The workflow reads only these pinned public Tatoeba exports.
 ### Attribution and changes
 
 - Credit Tatoeba with a link to <https://tatoeba.org> and name CC BY 2.0 FR.
+- The external eval sample under `pkg/kb/eval/fixtures/external/` is derived
+  from the same pinned snapshot and held-out split. Keep its `NOTICE.md`,
+  license text, manifest and per-row author column when redistributing.
 - `attribution-ru.txt` and `attribution-en.txt` list the sorted unique sentence
   author usernames for each language in UTF-8 byte order. The `\N` placeholder
   for unknown or deleted owners is excluded from the contributor list and
