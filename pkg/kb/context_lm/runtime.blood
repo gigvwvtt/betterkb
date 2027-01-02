@@ -55,6 +55,31 @@ pub struct LoadOutcome {
 /// Explicit scoring components for one candidate after a prev2/prev1 context.
 /// `source` names the layer that produced `probability`: trigram, bigram,
 /// unigram or none for an OOV candidate.
+/// Resolved context rows for one `(prev2, prev1)` pair. Built once per refresh
+/// or score batch so every candidate reuses the same bigram/trigram row hits.
+#[derive(Copy)]
+pub struct ScorePrep {
+    pub class_ready: bool,
+    pub ctx1: u32,
+    pub bo1: u8,
+    pub c_prev1: u8,
+    pub has_tri: bool,
+    pub c_prev2: u8,
+    pub bigram_row: bool,
+    pub bigram_row_index: u64,
+    pub bigram_range_ok: bool,
+    pub bigram_start: u64,
+    pub bigram_end: u64,
+    pub trigram_row: bool,
+    pub trigram_row_index: u64,
+    pub trigram_entry_off: u64,
+    pub trigram_count: u64,
+    pub trigram_backoff: u8,
+    pub mu2: f64,
+    pub mu3: f64,
+    pub oov_mass: f64,
+}
+
 pub struct ScoreComponents {
     pub probability: f64,
     pub cost_q16: u16,
@@ -190,7 +215,7 @@ priv fn compute_top_unigrams(m: CompactModel, limit: u64) -> Vec<u32> {
     out
 }
 
-priv fn wrap_compact(move m: CompactModel, lang: str) -> Option<RuntimeModel> {
+priv fn wrap_compact(mut m: CompactModel, lang: str) -> Option<RuntimeModel> {
     if !valid_lang(lang) {
         return .None
     }
@@ -280,6 +305,8 @@ priv fn wrap_compact(move m: CompactModel, lang: str) -> Option<RuntimeModel> {
     if !optional_meta_ok(m, "context_policy", "bos-eos-unk-v1") {
         return .None
     }
+    let tables = build_score_tables(m)
+    m.tables = tables
     let top = compute_top_unigrams(m, TOP_UNIGRAM_LIMIT)
     let cache: Vec<CachedWord> = Vec.with_capacity(top.len())
     let ci: u64 = 0
