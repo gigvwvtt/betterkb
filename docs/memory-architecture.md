@@ -617,17 +617,22 @@ byte-for-byte compatible with older packs.
 - In pinned Blood v0.0.30, `std.rt.ReadView` is a copyable, generation-checked,
   closable non-linear mapping handle with pin/unpin per read, but `std.rt` is
   internal and hidden from `std.sig`. `std.MmapTableBacking` is non-linear and
-  holds a `ReadView`, yet it exposes only `from_map` and no public `close`,
-  `slice` or `view_of`. Public zero-copy handles, `std.ReadMap` and
+  holds a `ReadView`, yet it exposes only `from_map` and no public read,
+  `close`, `slice` or `view_of`. Public zero-copy handles, `std.ReadMap` and
   `std.MmapTable`, are linear; `ReadMap.view_of` returns a raw `[u8]`.
-- Because the shared `Dict` value lends borrowed `[u8]` and `str` slices from
-  an owned buffer, the loader snapshots each pack into an owned flat buffer
-  once and reads it through bounds-checked accessors. That keeps the layout
-  mmap-ready (one contiguous byte range, section offsets, no pointers, full
-  CRC before exposure) while reporting `mapped=false` and counting the buffer
-  in heap `total_bytes`. Adopting mapping requires a view-owning or
-  copy-on-read accessor redesign, or exposing a public non-linear handle; the
-  format does not need to change.
+  `std.SharedReadMap` is a public safe scalar and copy-only handle, but it is
+  linear too and uses `MAP_SHARED` live-mapping semantics for files another
+  process may modify.
+- Because the shared `Dict` value returns borrowed `[u8]` slices and copied
+  `str` text from an owned buffer, the loader snapshots each pack into an
+  owned flat buffer once and reads it through bounds-checked accessors. That
+  keeps the layout mmap-ready (one contiguous byte range, section offsets, no
+  pointers, full CRC before exposure) while reporting `mapped=false` and
+  counting the buffer in heap `total_bytes`. Adopting mapping requires a safe
+  view-owning or copy-on-read accessor redesign, or exposing a public
+  non-linear handle; the format does not need to change. The full ownership,
+  accessor, accounting, and migration contract is in
+  [decisions/0001-dictionary-pack-mapping-ownership.md](decisions/0001-dictionary-pack-mapping-ownership.md).
 - Public text files remain the authoring and fallback loader. Preferring the
   sibling pack is automatic in `load_file`/`load_file_with_alphabet`; Android
   loading calls the checked pack loader explicitly and logs
