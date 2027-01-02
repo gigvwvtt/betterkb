@@ -1,7 +1,7 @@
 namespace kb.dictionary
 
 // Immutable dictionary packs. BKD1 (v1) stores raw u32 CSR id columns and u8
-// codes; BKD2 (v2) adds explicit delta/bit-packed id columns and 6-bit codes.
+// codes; BKD2 (v2) adds explicit delta/bit-packed id columns and optional 6-bit codes.
 // Both are derived from the public tab-weight frequency text and preserve the
 // same load-order entry ids, metadata, masks, hash slots and exception tables
 // so a read-only loader exposes exact Dict behavior without parsing TSV or
