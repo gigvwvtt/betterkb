@@ -1474,8 +1474,9 @@ the RE-S `--tap-profile` seam and must stay default-off.
 
 `tools/ci/eval_matrix_provenance.json` stores retired patch receipts (RE-J
 `c61ee39`, RE-I `11f86b7..8f997e3`, RE-L branch head `9ec578d`, deep-scan
-trigger/cap, sensitivity flags, swipe rescue radius, BKD2 cache, RE-K/RE-Q
-active lanes and report-only gaps) so dangling commits are not needed to audit
+trigger/cap, sensitivity flags, swipe rescue radius, BKD2 cache, merged
+baseline lanes RE-K/RE-Q and report-only gaps) so dangling commits are not
+needed to audit
 provenance. Manual workflow `evals.yml` `suite=matrix` runs the matrix on the
 public dev/val fixtures (never test holdout), appends `summary.md` to the job
 summary and uploads the whole matrix directory, registry JSON/text and logs as

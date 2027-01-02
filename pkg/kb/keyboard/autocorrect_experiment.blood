@@ -151,11 +151,11 @@ fn exp_registry_provenance(name: str) -> str {
     if name == "feature_profile" || name == "calibration_preset" { return "22cb6ee sensitivity flags plus tuning preset/profile APIs" }
     if name == "scoring_variant" { return "core unified variants plus RE-K combos merged in 0adbdc6 and RE-J shape variants" }
     if name == "tap_profile" || name == "tap_bias" || name == "tap_geometry" || name == "noise_habits" { return "core tap state plus RE-S d4ef9dd adapter seam; tap-dependent rows require tap signal" }
-    if name == "morphology_guard" || name == "morphology_early_guard" || name == "morphology_post_guard" || name == "morph_lexicon" || name == "morph_rules" || name == "morph_yo" || name == "known_morph_guard" { return "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant" }
+    if name == "morphology_guard" || name == "morphology_early_guard" || name == "morphology_post_guard" || name == "morph_lexicon" || name == "morph_rules" || name == "morph_yo" || name == "known_morph_guard" { return "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant" }
     if name == "feedback" || name == "autolearn" || name == "context_source" { return "RE-U feedback/autolearn/context axes; report-only session switches" }
     if name.ends_with("_guard") || name == "guard_preset" || name == "spatial_gate" { return "RE-U guard audit; diagnostic default-on experiment toggle only, release default locked on" }
     if name == "scoring_mode" || name == "pool" || name == "decision" { return "core design axis" }
-    "core dev base 6492ef9"
+    "core dev base f2984fc"
 }
 
 pub fn experiment_registry_text() -> str {

@@ -60,12 +60,12 @@ def _default_knob_provenance(name: str) -> str:
     if name in ("tap_profile", "tap_bias", "tap_geometry", "noise_habits"):
         return "core tap state plus RE-S d4ef9dd adapter seam; tap-dependent rows require tap signal"
     if name == "morphology_guard" or name.startswith("morph_"):
-        return "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant"
+        return "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant"
     if name.endswith("_guard") or name == "guard_preset" or name == "spatial_gate":
         return "RE-U guard audit; diagnostic default-on experiment toggle only, release default locked on"
     if name in ("scoring_mode", "pool", "decision"):
         return "core design axis"
-    return "core dev base 6492ef9"
+    return "core dev base f2984fc"
 
 
 def _default_knob_status(name: str, meta: Dict[str, Any]) -> str:

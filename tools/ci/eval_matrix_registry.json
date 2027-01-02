@@ -141,7 +141,7 @@
     "description": "early morphology guard enable",
     "id": "knob.morphology_early_guard",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant"
+    "provenance": "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant"
   },
   {
     "name": "morphology_post_guard",
@@ -154,7 +154,7 @@
     "description": "post-candidate morphology guard enable",
     "id": "knob.morphology_post_guard",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant"
+    "provenance": "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant"
   },
   {
     "name": "multiword_guard",
@@ -362,7 +362,7 @@
     "description": "context term mode",
     "id": "knob.context_mode",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "ctx_weight",
@@ -375,7 +375,7 @@
     "description": "context term weight",
     "id": "knob.ctx_weight",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "ctx_prob_floor",
@@ -388,7 +388,7 @@
     "description": "context probability floor",
     "id": "knob.ctx_prob_floor",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "ctx_neg_floor",
@@ -401,7 +401,7 @@
     "description": "negative context clamp floor",
     "id": "knob.ctx_neg_floor",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "ctx_aux_neutral",
@@ -414,7 +414,7 @@
     "description": "neutralize aux channel context",
     "id": "knob.ctx_aux_neutral",
     "status": "default_off_axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "short_oov_keep_len",
@@ -427,7 +427,7 @@
     "description": "short OOV no-context keep length",
     "id": "knob.short_oov_keep_len",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "noctx_cost_min",
@@ -440,7 +440,7 @@
     "description": "no-context distant plain raw cost floor",
     "id": "knob.noctx_cost_min",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "noctx_len_max",
@@ -453,7 +453,7 @@
     "description": "no-context distant plain max typed length",
     "id": "knob.noctx_len_max",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "shape_weight",
@@ -479,7 +479,7 @@
     "description": "spatial penalty mode",
     "id": "knob.spatial_mode",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "spatial_weight",
@@ -492,7 +492,7 @@
     "description": "spatial penalty weight",
     "id": "knob.spatial_weight",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "prior_rank_weight",
@@ -505,7 +505,7 @@
     "description": "dictionary rank prior weight",
     "id": "knob.prior_rank_weight",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "prior_log_weight",
@@ -518,7 +518,7 @@
     "description": "log frequency prior weight",
     "id": "knob.prior_log_weight",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "prior_user_boost",
@@ -531,7 +531,7 @@
     "description": "user word prior boost",
     "id": "knob.prior_user_boost",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "personal_cap",
@@ -544,7 +544,7 @@
     "description": "personal evidence cap",
     "id": "knob.personal_cap",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "personal_user_boost",
@@ -557,7 +557,7 @@
     "description": "personal user boost",
     "id": "knob.personal_user_boost",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "personal_learned_boost",
@@ -570,7 +570,7 @@
     "description": "personal learned boost",
     "id": "knob.personal_learned_boost",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "personal_next_boost",
@@ -583,7 +583,7 @@
     "description": "personal next-word boost",
     "id": "knob.personal_next_boost",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "multi_edit_penalty",
@@ -596,7 +596,7 @@
     "description": "multi-edit prior penalty",
     "id": "knob.multi_edit_penalty",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "multi_edit_cap",
@@ -609,7 +609,7 @@
     "description": "multi-edit prior cap",
     "id": "knob.multi_edit_cap",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "rival_margin_base",
@@ -622,7 +622,7 @@
     "description": "OOV rival margin base",
     "id": "knob.rival_margin_base",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "rival_margin_known",
@@ -635,7 +635,7 @@
     "description": "known rival margin",
     "id": "knob.rival_margin_known",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "threshold_oov",
@@ -648,7 +648,7 @@
     "description": "OOV accept threshold base",
     "id": "knob.threshold_oov",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "threshold_known",
@@ -661,7 +661,7 @@
     "description": "known accept threshold base",
     "id": "knob.threshold_known",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "class_scale",
@@ -674,7 +674,7 @@
     "description": "class prior scale",
     "id": "knob.class_scale",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "typed_oov_prior",
@@ -687,7 +687,7 @@
     "description": "typed OOV no-error prior",
     "id": "knob.typed_oov_prior",
     "status": "axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "deep_scan",
@@ -700,7 +700,7 @@
     "description": "feature: deep multi-edit scan",
     "id": "knob.deep_scan",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "known_weak_kept",
@@ -713,7 +713,7 @@
     "description": "feature: keep weak known words",
     "id": "knob.known_weak_kept",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "verb_guard",
@@ -739,7 +739,7 @@
     "description": "feature: Russian e/yo spatial fold",
     "id": "knob.ru_yo_fold",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core dev base 6492ef9"
+    "provenance": "core dev base f2984fc"
   },
   {
     "name": "morphology_guard",
@@ -752,7 +752,7 @@
     "description": "morphology guard stage enable",
     "id": "knob.morphology_guard",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant"
+    "provenance": "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant"
   },
   {
     "name": "morph_lexicon",
@@ -765,7 +765,7 @@
     "description": "morphology lexicon subclass enable",
     "id": "knob.morph_lexicon",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant"
+    "provenance": "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant"
   },
   {
     "name": "morph_rules",
@@ -778,7 +778,7 @@
     "description": "morphology rules subclass enable",
     "id": "knob.morph_rules",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant"
+    "provenance": "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant"
   },
   {
     "name": "morph_yo",
@@ -791,7 +791,7 @@
     "description": "morphology yo-form subclass enable",
     "id": "knob.morph_yo",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant"
+    "provenance": "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant"
   },
   {
     "name": "word_shape_guard",
@@ -921,7 +921,7 @@
     "description": "known paradigm stem keep enable",
     "id": "knob.known_morph_guard",
     "status": "diagnostic_default_on_axis",
-    "provenance": "core morphology guard plus RE-Q a82c0af correction lane and RE-L oov_strict variant"
+    "provenance": "core morphology guard plus RE-Q a82c0af merged as f2984fc and RE-L oov_strict variant"
   },
   {
     "name": "proper_like_guard",
