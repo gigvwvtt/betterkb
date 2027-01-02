@@ -17,10 +17,10 @@ fn sentence_start_at_byte(text: str, end: u64) -> bool {
     while mut_at > 0 {
         let p = kb.text.prev_boundary(text, mut_at)
         let c = std.text.decode_char(text, p).c
-        if c == '\n' {
+        if c == '\n' || c == 0x2028 || c == 0x2029 {
             return true
         }
-        if c == ' ' || c == '\t' || c == '\r' || c == 160 {
+        if kb.text.is_ws_cp(c) {
             mut_at = p
             continue
         }

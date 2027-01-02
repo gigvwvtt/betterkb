@@ -23,6 +23,13 @@ test "row logic casing, junk and emoji helpers" {
     assert e.entries.len() == 3 && e.entries[1] == "👋" && e.emoji_index == 1
 }
 
+test "previous word bounds skip unicode whitespace" {
+    assert kb.row_logic.previous_word_bounds("привет\u{3000}") is .Some((0, 6, 7))
+    assert kb.row_logic.previous_word_bounds("привет\u{202F}") is .Some((0, 6, 7))
+    assert kb.row_logic.previous_word_bounds("привет\t") is .Some((0, 6, 7))
+    assert kb.row_logic.previous_word_bounds(" ") is .None
+}
+
 test "row logic corrections and enforce with small dictionary" {
     let d = kb.dictionary.load_text(.Ru, "привет 100\nприветик 50\n")
     let users: Set<str> = Set.new()

@@ -215,26 +215,73 @@ fn normalize_ngram_tokens(tokens: [str]) -> Vec<str> {
     normalize_tokens_limit(tokens, NGRAM_MAX_ORDER)
 }
 
+fn is_token_char(c: u32) -> bool {
+    kb.text.is_letter_cp(c) || kb.text.is_digit_cp(c)
+        || c == '\'' || c == 8217 || c == '-'
+}
+
+fn is_terminal_cp(c: u32) -> bool {
+    c == '.' || c == '!' || c == '?' || c == 8230
+}
+
+/// Tokenize arbitrary text into normalized words, treating punctuation and
+/// whitespace as boundaries instead of gluing punctuation-separated tokens
+/// together.
+fn token_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur = ""
+    for raw in text.chars() {
+        if is_token_char(raw) {
+            std.text.push_scalar(mut cur, raw)
+        } else if !cur.is_empty() {
+            let tok = normalize_token(cur.clone())
+            if !tok.is_empty() {
+                out.push(tok)
+            }
+            cur = ""
+        }
+    }
+    if !cur.is_empty() {
+        let tok = normalize_token(cur.clone())
+        if !tok.is_empty() {
+            out.push(tok)
+        }
+    }
+    out
+}
+
 pub fn recent_tokens(text: str, limit: u64) -> Vec<str> {
     let out: Vec<str> = []
+    let cur = ""
     let pending_reset = false
-    for raw in kb.text.split_ws(text) {
+    for raw in text.chars() {
+        if is_token_char(raw) {
+            std.text.push_scalar(mut cur, raw)
+        } else {
+            if !cur.is_empty() {
+                if pending_reset {
+                    out = []
+                    pending_reset = false
+                }
+                let tok = normalize_token(cur.clone())
+                if !tok.is_empty() {
+                    out.push(tok)
+                }
+                cur = ""
+            }
+            if is_terminal_cp(raw) {
+                pending_reset = true
+            }
+        }
+    }
+    if !cur.is_empty() {
         if pending_reset {
             out = []
             pending_reset = false
         }
-        let tok = normalize_token(raw)
+        let tok = normalize_token(cur.clone())
         if !tok.is_empty() {
             out.push(tok)
-        }
-        let has_term = false
-        for c in raw.chars() {
-            if c == '.' || c == '!' || c == '?' || c == 8230 {
-                has_term = true
-            }
-        }
-        if has_term {
-            pending_reset = true
         }
     }
     if limit > 0 && out.len() > limit {
@@ -843,13 +890,7 @@ pub fn ngram_count_tokens(s: NgramStore, locale: str, tokens: [str]) -> u64 {
 }
 
 pub fn ngram_count_phrase(s: NgramStore, locale: str, phrase: str) -> u64 {
-    let tokens: Vec<str> = []
-    for raw in kb.text.split_ws(phrase) {
-        let t = normalize_token(raw)
-        if !t.is_empty() {
-            tokens.push(t)
-        }
-    }
+    let tokens = token_words(phrase)
     ngram_count_tokens(s, locale, tokens.view_of())
 }
 
@@ -886,13 +927,7 @@ pub fn ngram_probability_tokens(s: NgramStore, locale: str, tokens: [str]) -> f6
 }
 
 pub fn ngram_probability(s: NgramStore, locale: str, phrase: str) -> f64 {
-    let tokens: Vec<str> = []
-    for raw in kb.text.split_ws(phrase) {
-        let t = normalize_token(raw)
-        if !t.is_empty() {
-            tokens.push(t)
-        }
-    }
+    let tokens = token_words(phrase)
     ngram_probability_tokens(s, locale, tokens.view_of())
 }
 

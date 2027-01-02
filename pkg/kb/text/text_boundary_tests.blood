@@ -1,0 +1,79 @@
+namespace kb.text
+
+// Deterministic boundary audit tests: Unicode whitespace, full-width
+// characters, safe code-point boundaries and editing-cluster boundaries for
+// emoji modifiers, ZWJ sequences, flags and combining marks.
+
+test "unicode whitespace splits word helpers and sentence ends" {
+    let cps: Vec<u32> = [0x3000, 0x202F, 0x2003, 0x2028, 0x2029, 0x1680, 0x85, 0xA0, 0x0B, 0x0C]
+    for cp in cps {
+        assert kb.text.is_ws_cp(cp)
+        assert kb.text.is_separator_cp(cp)
+    }
+    assert !kb.text.is_ws_cp(0x200Bu32)
+    assert kb.text.is_whitespace("\u{3000}\u{202F}")
+    assert !kb.text.is_whitespace("a\u{3000}")
+    let parts = kb.text.split_ws("a\u{3000}b\u{202F}c\u{2003}d")
+    assert parts.len() == 4
+    assert parts[0] == "a" && parts[1] == "b" && parts[2] == "c" && parts[3] == "d"
+    assert kb.text.last_word("a\u{3000}b\u{3000}") == "b"
+    assert kb.text.split_ws(" a  b\tc ").len() == 3
+    assert kb.text.is_sentence_end("...")
+}
+
+test "full-width latin and digits use letter digit and case rules" {
+    let fw_upper = kb.text.from_chars([0xFF21u32, 0xFF22u32, 0xFF23u32])
+    let fw_lower = kb.text.from_chars([0xFF41u32, 0xFF42u32, 0xFF43u32])
+    let fw_digits = kb.text.from_chars([0xFF11u32, 0xFF12u32, 0xFF13u32])
+    assert kb.text.lower(fw_upper) == fw_lower
+    assert kb.text.upper(fw_lower) == fw_upper
+    assert kb.text.is_latin_letter(0xFF21u32)
+    assert kb.text.is_letter_cp(0xFF41u32)
+    assert !kb.text.is_letter_cp(0xFF10u32)
+    assert kb.text.is_digit_cp(0xFF11u32)
+    assert kb.text.is_generic_word(fw_upper)
+    assert !kb.text.is_generic_word(fw_digits)
+    assert kb.text.is_separator_cp(0x3002u32)
+}
+
+test "hyphen and quote separators keep internal word connectors" {
+    assert !kb.text.is_separator_cp('-')
+    assert !kb.text.is_separator_cp(0x2010u32)
+    assert !kb.text.is_separator_cp(0x2011u32)
+    assert !kb.text.is_separator_cp('\'')
+    assert !kb.text.is_separator_cp(8216u32)
+    assert !kb.text.is_separator_cp(8217u32)
+    assert !kb.text.is_separator_cp('_')
+    assert kb.text.is_separator_cp('.')
+    assert kb.text.is_separator_cp(0x1F600u32)
+}
+
+test "boundary helpers clamp and keep editing clusters intact" {
+    let s = "aё\u{1F600}x"
+    assert kb.text.prev_boundary(s, 0) == 0
+    assert kb.text.prev_boundary(s, 99) == s.len() - 1
+    assert kb.text.prev_boundary("", 5) == 0
+    assert kb.text.next_boundary(s, 0) == 1
+    assert kb.text.next_boundary(s, 99) == s.len()
+    assert kb.text.next_boundary("", 0) == 0
+
+    let modifier = "\u{1F44D}\u{1F3FD}"
+    let zwj = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"
+    let flag = "\u{1F1FA}\u{1F1F8}"
+    let keycap = "1\u{FE0F}\u{20E3}"
+    let combining = "e\u{0301}"
+    let cases: Vec<str> = [modifier, zwj, flag, keycap, combining]
+    for block in cases {
+        let text = "a${block}b"
+        let block_end = kb.text.char_to_byte(text, kb.text.char_count("a${block}"))
+        assert kb.text.next_grapheme_boundary(text, 1) == block_end
+        assert kb.text.prev_grapheme_boundary(text, block_end) == 1
+        assert kb.text.prev_grapheme_boundary(text, text.len()) == block_end
+    }
+    // Adjacent flags pair from the right and stop at the previous flag.
+    let two_flags = "\u{1F1FA}\u{1F1F8}\u{1F1EB}\u{1F1F7}"
+    assert kb.text.prev_grapheme_boundary(two_flags, two_flags.len()) == kb.text.char_to_byte(two_flags, 2)
+    // A combining mark belongs to the base before it, not the word after it.
+    let pair = "e\u{0301}x"
+    assert kb.text.prev_grapheme_boundary(pair, pair.len()) == kb.text.char_to_byte(pair, 2)
+}

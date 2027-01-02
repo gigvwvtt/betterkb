@@ -128,7 +128,15 @@ pub fn Editor.move_left(mut e: Editor) {
         e.sel_start = b.0
         e.sel_end = b.0
     } else if e.sel_end > 0 {
-        e.sel_end -= 1
+        let end_b = char_to_byte_known(e.text, e.sel_end, e.char_len)
+        let start_b = kb.text.prev_grapheme_boundary(e.text, end_b)
+        let mut_move: u64 = 0
+        let mut_scan = end_b
+        while mut_scan > start_b {
+            mut_scan = kb.text.prev_boundary(e.text, mut_scan)
+            mut_move += 1
+        }
+        e.sel_end -= mut_move
         e.sel_start = e.sel_end
     }
     e.step_kind = 0
@@ -140,7 +148,15 @@ pub fn Editor.move_right(mut e: Editor) {
         e.sel_start = b.1
         e.sel_end = b.1
     } else if e.sel_end < e.char_len() {
-        e.sel_end += 1
+        let at_b = char_to_byte_known(e.text, e.sel_end, e.char_len)
+        let end_b = kb.text.next_grapheme_boundary(e.text, at_b)
+        let mut_move: u64 = 0
+        let mut_scan = at_b
+        while mut_scan < end_b {
+            mut_scan = kb.text.next_boundary(e.text, mut_scan)
+            mut_move += 1
+        }
+        e.sel_end += mut_move
         e.sel_start = e.sel_end
     }
     e.step_kind = 0
@@ -356,9 +372,15 @@ pub fn Editor.backspace(mut e: Editor) -> bool {
     if e.sel_end == 0 {
         return false
     }
-    let pos = e.sel_end - 1
     let end_b = char_to_byte_known(e.text, e.sel_end, e.char_len)
-    let start_b = kb.text.prev_boundary(e.text, end_b)
+    let start_b = kb.text.prev_grapheme_boundary(e.text, end_b)
+    let mut_removed: u64 = 0
+    let mut_scan = end_b
+    while mut_scan > start_b {
+        mut_scan = kb.text.prev_boundary(e.text, mut_scan)
+        mut_removed += 1
+    }
+    let pos = e.sel_end - mut_removed
     let c = std.text.decode_char(e.text, start_b).c
     let sep = kb.text.is_separator_cp(c)
     let need_push = e.step_kind != 2 || (sep && e.removed_letter)
@@ -377,7 +399,7 @@ pub fn Editor.backspace(mut e: Editor) -> bool {
         out.push(e.text[end_b..e.text.len()])
         e.text = out
     }
-    e.char_len -= 1
+    e.char_len -= mut_removed
     e.sel_end = pos
     e.sel_start = pos
     e.step_kind = 2
@@ -397,8 +419,16 @@ pub fn Editor.delete_forward(mut e: Editor) -> bool {
     }
     let before = e.snap()
     let start = e.sel_end
-    e.text = replace_text(e.text, start, start + 1, "", e.char_len)
-    e.char_len -= 1
+    let at_b = char_to_byte_known(e.text, start, e.char_len)
+    let end_b = kb.text.next_grapheme_boundary(e.text, at_b)
+    let mut_removed: u64 = 0
+    let mut_scan = at_b
+    while mut_scan < end_b {
+        mut_scan = kb.text.next_boundary(e.text, mut_scan)
+        mut_removed += 1
+    }
+    e.text = replace_text(e.text, start, start + mut_removed, "", e.char_len)
+    e.char_len -= mut_removed
     push_undo(mut e, before)
     e.step_kind = 0
     e.removed_letter = false

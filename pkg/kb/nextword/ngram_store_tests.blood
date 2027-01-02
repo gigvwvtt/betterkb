@@ -13,6 +13,27 @@ fn ns_observe_unigram(mut s: NgramStore, locale: str, word: str) {
     kb.nextword.observe_locale(mut s, locale, e.view_of(), word)
 }
 
+test "recent tokens and phrase queries split punctuation boundaries" {
+    let t = kb.nextword.recent_tokens("hello,world", 10)
+    assert t.len() == 2 && t[0] == "hello" && t[1] == "world"
+    let t2 = kb.nextword.recent_tokens("don't stop-well", 10)
+    assert t2.len() == 2 && t2[0] == "don't" && t2[1] == "stop-well"
+    let t3 = kb.nextword.recent_tokens("my_веером", 10)
+    assert t3.len() == 2 && t3[0] == "my" && t3[1] == "веером"
+    let t4 = kb.nextword.recent_tokens("привет\u{3000}мир", 10)
+    assert t4.len() == 2 && t4[0] == "привет" && t4[1] == "мир"
+    let t5 = kb.nextword.recent_tokens("old. new ", 10)
+    assert t5.len() == 1 && t5[0] == "new"
+    let t6 = kb.nextword.recent_tokens("hello. ", 10)
+    assert t6.len() == 1 && t6[0] == "hello"
+
+    let s = kb.nextword.ngram_store()
+    kb.nextword.observe_locale(mut s, "en", ["hello"], "world")
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello,world") == 1
+    assert kb.nextword.ngram_count_phrase(s, "en", "hello\u{3000}world") == 1
+    assert kb.nextword.ngram_probability(s, "en", "hello,world") > 0.99
+}
+
 test "ngram store records 1 to 4 gram counts denominators and probabilities" {
     let s = kb.nextword.ngram_store()
     kb.nextword.observe_locale(mut s, "en", ["a", "b"], "c")
