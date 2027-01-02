@@ -311,9 +311,15 @@ enabled, structured events flow through `kb.logging`:
   groups. `ext_typo_winner_trace` reports counts-only candidate/winner buckets
   for kept target-present spelling rows. `ext_context_typo_eval` and
   `ext_context_typo_family` report the evaluation-only Tatoeba held-out
-  context fixture derived in Blood; `ext_negative_eval` and
-  `ext_negative_summary` report the expanded protected-negative fixture with
-  Wilson and rule-of-three bounds. No raw text is emitted by any of these
+  context fixture derived in Blood; `ext_context_v2_eval`,
+  `ext_context_v2_family` and `ext_context_v2_split` report the expanded
+  committed context v2 fixture (typo families plus `untouched`, `injected`
+  and `distractor` negatives) with dev/val/test split counts.
+  `ext_negative_eval` and `ext_negative_summary` report the expanded
+  protected-negative fixture with Wilson and rule-of-three bounds;
+  `ext_hard_negative_eval` and `ext_hard_negative_summary` report the expanded
+  hard-negative fixture including `distractor` and `injected` categories, also
+  with deterministic split counts. No raw text is emitted by any of these
   lines. For kept spelling rows whose expected target
   exists in the public dictionary the same eval also emits counts-only
   `ext_typo_candidate_probe` lines for bounded report-only cap/scope probes

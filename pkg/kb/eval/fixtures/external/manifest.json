@@ -15,7 +15,7 @@
     "CC-BY-4.0",
     "OFL-1.1"
   ],
-  "total_fixture_bytes": 149979,
+  "total_fixture_bytes": 1152753,
   "sources": [
     {
       "id": "russpellgold",
@@ -99,6 +99,17 @@
       "notice_text": "NOTICE.md",
       "transformation": "Authored clean-room category lists (names, slang, abbreviations, synthetic OOV) plus deterministic strided samples from data/public AOSP LatinIME-derived ru/en frequency wordlists; deduplicated per language; lowercase or authored token; no owner raw logs.",
       "attribution": "betterkb authored fixture + AOSP LatinIME wordlists via data/public (Apache-2.0), see NOTICE.md."
+    },
+    {
+      "id": "hard_negatives",
+      "name": "betterkb expanded clean-room hard-negative fixture",
+      "url": "https://github.com/gigvwvtt/betterkb",
+      "revision": "31df80007ff07ca3cdfabc79d9d7f0b5867db8ee",
+      "license": "Apache-2.0",
+      "license_text": "licenses/Apache-2.0.txt",
+      "notice_text": "NOTICE.md",
+      "transformation": "Authored clean-room category lists plus deterministic samples and derived tokens from data/public AOSP LatinIME-derived ru/en frequency wordlists; distractor rows are valid one-edit neighbors of higher-frequency public words; injected rows are synthetic one-edit tokens absent from frequency lists; deduplicated; no owner raw logs.",
+      "attribution": "betterkb authored fixture + AOSP LatinIME wordlists via data/public (Apache-2.0), see NOTICE.md."
     }
   ],
   "files": [
@@ -131,8 +142,8 @@
     },
     {
       "path": "NOTICE.md",
-      "bytes": 5542,
-      "sha256": "ce4107606c34fda3b8ffea7e0842e380e81ca3b14154370d42ffb5ae9fbf3017",
+      "bytes": 9090,
+      "sha256": "ef45ad447276bd27468a59b796ebc43f1665f8e612e9fd0e542caf0a6443a5c0",
       "source": "authored",
       "license": "MIT",
       "attribution": "NOTICE.md"
@@ -168,16 +179,52 @@
       "source": "protected_negatives",
       "license": "Apache-2.0",
       "attribution": "NOTICE.md"
+    },
+    {
+      "path": "context_typo_ru_v2.tsv",
+      "bytes": 556027,
+      "sha256": "a28ac98c5c5076b659146d24fdddfce0bcf926a3a8015eb80971e8dab6a0d308",
+      "rows": 3760,
+      "source": "tatoeba",
+      "license": "CC-BY-2.0-FR",
+      "attribution": "author column + NOTICE.md"
+    },
+    {
+      "path": "context_typo_en_v2.tsv",
+      "bytes": 397933,
+      "sha256": "f5fb268bce6925afbb89f18153cc1533e4a251d940f8634fc5da84a8dbabb43d",
+      "rows": 3901,
+      "source": "tatoeba",
+      "license": "CC-BY-2.0-FR",
+      "attribution": "author column + NOTICE.md"
+    },
+    {
+      "path": "hard_negatives_ru.tsv",
+      "bytes": 25963,
+      "sha256": "6a183fb16139e22906203b91eaeaca6893fd40114bc12506615315f079a3cd56",
+      "rows": 940,
+      "source": "hard_negatives",
+      "license": "Apache-2.0",
+      "attribution": "NOTICE.md"
+    },
+    {
+      "path": "hard_negatives_en.tsv",
+      "bytes": 19303,
+      "sha256": "7613feac87ce996cda01ef93eae4e65435b0aadb196cb38f6ee207168d0f4ee9",
+      "rows": 940,
+      "source": "hard_negatives",
+      "license": "Apache-2.0",
+      "attribution": "NOTICE.md"
     }
   ],
   "splits": {
     "schema": "betterkb.eval-splits.v1",
     "salt": "betterkb-eval-split-v1",
-    "basis": "sentence_hash(domain\\tkind\\ttyped\\texpected, salt) % 100 for ru_spelling.tsv; sentence_hash(lang\\tcategory\\tword, salt) % 100 for protected negatives",
+    "basis": "sentence_hash(domain\\tkind\\ttyped\\texpected, salt) % 100 for ru_spelling.tsv; sentence_hash(lang\\tcategory\\tword, salt) % 100 for protected and expanded hard negatives; sentence_hash(lang\\tsent_id, salt) % 100 for expanded context v2 rows",
     "dev_max": 60,
     "val_max": 80,
     "test_min": 80,
-    "policy": "deterministic frozen split metadata; original fixture rows unchanged; never tune on test split; counts emitted in ext_typo_eval split:* and ext_negative_eval split=* lines"
+    "policy": "deterministic frozen split metadata; original fixture rows unchanged; never tune on test split; counts emitted in ext_typo_eval split:*, ext_context_v2_family/split, ext_negative_eval split=* and ext_hard_negative_eval split=* lines"
   },
   "derived_sets": [
     {
@@ -196,5 +243,30 @@
       "evaluation_only": true,
       "sha256_note": "deterministic bytes hash emitted at evaluation time; no raw text in aggregate lines"
     }
-  ]
+  ],
+  "context_typo_v2": {
+    "id": "context_typo_v2",
+    "generator": "betterkb-context-typo-v2",
+    "source": "tatoeba_ru_heldout.tsv, tatoeba_en_heldout.tsv",
+    "files": [
+      "context_typo_ru_v2.tsv",
+      "context_typo_en_v2.tsv"
+    ],
+    "selection": "all held-out sentences in sentence ID order with at least four eligible non-leading letter tokens of length >=4",
+    "typo_families": [
+      "single_key",
+      "omission",
+      "transposition",
+      "two_edit"
+    ],
+    "negatives": [
+      "untouched",
+      "injected",
+      "distractor"
+    ],
+    "negative_definitions": "untouched=original preceding context; injected=valid target preceded by deterministic one-edit synthetic distractor of target; distractor=valid target preceded by different valid sentence token",
+    "split_rule": "sentence_hash(lang\\tsent_id, betterkb-eval-split-v1) % 100; <60 dev, <80 val, else test",
+    "evaluation_only": true,
+    "sha256_note": "file hashes in files entries; deterministic bytes hash emitted at evaluation time; no raw text in aggregate lines"
+  }
 }

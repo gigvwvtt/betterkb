@@ -111,9 +111,11 @@ output hashes, sizes and license copies. CI runs it in the `check` job.
 
 `pkg/kb/eval/external_eval_tests.blood` checks the external fixture manifest
 schema, license allowlist, file sizes and SHA-256 hashes, verifies every
-Tatoeba sample row belongs to the pinned held-out split, and checks parser skip
-counts and report fields. `./build/betterkb eval external` runs only committed
-fixtures with no network access.
+Tatoeba sample row belongs to the pinned held-out split, checks parser skip
+counts and report fields, and checks coverage and deterministic dev/val/test
+split metadata for the expanded context v2 and hard-negative fixtures.
+`./build/betterkb eval external` runs only committed fixtures with no network
+access.
 
 Android Gradle tasks `syncEngineAssets` and `syncLicenseAssets` stage only the
 public pack, Q6 models, morphology runtime files, open themes and fonts, and
