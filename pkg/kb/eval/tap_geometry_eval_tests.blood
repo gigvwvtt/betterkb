@@ -139,7 +139,8 @@ test "tap geometry asymmetric bias and paired scoring pool modes stay conservati
         let ru_cases = tap_eval_cases_for(all, "ru", kb.layout.layout(.Ru))
         let en_cases = tap_eval_cases_for(all, "en", kb.layout.layout(.En))
 
-        for radius in [0.31, TAP_BIAS_EVAL_RADIUS, 0.60] {
+        let radii: Vec<f64> = [0.31, TAP_BIAS_EVAL_RADIUS, 0.60]
+        for radius in radii {
             let cold_ru = run_tap_geometry_sweep_config(mut ru, ru_cases, radius, false, ru_asym, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
             let adapt_ru = run_tap_geometry_sweep_config(mut ru, ru_cases, radius, true, ru_asym, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
             let cold_en = run_tap_geometry_sweep_config(mut en, en_cases, radius, false, en_asym, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
@@ -209,7 +210,8 @@ test "tap geometry heldout public fixtures keep protected negatives" {
         let ru_asym_train = train_tap_geometry_eval_mode(mut ru, "ru", TAP_GEOM_EVAL_TRAIN_RADIUS, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
         let en_asym_train = train_tap_geometry_eval_mode(mut en, "en", TAP_GEOM_EVAL_TRAIN_RADIUS, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
         assert ru_asym_train.active_labels >= 8 && en_asym_train.active_labels >= 8
-        for radius in [TAP_BIAS_EVAL_RADIUS, 0.60] {
+        let radii_a: Vec<f64> = [TAP_BIAS_EVAL_RADIUS, 0.60]
+        for radius in radii_a {
             let cold_ru_a = run_tap_geometry_sweep_config(mut ru, ru_cases, radius, false, ru_asym_train, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
             let adapt_ru_a = run_tap_geometry_sweep_config(mut ru, ru_cases, radius, true, ru_asym_train, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
             let cold_en_a = run_tap_geometry_sweep_config(mut en, en_cases, radius, false, en_asym_train, .Legacy, false, TAP_GEOM_EVAL_ASYMMETRIC_MODE)
