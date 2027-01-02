@@ -82,6 +82,8 @@ extern uint64_t bkb_set_mode(uint64_t handle, const uint8_t *mode, size_t mode_l
 extern uint64_t bkb_set_shift(uint64_t handle, const uint8_t *shift, size_t shift_len);
 extern uint64_t bkb_set_variant(uint64_t handle, const uint8_t *variant, size_t variant_len);
 extern uint64_t bkb_set_input(uint64_t handle, uint32_t input_type, uint32_t caps_mode, uint32_t ime_options);
+extern uint64_t bkb_set_input_for_field(uint64_t handle, uint32_t input_type, uint32_t caps_mode,
+                                        uint32_t ime_options, uint32_t new_field);
 extern uint64_t bkb_set_setting(uint64_t handle, const uint8_t *key, size_t key_len, uint32_t on);
 extern uint64_t bkb_set_phonetic(uint64_t handle, uint32_t on);
 extern uint64_t bkb_set_incognito(uint64_t handle, uint32_t on);
@@ -548,6 +550,17 @@ JNIEXPORT jint JNICALL JNI_FN(nativeSetInput)(JNIEnv *env, jclass cls, jlong han
     (void)env; (void)cls; ensure_thread();
     uint64_t r = bkb_set_input((uint64_t)handle, (uint32_t)inputType, (uint32_t)capsMode, (uint32_t)imeOptions);
     check_trap("bkb_set_input");
+    return (jint)r;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(nativeSetInputForField)(JNIEnv *env, jclass cls, jlong handle,
+                                                      jint inputType, jint capsMode,
+                                                      jint imeOptions, jint newField) {
+    (void)env; (void)cls; ensure_thread();
+    uint64_t r = bkb_set_input_for_field((uint64_t)handle, (uint32_t)inputType,
+                                         (uint32_t)capsMode, (uint32_t)imeOptions,
+                                         (uint32_t)newField);
+    check_trap("bkb_set_input_for_field");
     return (jint)r;
 }
 

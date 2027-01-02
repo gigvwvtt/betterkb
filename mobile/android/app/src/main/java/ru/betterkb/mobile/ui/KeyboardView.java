@@ -99,6 +99,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private int pendingInputType = 0;
     private int pendingCapsMode = 0;
     private int pendingImeOptions = 0;
+    private boolean pendingInputNewField = false;
     private boolean hasPendingText = false;
     private String pendingText = "";
     private String pendingLanguage = "";
@@ -355,8 +356,10 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 }
             }
             if (hasPendingInput) {
-                engine.setInput(pendingInputType, pendingCapsMode, pendingImeOptions);
+                engine.setInput(pendingInputType, pendingCapsMode, pendingImeOptions,
+                        pendingInputNewField);
                 hasPendingInput = false;
+                pendingInputNewField = false;
             }
             if (!pendingLanguage.isEmpty() && !pendingLanguage.equals(engine.lang())) {
                 engine.setLanguage(pendingLanguage);
@@ -818,14 +821,19 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     }
 
     public void setInput(int inputType, int capsMode, int imeOptions) {
+        setInput(inputType, capsMode, imeOptions, false);
+    }
+
+    public void setInput(int inputType, int capsMode, int imeOptions, boolean newField) {
         if (!isReady()) {
             hasPendingInput = true;
             pendingInputType = inputType;
             pendingCapsMode = capsMode;
             pendingImeOptions = imeOptions;
+            pendingInputNewField = pendingInputNewField || newField;
             return;
         }
-        engine.setInput(inputType, capsMode, imeOptions);
+        engine.setInput(inputType, capsMode, imeOptions, newField);
         syncFromEngine();
     }
 

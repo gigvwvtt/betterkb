@@ -19,7 +19,7 @@ Backend состоит из трёх Blood-пакетов workspace: `pkg/kb` (�
 | `app/betterkb-mobile/mobile.blood` | `Engine` с `Keyboard` и последним `ui_text` для дельты. |
 | `app/betterkb-mobile/ffi/*.blood` | Экспорты `@export("bkb_*")`: lifecycle, input, candidates, dictionary, controls, io, logging. |
 | `pkg/kb/keyboard/state.blood` | `Keyboard` и публичные типы `kb.keyboard`. |
-| `pkg/kb/keyboard/input_policy.blood` | Политика `InputType`, auto-caps, начало предложения и сдвиг регистра. |
+| `pkg/kb/keyboard/input_policy.blood` | Политика `InputType`, auto-caps, начало предложения, сдвиг регистра и сброс временных режимов символов/цифр на новом поле (`set_input_for_field`). |
 | `pkg/kb/keyboard/loading.blood` | Загрузка `Keyboard` с диска (`load`, `load_lazy`, `load_lazy_timed`), ленивые ресурсы (`ensure_language_lazy`, `ensure_q6`), `trim_memory`, выгрузка прежнего языка после успешного `switch_language`, применение `state.txt`. |
 | `pkg/kb/keyboard/memory.blood` | `Keyboard.memory_report`, форматирование отчёта и debug-событие `engine.memory` для CLI `memory`, переключений и trim. |
 
@@ -154,7 +154,9 @@ shared-хэндлом на время операции; `std.Log` не хран�
 `pkg/kb/keyboard` делит интеграцию по ответственностям:
 
 - `state` хранит типы, поля `Keyboard`, раскладку и состояние сессии;
-  `input_policy` изолирует `InputType`, caps-политику и регистр замен.
+  `input_policy` изолирует `InputType`, caps-политику, регистр замен и сброс
+  временного режима symbols/numbers при переходе в новое поле ввода с
+  сохранением выбранного режима внутри того же поля.
 - `loading` читает данные и применяет сохранённое состояние. `load` синхронно
   грузит словари обоих языков, опциональные модели и вспомогательные таблицы;
   `load_lazy`/`load_lazy_timed` стартуют Android и парсят только активный

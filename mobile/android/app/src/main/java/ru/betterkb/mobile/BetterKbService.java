@@ -18,6 +18,7 @@ import ru.betterkb.mobile.input.EditorInfoSnapshot;
 import ru.betterkb.mobile.input.EnterKeyAction;
 import ru.betterkb.mobile.input.EnterKeyDispatcher;
 import ru.betterkb.mobile.input.ImeTextMirror;
+import ru.betterkb.mobile.input.InputFieldSession;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
 import ru.betterkb.mobile.ui.ImeWindowChrome;
@@ -34,6 +35,7 @@ public class BetterKbService extends InputMethodService {
     private ImeWindowChrome windowChrome;
     private ClipboardWatcher clipboardWatcher;
     private final ImeTextMirror textMirror = new ImeTextMirror();
+    private final InputFieldSession fieldSession = new InputFieldSession();
     private EditorInfoSnapshot inputSnapshot;
     private volatile boolean destroyed;
     private final Runnable profileReloadRunnable = () -> reloadAfterProfileChange();
@@ -266,6 +268,7 @@ public class BetterKbService extends InputMethodService {
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
         updateEditorInfo(attribute, "onStartInput", restarting);
+        fieldSession.onStartInput(restarting);
         textMirror.resetForNewInput();
     }
 
@@ -306,11 +309,16 @@ public class BetterKbService extends InputMethodService {
             }
         }
         int imeOptions = info == null ? 0 : info.imeOptions;
+        boolean newField = fieldSession.consumeNewField();
+        String modeBefore = keyboardView.isReady() ? keyboardView.engine().mode() : "pending";
         if (DebugLog.isEnabled()) {
             DebugLog.session("ime.start_input type=" + inputType + " caps=" + caps
-                    + " options=" + imeOptions + " restarting=" + restarting);
+                    + " options=" + imeOptions + " restarting=" + restarting
+                    + " new_field=" + newField + " mode_before=" + modeBefore);
+            DebugMetrics.increment(newField
+                    ? "ime.start_input.new_field" : "ime.start_input.same_field");
         }
-        keyboardView.setInput(inputType, caps, imeOptions);
+        keyboardView.setInput(inputType, caps, imeOptions, newField);
         if (ic != null) {
             String text = textMirror.readFieldText(ic);
             textMirror.beginField(text);
@@ -323,6 +331,7 @@ public class BetterKbService extends InputMethodService {
     public void onFinishInput() {
         super.onFinishInput();
         DebugLog.session("ime.finish_input");
+        fieldSession.onFinishInput();
         updateEditorInfo(null, "onFinishInput", false);
         textMirror.finishInput();
         if (keyboardView != null && keyboardView.engine() != null) {

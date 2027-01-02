@@ -137,6 +137,54 @@ test "numeric input activates full-width number pad layout" {
     }
 }
 
+test "new input field resets transient symbol and number layouts" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.enable_log(mut k, .Info, 128)
+        assert kb.keyboard.tap_key(mut k, "123")
+        assert k.mode == .Numbers
+        assert kb.keyboard.tap_key(mut k, "5")
+        assert kb.keyboard.text_of(k) == "5"
+        // Re-showing or restarting the same field keeps the chosen layout.
+        kb.keyboard.set_input_for_field(mut k, 1, 0, 0, false)
+        assert k.mode == .Numbers
+        assert kb.keyboard.layout(k).id is .Numbers
+        // Moving focus to another text field returns to letters.
+        kb.keyboard.set_input_for_field(mut k, 1, 0, 0, true)
+        assert k.mode == .Letters
+        assert kb.keyboard.layout(k).id is .Ru
+        let text = k.log.drain_text()
+        assert text.contains("src=state ev=input.change")
+        assert text.contains("new_field=true")
+        assert text.contains("mode_reset=true")
+        assert text.contains("mode_before=\"numbers\"")
+        assert text.contains("mode=\"letters\"")
+        assert text.contains("src=state ev=mode.change")
+        assert text.contains("from=\"numbers\"")
+        assert text.contains("to=\"letters\"")
+
+        // Symbols layout resets the same way and stays while editing one field.
+        assert kb.keyboard.tap_key(mut k, "123")
+        assert kb.keyboard.tap_key(mut k, "symbols")
+        assert k.mode == .Symbols
+        kb.keyboard.set_input_for_field(mut k, 1, 0, 0, false)
+        assert k.mode == .Symbols
+        assert kb.keyboard.layout(k).id is .Symbols
+        kb.keyboard.set_input_for_field(mut k, 1, 0, 0, true)
+        assert k.mode == .Letters
+        assert kb.keyboard.layout(k).id is .Ru
+
+        // Numeric fields still select the number pad on a new field.
+        assert kb.keyboard.tap_key(mut k, "123")
+        kb.keyboard.set_input_for_field(mut k, 2, 0, 0, true)
+        assert k.mode == .NumberPad
+        assert kb.keyboard.layout(k).id is .NumberPad
+    }
+}
+
 test "common Russian prefix expands candidates to 20 on demand" {
     provide { std.sys.Host } {
         let st = kb.settings.defaults()

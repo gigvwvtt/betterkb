@@ -241,7 +241,11 @@ enabled, structured events flow through `kb.logging`:
   point count, first candidate, candidate list, language/mode.
 - `src=state ev=language.change|mode.change|setting.change|theme.change|
   phonetic.change|layout.variant|incognito.change|input.change|extension.toggle|tuning.preset|tuning.reset`
-  and `src=engine ev=log.configured`. Tuning events carry `id=`, `unknown=`,
+  and `src=engine ev=log.configured`. `input.change` carries `input_type`,
+  `caps_mode`, `ime_options`, `new_field`, `mode_reset`, `mode_before`, `mode`,
+  `allows_words`, `allows_learning`, `allow_swipe` and `secret`, so a new-field
+  symbols/numbers reset is visible alongside the `mode.change` line. Tuning
+  events carry `id=`, `unknown=`,
   `applied=`, `failed=` and `failed_keys=` plus metrics `state.tuning.preset`,
   `state.tuning.preset.<id>`, `state.tuning.reset`, `state.tuning.failed` and
   `state.tuning.change`.
@@ -385,9 +389,14 @@ events without changing existing e2e log strings:
   records view creation, framework reuse, stale-parent detach in
   `onCreateInputView`/`setInputView`, and post-destroy skips without logging
   normal `release()` calls. `ime.profile_reload action=restart|skip reason=<why> elapsed_ms=<n>`
-  records the coalesced profile-change release/start. Metrics:
+  records the coalesced profile-change release/start.
+  `ime.start_input type=<n> caps=<n> options=<n> restarting=<true|false> new_field=<true|false> mode_before=<mode>`
+  records each input-view start and whether Android began a new field, so a
+  symbols/numbers reset on field switch is traceable without typing text.
+  Metrics:
   `ime.input_view.action.<action>`, `ime.input_view.detach`,
-  `ime.input_view.detach_failed`, histograms `ime.input_view_ms` and
+  `ime.input_view.detach_failed`, `ime.start_input.new_field`,
+  `ime.start_input.same_field`, histograms `ime.input_view_ms` and
   `ime.profile_reload_ms`, and `ime.profile_reload.<action>`. Grep
   `betterkb.session: ime.input_view` or `ime.profile_reload` in the exported
   log; release builds emit neither logs nor metrics.

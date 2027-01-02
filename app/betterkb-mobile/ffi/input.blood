@@ -249,6 +249,19 @@ pub fn bkb_set_input(h: u64, input_type: u32, caps_mode: u32, ime_options: u32) 
     })
 }
 
+/// Update editor input policy for a field boundary. `new_field` is non-zero
+/// when Android started a new input connection/editor, so transient
+/// symbols/numbers layouts from the previous field reset to letters.
+@export("bkb_set_input_for_field")
+pub fn bkb_set_input_for_field(h: u64, input_type: u32, caps_mode: u32,
+                               ime_options: u32, new_field: u32) -> u64 {
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.set_input_for_field(mut e.k, input_type, caps_mode, ime_options,
+            new_field != 0)
+        1
+    })
+}
+
 @export("bkb_trackpad_toggle")
 pub fn bkb_trackpad_toggle(h: u64) -> u64 {
     std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
