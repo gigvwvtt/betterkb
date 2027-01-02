@@ -104,8 +104,9 @@ asymmetric mixed-axis bias (`tap_geometry_asym_*`), legacy-pool
 unified+pool (`tap_geometry_unified_pool_*`) pairs at 0.31/0.55/0.60.
 Adaptation stays opt-in (`tap_geometry_enabled=false` by default) and cold
 output reproduces legacy decisions. `eval report --json`
-prints the same rows as JSON. CI appends the paired report rows to the job
-summary (`tap-geometry-eval.log`) as a report-only check.
+prints the same rows as JSON. The manual `evals.yml` workflow (suite `replays`)
+appends the paired report rows to the job summary (`tap-geometry-eval.log`) as a
+report-only check.
 
 `eval q6` loads one BKLM v1, v2 or v3 model and prints stable `q6_eval key=value` lines.
 Without `--corpus`, it evaluates the authored RU/EN probes through the model
@@ -115,19 +116,21 @@ coverage/MRR, OOV context, generic fallback, odd-low-frequency, source mix)
 and a `prod_personalization_eval` authored adaptation/rollback replay. With
 `--corpus`, it evaluates a UTF-8 file of one sentence per line (for example a
 held-out Tatoeba artifact from `q6-data.yml`) using deterministic line
-sampling (`--sample-mod`), ranking limit and token cap. The CI `check` job runs
-the probe evaluation on the committed public Q6 models and writes the results
-to the job summary and `q6-eval.log`; `q6-data.yml` runs the held-out corpus
-evaluation after generating new models.
+sampling (`--sample-mod`), ranking limit and token cap. The manual `evals.yml`
+workflow (suite `external_q6`) runs the probe evaluation on the committed
+public Q6 models and writes the results to the job summary and `q6-eval.log`;
+`q6-data.yml` runs the held-out corpus evaluation after generating new models.
 
 ## External report-only evaluation
 
 `betterkb eval external` reads only committed, frozen fixtures and the public
 data/models already in the repository. It performs no network access, writes no
 files and changes no production model, autocorrect policy or ranking behavior.
-The `check` job runs it report-only against the staged public CLI data
-(`build/data`, which combines `data/public/` and `data/open_morphology/`) and
-appends the output to the job summary and `external-eval.log`.
+The manual `evals.yml` workflow (suite `external_q6`; the `guard` suite also
+runs it to build its baseline) runs it report-only against the staged public
+CLI data (`build/data`, which combines `data/public/` and
+`data/open_morphology/`) and appends the output to the job summary and
+`external-eval.log`.
 
 Fixture provenance and license evidence live in
 `pkg/kb/eval/fixtures/external/manifest.json`, `NOTICE.md` and `licenses/`.
@@ -384,14 +387,14 @@ expanded context v2 typo families and negatives for the `dev` and `val` splits
 only. Unified passes also emit bounded, counts-only `ext_scoring_diag` lines
 grouped by language, family, deterministic split and outcome with gate counts,
 floor/OOV counts, margin/rival pass counts, means and histograms; no word text
-is included. CI runs legacy and the unified variant matrix on the same external
-evaluation, extracts only the `dev` and `val` tuning lines plus isolated and
-protected-negative summaries, appends them and timing lines to
-`autocorrect-scoring-eval.log`, uploads the full diagnostics as the
-`betterkb-autocorrect-scoring-diag` artifact and prints bounded context diag
-rows (dev/val typo families) into the job log. Tuning uses only the `dev` and
-`val` splits; the `test` split is excluded from the tuning summary and stays a
-final check.
+is included. The manual `evals.yml` workflow (suite `scoring`) runs legacy and
+the unified variant matrix on the same external evaluation, extracts only the
+`dev` and `val` tuning lines plus isolated and protected-negative summaries,
+appends them and timing lines to `autocorrect-scoring-eval.log`, uploads the
+full diagnostics as the `betterkb-autocorrect-scoring-diag` artifact and prints
+bounded context diag rows (dev/val typo families) into the job log. Tuning uses
+only the `dev` and `val` splits; the `test` split is excluded from the tuning
+summary and stays a final check.
 
 ### Hard-negative attribution and opt-in safety guard experiment
 
@@ -415,9 +418,10 @@ negatives and emits only counts-only `ext_hard_negative_attr` rows plus
 for false corrections. `pkg/kb/eval/hard_negative_attr.blood` parses legacy
 calibration and unified scoring decisions into fixed feature buckets and
 never prints typed or candidate text. Only `dev` and `val` rows leave the
-evaluator; `test` rows are rejected there. The CI `Autocorrect safety guard
-experiment (report-only)` step runs each preset in both scoring modes and
-writes compact dev/val negative, context-v2 and isolated-typo comparisons to
+evaluator; `test` rows are rejected there. The manual `evals.yml` workflow
+(suite `guard`) runs the report-only `Autocorrect safety guard experiment` step,
+which evaluates each preset in both scoring modes and writes compact dev/val
+negative, context-v2 and isolated-typo comparisons to
 `autocorrect-guard-eval.log`; `Hard-negative attribution baseline` writes the
 baseline counts to `hard-negative-attr-eval.log`. Both files are uploaded as
 `betterkb-autocorrect-guard-diag`. The guard is kept only if the dev/val hard
@@ -451,11 +455,13 @@ surfaces that do not change the default legacy path:
   evidence then word, and returns bounded stage hit, dedup, cap, elapsed and
   selected-size fields. `Keyboard.autocorrect_pool` is `false` by default;
   `eval external --autocorrect-pool legacy|pool` (also accepts `off|on`)
-  selects the opt-in pool path together with either scoring mode. The CI step
-  paired `legacy|pool` across `legacy|unified` scoring and appends timing,
-  `ext_candidate_pool_eval`, partition, context and protected-negative lines
-  to `autocorrect-pool-eval.log`; the default remains legacy unless paired CI
-  shows a recall gain without wrong-exposure or latency regression.
+  selects the opt-in pool path together with either scoring mode. The manual
+  `evals.yml` workflow (suite `pool`) runs `Autocorrect candidate pool eval
+  legacy vs opt-in`, pairing `legacy|pool` across `legacy|unified` scoring and
+  appending timing, `ext_candidate_pool_eval`, partition, context and
+  protected-negative lines to `autocorrect-pool-eval.log`; the default remains
+  legacy unless paired CI shows a recall gain without wrong-exposure or latency
+  regression.
 
 ### Deferred decision orchestration (opt-in)
 
@@ -483,10 +489,10 @@ Paired report-only commands:
 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-decision deferred
 ```
 
-CI runs all four combinations in the report-only `Autocorrect deferred
-decision eval` step and appends timing, typo partition/pipeline, context and
-protected-negative lines to `autocorrect-deferred-eval.log`. The default stays
-staged.
+The manual `evals.yml` workflow (suite `deferred`) runs all four combinations
+in the report-only `Autocorrect deferred decision eval` step and appends
+timing, typo partition/pipeline, context and protected-negative lines to
+`autocorrect-deferred-eval.log`. The default stays staged.
 
 Measured paired result after rebasing onto `dev` `835608c` (CI run
 53303932252, head `d11ec05`, `build/data`):
@@ -538,8 +544,9 @@ parity. The command prints one stable line per mode:
 
 The line format is
 `autocorrect_feedback_eval mode=<legacy|unified> cases=N passed=N revert=p/t accept=p/t privacy=p/t bounds=p/t empty=p/t`.
-CI runs both modes in the report-only `Autocorrect feedback replay` step and
-writes the summary to `autocorrect-feedback-replay.log`. The replay is
+The manual `evals.yml` workflow (suite `replays`) runs both modes in the
+report-only `Autocorrect feedback replay` step and writes the summary to
+`autocorrect-feedback-replay.log`. The replay is
 report-only for quality baselines, while `pkg/kb/keyboard/tests/autocorrect_feedback_tests.blood`
 and `pkg/kb/eval/autocorrect_feedback_eval_tests.blood` assert all deterministic
 scenarios pass.
@@ -573,9 +580,9 @@ The line format is
 The scenarios cover high-noise gate tightening and habit counter pressure,
 monotonic safety (no new allows) and protected known words, privacy and reset
 clearing, window/counter bounds and decay, history rollback, and silence when
-debug logging is off or only info is enabled. CI runs both modes in the
-report-only `Autocorrect noise habits replay` step and writes the summary to
-`noise-habits-eval.log`. Tests in
+debug logging is off or only info is enabled. The manual `evals.yml` workflow
+(suite `replays`) runs both modes in the report-only `Autocorrect noise habits
+replay` step and writes the summary to `noise-habits-eval.log`. Tests in
 `pkg/kb/keyboard/tests/noise_habits_tests.blood` and
 `pkg/kb/eval/noise_habits_eval_tests.blood` assert the same deterministic
 behavior and debug log fields.
@@ -617,9 +624,10 @@ the fixture category. Context splits use `ext_context_split` over
 `lang`/`sent_id`/`family`/`typed_token` with the same `betterkb-eval-split-v1`
 salt and dev/val/test thresholds; negative splits reuse `ext_word_split`.
 `ext_row_funnel_summary` aggregates across split/family/reason and
-`ext_row_funnel_total` reports the scope row total for partition checks. The CI
-`Autocorrect row disposition funnel (report-only)` step writes these lines for
-all four `legacy|unified` scoring x `legacy|pool` runs to
+`ext_row_funnel_total` reports the scope row total for partition checks. The
+manual `evals.yml` workflow (suite `replays`) runs the `Autocorrect row
+disposition funnel (report-only)` step, which writes these lines for all four
+`legacy|unified` scoring x `legacy|pool` runs to
 `autocorrect-row-funnel-eval.log` and appends the totals and summaries to the
 job summary. Blood tests in `external_eval_tests.blood` assert deterministic
 classification, coverage of every disposition, additive summary/total
@@ -1138,7 +1146,7 @@ or a built core cdylib for bridge measurements.
 | `tools/bench_interaction.py` | Interaction and boundary scenarios, including FFI and JSON paths. |
 | `tools/ci/bench_gate.py` | Compares a run against a baseline JSON and can fail on a threshold regression. |
 | `tools/ci/bench_trend.py` | Compares current and baseline results from `bench.yml` or `android-bench.yml`, writes JSON and a Markdown summary, and supports an optional threshold gate. |
-| `tools/ci/cli_perf.py` | Report-only CLI latency probe used by the `check` job. |
+| `tools/ci/cli_perf.py` | Report-only CLI latency probe used by the manual `evals.yml` suite `latency`. |
 
 All scripts have offline `--self-test` modes. Real measurements run on clean
 GitHub-hosted runners, not on a developer machine. Older measurement notes
@@ -1149,7 +1157,8 @@ as the current measurement for a change.
 
 | Workflow | Trigger | What it runs |
 |---|---|---|
-| `.github/workflows/ci.yml` | Pull request to `dev`, push to `dev`, manual | Jobs `check`, `android` and `gate`. `check` runs Blood check, tests, lint, JNI signature parity, tool self-tests, morphology verification, CLI build, public asset verification, CLI smoke tests, report-only Q6 probe and external-fixture evaluations (including the report-only row-disposition funnel cross-audit), report-only CLI latency and an optional report-only benchmark gate on manual dispatch. `android` builds debug and release APKs, checks public APK assets, runs Android unit tests and compiles instrumentation tests. `gate` requires both jobs to succeed. |
+| `.github/workflows/ci.yml` | Pull request to `dev`, push to `dev`, manual | Jobs `check`, `android` and `gate`. `check` runs Blood check, tests, lint, JNI signature parity, tool self-tests, morphology verification, CLI build, public asset verification, CLI smoke tests and an optional report-only benchmark gate on manual dispatch. `android` builds debug and release APKs, checks public APK assets, runs Android unit tests and compiles instrumentation tests. `gate` requires both jobs to succeed. |
+| `.github/workflows/evals.yml` | Manual (`workflow_dispatch`) | Builds the CLI and staged public data once, then runs the selected report-only evaluation jobs in parallel: `suite=all` (default) or one of `external_q6` (Public Q6 next-word eval + External eval fixtures), `scoring` (Autocorrect scoring legacy vs unified variants + diagnostics upload), `pool` (Autocorrect candidate pool eval), `deferred` (Autocorrect deferred decision eval), `guard` (Autocorrect safety guard experiment + Hard-negative attribution baseline + diagnostics upload), `replays` (Tap geometry paired eval, feedback replay, noise habits replay, row disposition funnel) and `latency` (CLI latency probe). Each suite publishes its own job summary and logs; the `scoring` and `guard` jobs upload the same diagnostics artifacts as the previous check-job steps. |
 | `.github/workflows/bench.yml` | Manual | Builds current and optional `compare_ref` CLI and cdylib on `ubuntu-24.04`, runs engine and interaction suites, publishes summary and trend artifacts. Optional `threshold_pct` with `compare_ref` turns on the trend gate. |
 | `.github/workflows/android-bench.yml` | Manual | Builds debug APKs, runs instrumentation benchmarks on an API 35 x86_64 emulator with ARM translation, and compares optional `compare_ref` results. |
 | `.github/workflows/android-e2e.yml` | Manual | Runs Maestro flows on an API 35 x86_64 emulator with ARM translation using the debug APK and `DebugActivity`. |
@@ -1160,7 +1169,14 @@ as the current measurement for a change.
 The `check` job verifies the committed public data pack with
 `./build/betterkb check-public-assets --verify`. It also runs `eval golden` and
 `eval report --json` through `tools/smoke_cli.py`. CI never downloads
-third-party corpus data for normal PR checks.
+third-party corpus data for normal PR checks. Report-only evaluations and
+latency probes run only in the manual `evals.yml` workflow, for example:
+
+```bash
+gh workflow run evals.yml --ref <branch> -f suite=all
+gh workflow run evals.yml --ref <branch> -f suite=external_q6
+gh workflow run evals.yml --ref <branch> -f suite=scoring
+```
 
 ## Evidence, logs and metrics
 
@@ -1171,12 +1187,12 @@ third-party corpus data for normal PR checks.
   final `SUMMARY: check_public_assets ...` line.
 - Correction feedback replay: `eval feedback` prints stable
   `autocorrect_feedback_eval mode=... cases=... passed=... revert=... accept=... privacy=... bounds=... empty=...`
-  lines for legacy and unified modes; CI writes them to the job summary and
-  `autocorrect-feedback-replay.log`.
+  lines for legacy and unified modes; the manual `evals.yml` workflow (suite
+  `replays`) writes them to the job summary and `autocorrect-feedback-replay.log`.
 - Noise habits replay: `eval noise-habits` prints stable
   `noise_habits_eval mode=... cases=... passed=... effect=... safety=... privacy=... bounds=... rollback=... silent=...`
-  lines for legacy and unified modes; CI writes them to the job summary and
-  `noise-habits-eval.log`.
+  lines for legacy and unified modes; the manual `evals.yml` workflow (suite
+  `replays`) writes them to the job summary and `noise-habits-eval.log`.
 - External eval: `eval external` prints `ext_typo_eval`,
   `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`,
   `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`,
@@ -1196,7 +1212,8 @@ third-party corpus data for normal PR checks.
   counts-only kept-row gate, stage, candidate-probe, winner-trace,
   morphology-guard, no-candidate target-coverage, absent-target public-source,
   context-typo, protected-negative, expanded hard-negative and unified scoring diagnostic attribution;
-  CI writes them to the job summary and `external-eval.log`.
+  the manual `evals.yml` workflow writes them to the job summary and
+  `external-eval.log` (suite `external_q6`, and the `guard` baseline).
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events
@@ -1214,7 +1231,8 @@ third-party corpus data for normal PR checks.
 
 - The repository does not publish a committed numeric table measured from the
   current public data pack. CI validates wiring, golden snapshots and
-  report-only probes; real numbers come from workflow summaries and artifacts.
+  report-only probes; real numbers come from manual `evals.yml` job summaries
+  and artifacts.
 - Comparison between the public profile and an external local data folder is
   manual. It uses the debug-only profile switch on a device; public CI never
   bundles local data. See `docs/android-public-data.md` for the manual

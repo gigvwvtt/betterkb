@@ -218,10 +218,10 @@ synthetic corpus in `fixtures/mini/` and the committed public pack.
 
 CI in `.github/workflows/ci.yml` runs three jobs: `check`, `android` and
 `gate`. The check job runs Blood check, tests and lint, tool self-tests,
-morphology verification, the public asset verifier, CLI smoke tests and
-report-only latency probes. The Android job builds debug and release APKs,
-verifies required public and license assets, runs JUnit tests and compiles
-instrumentation tests. Manual workflows cover benchmarks, Android device e2e
-runs, Android release builds, dictionary pack generation and Q6 model
+morphology verification, the public asset verifier and CLI smoke tests. The
+Android job builds debug and release APKs, verifies required public and license
+assets, runs JUnit tests and compiles instrumentation tests. Manual workflows
+cover benchmarks, report-only evaluations and latency probes, Android device
+e2e runs, Android release builds, dictionary pack generation and Q6 model
 regeneration. Details are in
 [docs/development.md](docs/development.md) and [docs/eval.md](docs/eval.md).

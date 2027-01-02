@@ -360,7 +360,9 @@ ru/betterkb/mobile/
   нужен debug APK с `DebugActivity`.
 - CI: `.github/workflows/ci.yml` (jobs `check`, `android`, `gate`; `android`
   собирает debug и release APK, проверяет публичные и license assets и
-  запускает JUnit). `.github/workflows/android-e2e.yml` запускает ручные
+  запускает JUnit). `.github/workflows/evals.yml` — ручной workflow для
+  report-only эвалов, replay и latency probe по `suite`.
+  `.github/workflows/android-e2e.yml` запускает ручные
   Maestro-сценарии на `ubuntu-24.04` с API 35 x86_64 эмулятором и
   ARM-трансляцией; `.github/workflows/android-bench.yml` запускает
   instrumentation-бенчмарки на таком же эмуляторе.

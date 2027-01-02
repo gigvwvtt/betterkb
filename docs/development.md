@@ -233,23 +233,26 @@ pinned Tatoeba экспорта. Порядок действий, конфигу
   `.github/workflows/*.yml` или `.github/actions/**`.
 - Jobs: `check` выполняет `blood check/test/lint`, JNI signature parity,
   self-test инструментов, `gen_morphology_data.py --verify`, сборку CLI,
-  `check-public-assets --verify`, `smoke_cli.py`, report-only `cli_perf.py` и
-  на manual dispatch report-only benchmark gate. `android` собирает debug и
-  release APK, проверяет публичные и обязательные license assets, запускает
-  JUnit и компилирует instrumentation tests. `gate` проверяет, что `check` и
+  `check-public-assets --verify`, `smoke_cli.py` и на manual dispatch
+  report-only benchmark gate. `android` собирает debug и release APK,
+  проверяет публичные и обязательные license assets, запускает JUnit и
+  компилирует instrumentation tests. `gate` проверяет, что `check` и
   `android` прошли.
 - Общая настройка Android вынесена в `.github/actions/setup-android/action.yml`;
   установка Blood и кэш тулчейна в `.github/actions/setup-blood/action.yml`.
 - Concurrency отменяет предыдущий запуск в той же ветке.
-- Ручные workflow: `bench.yml`, `android-bench.yml`, `android-e2e.yml`,
-  `android-release.yml`, `dict-pack.yml`, `q6-data.yml`. Их входные параметры
-  и артефакты описаны в [eval.md](eval.md), [build.md](build.md) и
-  [q6-public-data.md](q6-public-data.md).
+- Ручные workflow: `evals.yml`, `bench.yml`, `android-bench.yml`,
+  `android-e2e.yml`, `android-release.yml`, `dict-pack.yml`, `q6-data.yml`.
+  `evals.yml` запускает report-only эвалы по `suite` (`all` по умолчанию или
+  `external_q6`, `scoring`, `pool`, `deferred`, `guard`, `replays`, `latency`).
+  Их входные параметры и артефакты описаны в [eval.md](eval.md),
+  [build.md](build.md) и [q6-public-data.md](q6-public-data.md).
 - Артефакты CI хранятся ограниченное время: `betterkb-linux-x64`,
   `betterkb-mobile-apk`, `betterkb-android-test-reports`,
   `betterkb-bench-gate`, `betterkb-bench-results`,
   `betterkb-android-bench-results`, `betterkb-maestro-e2e`,
-  `betterkb-release-<abi>`, `dict-packs`, `q6-data`, `q6-eval-data`.
+  `betterkb-release-<abi>`, `dict-packs`, `q6-data`, `q6-eval-data`,
+  `betterkb-autocorrect-scoring-diag`, `betterkb-autocorrect-guard-diag`.
 
 ## Документация и процесс
 

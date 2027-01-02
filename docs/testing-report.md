@@ -40,11 +40,16 @@ TinyDroid не поддерживает сторонние IME, поэтому �
 - `.github/workflows/ci.yml`: jobs `check`, `android`, `gate`.
   - `check`: `blood check/test/lint`, JNI signature parity, self-test
     инструментов, `gen_morphology_data.py --verify`, сборка CLI,
-    `check-public-assets --verify`, `smoke_cli.py`, report-only `cli_perf.py` и
-    на manual dispatch report-only benchmark gate.
+    `check-public-assets --verify`, `smoke_cli.py` и на manual dispatch
+    report-only benchmark gate.
   - `android`: сборка debug и release APK, проверка публичных и license
     assets, JUnit, компиляция instrumentation tests.
   - `gate`: требует успеха `check` и `android`.
+- `.github/workflows/evals.yml`: manual dispatch, input `suite` (`all` по
+  умолчанию, либо `external_q6`, `scoring`, `pool`, `deferred`, `guard`,
+  `replays`, `latency`). Собирает CLI и публичные данные один раз, затем
+  параллельно запускает report-only эвалы, replay, latency probe и выгрузку
+  диагностических артефактов.
 - `.github/workflows/android-e2e.yml`: manual dispatch, запускает Maestro
   flows на API 35 `google_apis` x86_64 с ARM-трансляцией и затем
   `connectedDebugAndroidTest`.
