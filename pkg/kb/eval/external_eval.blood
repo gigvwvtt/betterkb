@@ -171,6 +171,29 @@ pub struct ExtCandidateProbeCount {
     pub count: u64,
 }
 
+pub struct ExtPolicyCensusCount {
+    pub lang: str
+    pub group: str
+    pub outcome: str
+    pub reason: str
+    pub gate: str
+    pub axis: str
+    pub state: str
+    pub count: u64,
+}
+
+pub struct ExtPolicySensitivityCount {
+    pub lang: str
+    pub scope: str
+    pub outcome: str
+    pub variant: str
+    pub gate: str
+    pub reason: str
+    pub probe: str
+    pub metric: str
+    pub count: u64,
+}
+
 pub struct ExtCoverageSample {
     pub kind: str
     pub lang: str
@@ -224,6 +247,8 @@ pub struct ExtTypoReport {
     pub gate_counts: Vec<ExtGateCount>,
     pub stage_counts: Vec<ExtStageCount>,
     pub probe_counts: Vec<ExtCandidateProbeCount>,
+    pub policy_census_counts: Vec<ExtPolicyCensusCount>,
+    pub policy_sensitivity_counts: Vec<ExtPolicySensitivityCount>,
     pub morph_guard_counts: Vec<ExtMorphGuardCount>,
     pub coverage_counts: Vec<ExtCoverageCount>,
 }
@@ -1188,6 +1213,375 @@ fn ext_build_probe_counts(attrs: Vec<ExtKeptAttr>) -> Vec<ExtCandidateProbeCount
     rows
 }
 
+fn ext_gate_policy_relaxable(gate: str) -> bool {
+    gate == "rank_gate" || gate == "distant_edits" || gate == "length_diff"
+        || gate == "cost_limit" || gate == "known_weak_kept" || gate == "known_common"
+        || gate == "freq_gate" || gate == "known_rare_kept"
+}
+
+fn ext_probe_stage_name(p: kb.keyboard.AutocorrectTargetProbe) -> str {
+    if !p.candidate_found {
+        return "unavailable"
+    }
+    if p.in_tier1_shallow {
+        return "shallow"
+    }
+    if p.in_tier1_deep {
+        return "deep"
+    }
+    if p.in_tier1_extended {
+        return "extended"
+    }
+    if p.in_neighbor {
+        return "neighbor"
+    }
+    if p.in_split {
+        return "split"
+    }
+    if p.in_tier2 {
+        return "tier2"
+    }
+    if p.in_tier2_extended {
+        return "tier2_extended"
+    }
+    "other"
+}
+
+fn ext_probe_candidate_class(p: kb.keyboard.AutocorrectTargetProbe) -> str {
+    if !p.candidate_found {
+        return "unavailable"
+    }
+    if p.candidate_elongation {
+        return "elongation"
+    }
+    if p.candidate_neighbor && p.candidate_split {
+        return "neighbor_split"
+    }
+    if p.candidate_neighbor {
+        return "neighbor"
+    }
+    if p.candidate_split {
+        return "split"
+    }
+    "normal"
+}
+
+fn ext_rank_bucket(v: f64) -> str {
+    if v < 0.40 {
+        "lt040"
+    } else if v < 0.50 {
+        "040_050"
+    } else if v < 0.58 {
+        "050_058"
+    } else if v < 0.65 {
+        "058_065"
+    } else if v < 0.70 {
+        "065_070"
+    } else if v < 0.75 {
+        "070_075"
+    } else {
+        "ge075"
+    }
+}
+
+fn ext_logfreq_bucket(v: f64) -> str {
+    if v < 0.20 {
+        "lt020"
+    } else if v < 0.25 {
+        "020_025"
+    } else if v < 0.30 {
+        "025_030"
+    } else if v < 0.42 {
+        "030_042"
+    } else {
+        "ge042"
+    }
+}
+
+fn ext_cost_bucket_census(p: kb.keyboard.AutocorrectTargetProbe) -> str {
+    if !p.candidate_found {
+        return "unavailable"
+    }
+    if p.candidate_cost <= 6 {
+        "le6"
+    } else if p.candidate_cost <= 10 {
+        "le10"
+    } else if p.candidate_cost <= 14 {
+        "le14"
+    } else if p.candidate_cost <= 20 {
+        "le20"
+    } else if p.candidate_cost <= 30 {
+        "le30"
+    } else {
+        "gt30"
+    }
+}
+
+fn ext_edit_bucket(edit: u64) -> str {
+    if edit == 0 {
+        "0"
+    } else if edit == 1 {
+        "1"
+    } else if edit == 2 {
+        "2"
+    } else if edit == 3 {
+        "3"
+    } else {
+        "ge4"
+    }
+}
+
+fn ext_length_delta_state(p: kb.keyboard.AutocorrectTargetProbe) -> str {
+    if p.typed_len == p.target_len {
+        "same"
+    } else if p.target_len == p.typed_len + 1 {
+        "target_longer_1"
+    } else if p.typed_len == p.target_len + 1 {
+        "typed_longer_1"
+    } else if p.target_len > p.typed_len {
+        "target_longer_ge2"
+    } else {
+        "typed_longer_ge2"
+    }
+}
+
+fn ext_target_count_bucket(count: u64) -> str {
+    if count == 0 {
+        "zero"
+    } else if count <= 25 {
+        "le25"
+    } else if count <= 100 {
+        "026_100"
+    } else if count <= 500 {
+        "101_500"
+    } else if count <= 2000 {
+        "501_2000"
+    } else {
+        "gt2000"
+    }
+}
+
+fn ext_evidence_bucket(v: f64) -> str {
+    if v < 0.40 {
+        "lt040"
+    } else if v < 0.50 {
+        "040_050"
+    } else if v < 0.60 {
+        "050_060"
+    } else if v < 0.70 {
+        "060_070"
+    } else {
+        "ge070"
+    }
+}
+
+fn ext_confidence_bucket(v: f64) -> str {
+    if v < 0.25 {
+        "lt025"
+    } else if v < 0.35 {
+        "025_035"
+    } else if v < 0.45 {
+        "035_045"
+    } else if v < 0.55 {
+        "045_055"
+    } else {
+        "ge055"
+    }
+}
+
+fn ext_census_add(mut counts: Map<str, u64>, reason: str, gate: str, axis: str, state: str) {
+    let key = "${reason}\t${gate}\t${axis}\t${state}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    counts.insert(key, old + 1)
+}
+
+fn ext_build_policy_census(attrs: Vec<ExtKeptAttr>) -> Vec<ExtPolicyCensusCount> {
+    let counts: Map<str, u64> = Map.new()
+    for attr in attrs {
+        if attr.kind != "spelling" {
+            continue
+        }
+        let p = match attr.probe {
+            .Some(v) => v
+            .None => continue
+        }
+        if !p.in_dict {
+            continue
+        }
+        let reason = p.decision_reason.clone()
+        let gate = attr.gate.clone()
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "total", "all")
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "decision_subtype", p.decision_subtype.clone())
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "candidate_stage", ext_probe_stage_name(p.clone()))
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "candidate_class", ext_probe_candidate_class(p.clone()))
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "rank_bucket", ext_rank_bucket(p.rank_score))
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "logfreq_bucket", ext_logfreq_bucket(p.log_freq))
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "cost_bucket", ext_cost_bucket_census(p.clone()))
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "edit_bucket", ext_edit_bucket(p.plain_edits))
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "length_delta", ext_length_delta_state(p.clone()))
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "typed_class", p.typed_class.clone())
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "calibration_class", p.calibration_class.clone())
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "calibration_reason", p.calibration_reason.clone())
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "target_count_bucket", ext_target_count_bucket(p.entry_count))
+        let evidence_state = if p.candidate_found { ext_evidence_bucket(p.evidence) } else { "unavailable" }
+        ext_census_add(mut counts, reason.clone(), gate.clone(), "evidence_bucket", evidence_state)
+        let confidence_state = if p.candidate_found { ext_confidence_bucket(p.confidence) } else { "unavailable" }
+        ext_census_add(mut counts, reason, gate, "confidence_bucket", confidence_state)
+    }
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtPolicyCensusCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 4 {
+            continue
+        }
+        rows.push(ExtPolicyCensusCount {
+            lang: "ru"
+            group: "kind:spelling"
+            outcome: "kept"
+            reason: parts[0].clone()
+            gate: parts[1].clone()
+            axis: parts[2].clone()
+            state: parts[3].clone()
+            count: counts.lookup(key) ?? 0
+        })
+    }
+    rows
+}
+
+fn ext_sens_add(mut counts: Map<str, u64>, scope: str, outcome: str, variant: str, gate: str, reason: str, probe: str, metric: str, delta: u64) {
+    let key = "${scope}\t${outcome}\t${variant}\t${gate}\t${reason}\t${probe}\t${metric}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    counts.insert(key, old + delta)
+}
+
+fn ext_build_policy_sensitivity(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoCase>, results: Vec<ExtTypoResult>, attrs: Vec<ExtKeptAttr>) -> Vec<ExtPolicySensitivityCount> {
+    let counts: Map<str, u64> = Map.new()
+    let variant_names: Vec<str> = []
+    for variant in kb.keyboard.autocorrect_probe_variants() {
+        variant_names.push(variant.name.clone())
+    }
+    for variant in variant_names.clone() {
+        if variant == "base" {
+            ext_sens_add(mut counts, "target_kept", "kept", variant.clone(), "all", "all", "all", "accepted", 0)
+        }
+        ext_sens_add(mut counts, "target_kept", "kept", variant.clone(), "all", "all", "all", "new_accept", 0)
+        ext_sens_add(mut counts, "target_kept", "kept", variant.clone(), "all", "all", "all", "new_calibration_blocked", 0)
+        for outcome in ["kept", "corrected", "wrong"] {
+            ext_sens_add(mut counts, "ext_spelling_risk", outcome.clone(), variant.clone(), "all", "all", "all", "new_target_rows", 0)
+            ext_sens_add(mut counts, "ext_spelling_risk", outcome.clone(), variant.clone(), "all", "all", "all", "new_other_rows", 0)
+        }
+        ext_sens_add(mut counts, "local_negative_ru", "kept", variant.clone(), "all", "all", "all", "new_other_rows", 0)
+    }
+    for attr in attrs.clone() {
+        if attr.kind != "spelling" {
+            continue
+        }
+        let p = match attr.probe {
+            .Some(v) => v
+            .None => continue
+        }
+        if !p.in_dict {
+            continue
+        }
+        let gate_class = if ext_gate_policy_relaxable(attr.gate.clone()) { "policy" } else { "guarded" }
+        let reach = ext_probe_stage_name(p.clone())
+        let base_blocked = p.decision_reason != "accepted"
+        for v in p.variants.clone() {
+            if v.variant == "base" && v.reason == "accepted" {
+                ext_sens_add(mut counts, "target_kept", "kept", "base", "all", "all", "all", "accepted", 1)
+            }
+            if v.variant == "base" || !base_blocked {
+                continue
+            }
+            let mut_metric = if v.reason == "accepted" {
+                "new_accept"
+            } else if v.reason == "weak_evidence" || v.reason == "low_confidence" {
+                "new_calibration_blocked"
+            } else {
+                ""
+            }
+            if mut_metric.is_empty() {
+                continue
+            }
+            ext_sens_add(mut counts, "target_kept", "kept", v.variant.clone(), "all", "all", "all", mut_metric.clone(), 1)
+            ext_sens_add(mut counts, "target_kept", "kept", v.variant.clone(), gate_class.clone(), p.decision_reason.clone(), reach.clone(), mut_metric.clone(), 1)
+        }
+    }
+    let mut_case_i: u64 = 0
+    while mut_case_i < cases.len() && mut_case_i < results.len() {
+        let ci = mut_case_i
+        let c = cases[ci].clone()
+        let r = results[ci].clone()
+        mut_case_i += 1
+        if c.kind != "spelling" {
+            continue
+        }
+        let outcome = if r.exact > 0 {
+            "corrected"
+        } else if r.kept > 0 {
+            "kept"
+        } else if r.wrong > 0 {
+            "wrong"
+        } else {
+            "unknown"
+        }
+        let typed_lc = kb.text.lower(c.typed.clone())
+        let expected_lc = kb.text.lower(c.expected.clone())
+        for flag in kb.keyboard.autocorrect_risk_variants(mut k, c.typed.clone(), typed_lc.clone(), expected_lc.clone()) {
+            if flag.target_new {
+                ext_sens_add(mut counts, "ext_spelling_risk", outcome.clone(), flag.variant.clone(), "all", "all", "all", "new_target_rows", 1)
+            }
+            if flag.other_new {
+                ext_sens_add(mut counts, "ext_spelling_risk", outcome.clone(), flag.variant.clone(), "all", "all", "all", "new_other_rows", 1)
+            }
+        }
+    }
+    let negatives: Vec<kb.eval.EvalCase> = []
+    for c in logged_autocorrect_cases() {
+        if c.kind == .Negative && c.lang == "ru" {
+            negatives.push(c.clone())
+        }
+    }
+    for c in curated_cases() {
+        if c.kind == .Negative && c.lang == "ru" {
+            negatives.push(c.clone())
+        }
+    }
+    let negative_total = negatives.len()
+    for c in negatives {
+        let typed_lc = kb.text.lower(c.typed.clone())
+        for flag in kb.keyboard.autocorrect_risk_variants(mut k, c.typed.clone(), typed_lc.clone(), typed_lc.clone()) {
+            if flag.other_new || flag.target_new {
+                ext_sens_add(mut counts, "local_negative_ru", "kept", flag.variant.clone(), "all", "all", "all", "new_other_rows", 1)
+            }
+        }
+    }
+    ext_sens_add(mut counts, "local_negative_ru", "kept", "base", "all", "all", "all", "rows", negative_total)
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtPolicySensitivityCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 7 {
+            continue
+        }
+        rows.push(ExtPolicySensitivityCount {
+            lang: "ru"
+            scope: parts[0].clone()
+            outcome: parts[1].clone()
+            variant: parts[2].clone()
+            gate: parts[3].clone()
+            reason: parts[4].clone()
+            probe: parts[5].clone()
+            metric: parts[6].clone()
+            count: counts.lookup(key) ?? 0
+        })
+    }
+    rows
+}
+
 fn ext_build_morph_guard_attribution(attrs: Vec<ExtKeptAttr>) -> Vec<ExtMorphGuardCount> {
     let morph_rows: Vec<ExtMorphGuardCount> = []
     let labels: Vec<str> = ["all", "kind:spelling", "kind:yo"]
@@ -1390,6 +1784,8 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         gate_counts: [],
         stage_counts: [],
         probe_counts: [],
+        policy_census_counts: [],
+        policy_sensitivity_counts: [],
         morph_guard_counts: [],
         coverage_counts: [],
     }
@@ -1397,11 +1793,14 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
 
 pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -> ExtTypoReport {
     let (results, attrs, coverage) = evaluate_ext_typo_cases_attributed(mut k, fixture.cases.clone(), true)
+    let sensitivity = ext_build_policy_sensitivity(mut k, fixture.cases.clone(), results.clone(), attrs.clone())
     let report = build_ext_typo_report(fixture, results)
     let attr = ext_build_attribution(attrs.clone())
     report.gate_counts = attr.0
     report.stage_counts = attr.1
     report.probe_counts = ext_build_probe_counts(attrs.clone())
+    report.policy_census_counts = ext_build_policy_census(attrs.clone())
+    report.policy_sensitivity_counts = sensitivity
     report.morph_guard_counts = ext_build_morph_guard_attribution(attrs.clone())
     report.coverage_counts = ext_build_coverage(coverage)
     report
@@ -1930,6 +2329,14 @@ pub fn ext_typo_candidate_probe_line(row: ExtCandidateProbeCount) -> str {
     "ext_typo_candidate_probe lang=${row.lang} group=${row.group} outcome=kept gate=${row.gate} stage=${row.stage} probe=${row.probe} state=${row.state} reason=${row.reason} count=${row.count}\n"
 }
 
+pub fn ext_typo_policy_census_line(row: ExtPolicyCensusCount) -> str {
+    "ext_typo_policy_census lang=${row.lang} group=${row.group} outcome=${row.outcome} reason=${row.reason} gate=${row.gate} axis=${row.axis} state=${row.state} count=${row.count}\n"
+}
+
+pub fn ext_typo_policy_sensitivity_line(row: ExtPolicySensitivityCount) -> str {
+    "ext_typo_policy_sensitivity lang=${row.lang} scope=${row.scope} outcome=${row.outcome} variant=${row.variant} gate=${row.gate} reason=${row.reason} probe=${row.probe} metric=${row.metric} count=${row.count}\n"
+}
+
 pub fn ext_typo_morph_guard_line(row: ExtMorphGuardCount) -> str {
     let out = "ext_typo_morph_guard_eval lang=${row.lang} group=${row.group} outcome=kept gate=${row.gate}"
     out.push(" point=${row.point} reason=${row.reason} rule_class=${row.rule_class} rule_suffix=${row.rule_suffix} feature=${row.feature}")
@@ -1980,6 +2387,8 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let gate_counts = report.gate_counts.clone()
     let stage_counts = report.stage_counts.clone()
     let probe_counts = report.probe_counts.clone()
+    let policy_census_counts = report.policy_census_counts.clone()
+    let policy_sensitivity_counts = report.policy_sensitivity_counts.clone()
     let morph_guard_counts = report.morph_guard_counts.clone()
     let coverage_counts = report.coverage_counts.clone()
     for group in report.groups {
@@ -1993,6 +2402,12 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     }
     for row in probe_counts {
         out.push(ext_typo_candidate_probe_line(row))
+    }
+    for row in policy_census_counts {
+        out.push(ext_typo_policy_census_line(row))
+    }
+    for row in policy_sensitivity_counts {
+        out.push(ext_typo_policy_sensitivity_line(row))
     }
     for row in morph_guard_counts {
         out.push(ext_typo_morph_guard_line(row))

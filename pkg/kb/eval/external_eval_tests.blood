@@ -220,6 +220,30 @@ test "external typo candidate probe counts target scope without text" {
     }
 }
 
+test "external typo policy census and sensitivity are counts-only and text-free" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "привет", expected: "приветик" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "фывапролджа" })
+        let report = evaluate_ext_typo(mut k, ext_test_typo_fixture(cases))
+        assert report.policy_census_counts.len() > 0
+        assert report.policy_sensitivity_counts.len() > 0
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_policy_census lang=ru group=kind:spelling outcome=kept reason=")
+        assert lines.contains("axis=total state=all count=1")
+        assert lines.contains("ext_typo_policy_sensitivity lang=ru scope=target_kept outcome=kept variant=base gate=all reason=all probe=all metric=accepted")
+        assert lines.contains("ext_typo_policy_sensitivity lang=ru scope=ext_spelling_risk outcome=kept variant=rank_floor_058")
+        assert lines.contains("ext_typo_policy_sensitivity lang=ru scope=local_negative_ru outcome=kept variant=base gate=all reason=all probe=all metric=rows count=23")
+        assert lines.contains("ext_typo_eval lang=ru group=kind:spelling")
+        assert lines.contains("ext_typo_candidate_probe lang=ru group=kind:spelling")
+        assert !lines.contains("привет") && !lines.contains("приветик") && !lines.contains("фывапролдж") && !lines.contains("фывапролджа")
+        assert !lines.contains("typed=") && !lines.contains("expected=") && !lines.contains("cand=") && !lines.contains("word=")
+    }
+}
+
 test "external typo morphology guard attribution reports counts only" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
