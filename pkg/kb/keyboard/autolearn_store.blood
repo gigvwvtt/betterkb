@@ -156,6 +156,115 @@ fn autolearn_remove_entry_at(entries: Vec<AutoLearnEntry>, drop_index: u64) -> V
     out
 }
 
+fn autolearn_snapshot_allowed(k: Keyboard, snap: AutoLearnSnapshot) -> AutoLearnSnapshot {
+    let entries: Vec<AutoLearnEntry> = []
+    for e in snap.entries {
+        if k.blocked.is_available(e.word.clone(), k.user_words) {
+            entries.push(e.clone())
+        }
+    }
+    AutoLearnSnapshot {
+        tick: snap.tick
+        entries: entries
+        evictions: snap.evictions
+        promotions: snap.promotions
+        writes: snap.writes
+    }
+}
+
+fn autolearn_snapshot_without_word(snap: AutoLearnSnapshot, lc: str) -> AutoLearnSnapshot {
+    let entries: Vec<AutoLearnEntry> = []
+    for e in snap.entries {
+        if e.word != lc {
+            entries.push(e.clone())
+        }
+    }
+    AutoLearnSnapshot {
+        tick: snap.tick
+        entries: entries
+        evictions: snap.evictions
+        promotions: snap.promotions
+        writes: snap.writes
+    }
+}
+
+fn autolearn_promotions_without_word(promoted: Vec<AutoLearnPromotion>, lc: str) -> Vec<AutoLearnPromotion> {
+    let out: Vec<AutoLearnPromotion> = []
+    for p in promoted {
+        if p.word != lc {
+            out.push(p.clone())
+        }
+    }
+    out
+}
+
+fn autolearn_undo_without_word(u: AutoLearnUndo, lc: str) -> AutoLearnUndo {
+    AutoLearnUndo {
+        before: autolearn_snapshot_without_word(u.before, lc.clone())
+        after: autolearn_snapshot_without_word(u.after, lc.clone())
+        promoted: autolearn_promotions_without_word(u.promoted, lc.clone())
+    }
+}
+
+fn autolearn_scrub_receipt_word(r: CommitReceipt, lc: str) -> CommitReceipt {
+    let nr = r
+    let existing = nr.autolearn_undo.clone()
+    match existing {
+        .Some(u) => {
+            nr.autolearn_undo = .Some(autolearn_undo_without_word(u, lc.clone()))
+        }
+        .None => {}
+    }
+    nr
+}
+
+fn autolearn_clear_receipt_undo(r: CommitReceipt) -> CommitReceipt {
+    let nr = r
+    nr.autolearn_undo = .None
+    nr
+}
+
+/// Remove one canonical word from the pending autolearn undo/redo snapshots
+/// so block/forget/manual-learn never resurrects its evidence through history.
+pub fn history_scrub_autolearn_word(mut k: Keyboard, raw: str) {
+    let lc = kb.blocked.canonical_word(raw)
+    if lc.is_empty() {
+        return
+    }
+    match k.history.latest.clone() {
+        .Some(r) => {
+            k.history.latest = .Some(autolearn_scrub_receipt_word(r, lc.clone()))
+        }
+        .None => {}
+    }
+    match k.history.redo.clone() {
+        .Some(h) => {
+            let receipt = autolearn_scrub_receipt_word(h.receipt.clone(), lc.clone())
+            let nh = HistoryRedo { receipt: receipt, keep_separator: h.keep_separator }
+            k.history.redo = .Some(nh)
+        }
+        .None => {}
+    }
+}
+
+/// Drop autolearn rollback from pending history after an explicit clear/reset.
+pub fn history_clear_autolearn_undo(mut k: Keyboard) {
+    match k.history.latest.clone() {
+        .Some(r) => {
+            k.history.latest = .Some(autolearn_clear_receipt_undo(r))
+        }
+        .None => {}
+    }
+    match k.history.redo.clone() {
+        .Some(h) => {
+            let receipt = autolearn_clear_receipt_undo(h.receipt.clone())
+            let nh = HistoryRedo { receipt: receipt, keep_separator: h.keep_separator }
+            k.history.redo = .Some(nh)
+        }
+        .None => {}
+    }
+}
+
 fn autolearn_log(mut k: Keyboard, action: str, via: str, gate: str, reason: str,
                  lang: str, word: str, count: u64, accepts: u64, evicted: bool) {
     if !kb.logging.Log.wants(k.log, .Debug) {
@@ -303,6 +412,8 @@ fn autolearn_record(mut k: Keyboard, raw: str, weight: u64, accept: bool, via: s
             mut_count = weight
             mut_accepts = if accept { 1u64 } else { 0u64 }
             mut_replaced = true
+            autolearn_log(mut k, "decay", via, "tick", "stale_evidence", e.lang.clone(), lc.clone(),
+                0, 0, false)
         } else {
             mut_count = autolearn_clamp_count(shifted + weight)
             mut_accepts = if accept { e.accepts + 1 } else { e.accepts }
@@ -383,15 +494,23 @@ fn autolearn_remove_matching(mut k: Keyboard, raw: str) -> u64 {
 
 /// Remove any buffered evidence for a word that was blocked or forgotten.
 pub fn forget_autolearn_word(mut k: Keyboard, raw: str, gate: str, via: str) {
-    let removed = autolearn_remove_matching(mut k, raw)
+    let lc = kb.blocked.canonical_word(raw)
+    if lc.is_empty() {
+        return
+    }
+    let removed = autolearn_remove_matching(mut k, lc.clone())
+    history_scrub_autolearn_word(mut k, lc.clone())
     if removed > 0 {
         autolearn_log(mut k, "prune", via, gate, "word_removed", k.lang.code(), raw, removed, 0, false)
     }
 }
 
 /// Remove entries that mention a now-blocked word. One bounded summary event
-/// per blocked-lexicon change.
+/// per blocked-lexicon change; pending history snapshots are scrubbed too.
 pub fn prune_autolearn_blocked(mut k: Keyboard) {
+    for w in k.blocked.words_sorted() {
+        history_scrub_autolearn_word(mut k, w)
+    }
     if k.autolearn.entries.len() == 0 {
         return
     }
@@ -417,10 +536,15 @@ pub fn prune_autolearn_blocked(mut k: Keyboard) {
 /// the same word and clears its temporary evidence without adding a duplicate
 /// manual entry through this store.
 pub fn observe_autolearn_manual_learn(mut k: Keyboard, raw: str, via: str) {
+    let lc = kb.blocked.canonical_word(raw)
+    if lc.is_empty() {
+        return
+    }
+    let removed = autolearn_remove_matching(mut k, lc.clone())
+    history_scrub_autolearn_word(mut k, lc.clone())
     if !k.settings.autolearn_store {
         return
     }
-    let removed = autolearn_remove_matching(mut k, raw)
     if kb.logging.Log.wants(k.log, .Debug) {
         autolearn_log(mut k, "accept", via, "manual", "manual_learn", k.lang.code(), raw, removed, 1, false)
     }
@@ -428,6 +552,7 @@ pub fn observe_autolearn_manual_learn(mut k: Keyboard, raw: str, via: str) {
 
 /// Drop the bounded temporary buffer. Promoted learned words are unaffected.
 pub fn clear_autolearn_store(mut k: Keyboard, gate: str) {
+    history_clear_autolearn_undo(mut k)
     let before = k.autolearn.entries.len()
     if before == 0 && k.autolearn.tick == 0 {
         return
@@ -549,10 +674,14 @@ fn autolearn_restore_snapshot(mut k: Keyboard, snap: AutoLearnSnapshot) {
 }
 
 /// History rollback: restore the pre-commit buffer and remove learned entries
-/// promoted during the rolled-back commit.
+/// promoted during the rolled-back commit. Never restores blocked evidence or
+/// resurrects the buffer while the feature/field forbids learning.
 pub fn autolearn_apply_undo(mut k: Keyboard, before: AutoLearnSnapshot,
                             promoted: Vec<AutoLearnPromotion>, via: str) {
-    autolearn_restore_snapshot(mut k, before)
+    if autolearn_enabled(k) {
+        let restore = autolearn_snapshot_allowed(k, before)
+        autolearn_restore_snapshot(mut k, restore)
+    }
     let promo_count = promoted.len()
     let removed: u64 = 0
     for p in promoted {
@@ -581,12 +710,25 @@ pub fn autolearn_apply_undo(mut k: Keyboard, before: AutoLearnSnapshot,
 }
 
 /// History redo: restore the post-commit buffer and re-add promoted learned
-/// entries captured by the receipt.
+/// entries captured by the receipt unless the word is blocked, already known,
+/// or learning is currently disabled.
 pub fn autolearn_apply_redo(mut k: Keyboard, after: AutoLearnSnapshot,
                             promoted: Vec<AutoLearnPromotion>, via: str) {
-    autolearn_restore_snapshot(mut k, after)
+    if autolearn_enabled(k) {
+        let restore = autolearn_snapshot_allowed(k, after)
+        autolearn_restore_snapshot(mut k, restore)
+    }
     let restored: u64 = 0
     for p in promoted {
+        if !autolearn_enabled(k) {
+            continue
+        }
+        if !k.blocked.is_available(p.word.clone(), k.user_words) {
+            continue
+        }
+        if autolearn_known_word(k, p.word.clone()) {
+            continue
+        }
         autolearn_insert_learned(mut k, p.lang.clone(), p.word.clone(), p.spelling.clone())
         restored += 1
     }

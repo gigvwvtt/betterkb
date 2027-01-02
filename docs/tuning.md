@@ -230,20 +230,27 @@ unified-строки содержат `feedback=`, legacy decision сохран�
 (`USER_LEARNED_WEIGHT=8000`, `learned_words`) происходит при
 `count >= AUTOLEARN_PROMOTE_AT=3` после нескольких свидетельств/принятий.
 Старое свидетельство затухает каждые `AUTOLEARN_DECAY_EVENTS=16` тиков
-(максимальный сдвиг `AUTOLEARN_MAX_DECAY_SHIFT=4`), при переполнении
-вытесняется LRU-запись по `last_tick`. Сырые предложения, история и
-координаты не хранятся; сам временный буфер session-only и не пишется в
-`kb.persist.serialize`, а повышенные слова сохраняются существующим путём
-`ru_user/en_user` и `learned_word`.
+(максимальный сдвиг `AUTOLEARN_MAX_DECAY_SHIFT=4`); истечение при
+максимальном сдвиге пишет `action=decay` с `reason=stale_evidence` и
+сбрасывает счётчики записи, при переполнении вытесняется LRU-запись по
+`last_tick`. Сырые предложения, история и координаты не хранятся; сам
+временный буфер session-only и не пишется в `kb.persist.serialize`, а
+повышенные слова сохраняются существующим путём `ru_user/en_user` и
+`learned_word`. При загрузке состояния ручные `user_word` и learned-слова
+остаются раздельными, а слова, попавшие в `blocked`, вычищаются из обеих
+пользовательских словарных записей и не возвращаются после `unblock_word`.
 
 Свидетельство очищается в incognito, при `allows_learning=false`
 (`IME_NO_PERSONALIZED_LEARNING`), выключении `auto_learn`/`autolearn_store`,
 смене языка, `trim_memory`, загрузке состояния (`kb.persist.apply`),
 `clear_learned_words`, блокировке/забывании слова (`blocked_sync`,
-`remove_user_word`, `remove_learned_word`, `forget_autolearn_word`) и
-ручном learn-toggle (который сам является явным принятием). Undo/redo
-последнего commit receipt восстанавливает снимок буфера и снимает/возвращает
-повышенные в этом коммите learned-слова.
+`remove_user_word`, `remove_learned_word`, `forget_autolearn_word`), ручном
+learn-toggle и добавлении/ручном импорте пользовательского слова (оба
+ручных пути являются явным принятием). Undo/redo последнего commit receipt
+восстанавливает снимок буфера и снимает/возвращает повышенные в этом коммите
+learned-слова, но не воскрешает заблокированные, забытые или очищенные
+слова и не снимает/не восстанавливает обучаемое состояние в поле без
+обучения или при выключенной настройке.
 
 Наблюдаемость: debug-события `src=autolearn ev=store` (`enable`, `disable`,
 `evidence`, `accept`, `promote`, `evict`, `decay`, `reject`, `prune`,

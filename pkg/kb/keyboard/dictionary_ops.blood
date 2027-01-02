@@ -260,6 +260,17 @@ fn remove_guard_count(mut k: Keyboard, lc: str) {
     }
 }
 
+/// Remove user/learned dictionary entries, sets and guard counters that
+/// conflict with the active blocked set (used after importing state).
+pub fn purge_blocked_user_words(mut k: Keyboard) {
+    for lc in k.blocked.words_sorted() {
+        let _ = remove_variant_words(mut k.user_words, lc.clone())
+        let _ = remove_variant_words(mut k.learned_words, lc.clone())
+        let _ = remove_user_entry_both(mut k, lc.clone())
+        remove_guard_count(mut k, lc)
+    }
+}
+
 fn apply_block(mut k: Keyboard, lc: str) {
     k.blocked.block(lc)
     let _ = remove_variant_words(mut k.user_words, lc)
@@ -505,6 +516,7 @@ pub fn add_user_word(mut k: Keyboard, word: str) {
     if lc.is_empty() {
         return
     }
+    let _ = k.learned_words.remove(lc.clone())
     let _ = k.user_words.insert(lc.clone())
     let spelling: Option<str> = if lc != word { .Some(word.clone()) } else { .None }
     match k.lang {
@@ -515,6 +527,7 @@ pub fn add_user_word(mut k: Keyboard, word: str) {
             let _ = k.en_dict.add_user_word(lc, kb.dictionary.USER_MANUAL_WEIGHT, spelling)
         }
     }
+    kb.keyboard.observe_autolearn_manual_learn(mut k, lc.clone(), "add_user_word")
     refresh_candidates(mut k)
 }
 

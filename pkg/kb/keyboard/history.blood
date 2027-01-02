@@ -322,7 +322,7 @@ pub fn current_receipt(k: Keyboard) -> Option<CommitReceipt> {
 }
 
 fn apply_learned_undo(mut k: Keyboard, r: CommitReceipt) {
-    if !r.learnable || r.incognito || k.incognito {
+    if !r.learnable || r.incognito || !can_learn(k) {
         return
     }
     kb.swipe_rank.apply_undo(mut k.choices, r.choice_undo)
@@ -351,7 +351,7 @@ fn apply_learned_undo(mut k: Keyboard, r: CommitReceipt) {
 }
 
 fn apply_learned_redo(mut k: Keyboard, r: CommitReceipt) {
-    if !r.learnable || r.incognito || k.incognito {
+    if !r.learnable || r.incognito || !can_learn(k) {
         return
     }
     kb.swipe_rank.apply_redo(mut k.choices, r.choice_undo)
