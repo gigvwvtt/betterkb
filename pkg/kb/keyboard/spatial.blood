@@ -285,6 +285,7 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
     let found: Vec<(u64, u64, u64, str)> = []
     let cbuf = [0u64; 36]
     let ccnt = [0u64; 36]
+    let code_buf = [0u8; 64]
     let use_codes = d.alphabet != "*" && d.n_alpha < 65535
     let sentinel = d.code_sentinel()
     let is_packed = d.is_packed()
@@ -393,13 +394,17 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                     if codes_direct && codes.len() < clen {
                         valid = false
                     }
+                    let use_buf = !codes_direct && clen <= 64u64
+                    if use_buf && d.fill_entry_codes_u8(mut_code_off, clen, mut code_buf[0u64..64u64]) != clen {
+                        valid = false
+                    }
                     while ci < clen {
-                        let raw = if !codes_direct {
-                            d.code_at(mut_code_off + ci)
-                        } else if ci < codes.len() {
-                            codes[ci].to_u64()
+                        let raw = if codes_direct {
+                            if ci < codes.len() { codes[ci].to_u64() } else { sentinel }
+                        } else if use_buf {
+                            if valid { code_buf[ci].to_u64() } else { sentinel }
                         } else {
-                            sentinel
+                            d.code_at(mut_code_off + ci)
                         }
                         let idx = if raw == sentinel { mat.special } else { raw }
                         cbuf[ci] = idx

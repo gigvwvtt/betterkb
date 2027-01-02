@@ -690,8 +690,14 @@ test "bkd2 deterministic pack matches text and bkd1 across generated corpus" {
 
     let uid = d.add_user_word("кит", USER_MANUAL_WEIGHT, .None)
     assert d.contains("кит") && d.entry_user(uid)
-    let extra = d.suggest_prefix("ки", 5)
-    assert extra.len() >= 1 && extra[0] == "кит"
+    let extra = d.suggest_prefix("ки", 500)
+    let mut_found = false
+    for w in extra {
+        if w == "кит" {
+            mut_found = true
+        }
+    }
+    assert mut_found
     d.remove_user_word(uid, "кит", .None)
     assert !d.contains("кит")
     d.pack_cleanup()

@@ -104,10 +104,17 @@ pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLa
         if codes_direct && codes.len() < clen {
             bad = true
         }
+        let code_buf: [u8; 64] = [0u8; 64]
+        let use_buf = !codes_direct && clen <= 64u64
+        if use_buf && d.fill_entry_codes_u8(off, clen, mut code_buf[0u64..64u64]) != clen {
+            bad = true
+        }
         let mut_ci: u64 = 0
         while mut_ci < clen && !bad {
             let code = if codes_direct {
                 if mut_ci < codes.len() { codes[mut_ci].to_u64() } else { sentinel }
+            } else if use_buf {
+                code_buf[mut_ci].to_u64()
             } else {
                 d.code_at(off + mut_ci)
             }
@@ -212,10 +219,17 @@ pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l
         if codes_direct && codes.len() < clen {
             bad = true
         }
+        let code_buf: [u8; 64] = [0u8; 64]
+        let use_buf = !codes_direct && clen <= 64u64
+        if use_buf && d.fill_entry_codes_u8(off, clen, mut code_buf[0u64..64u64]) != clen {
+            bad = true
+        }
         let mut_ci: u64 = 0
         while mut_ci < clen && !bad {
             let code = if codes_direct {
                 if mut_ci < codes.len() { codes[mut_ci].to_u64() } else { sentinel }
+            } else if use_buf {
+                code_buf[mut_ci].to_u64()
             } else {
                 d.code_at(off + mut_ci)
             }

@@ -383,6 +383,69 @@ pub fn pack_decode_code_6bit(section: [u8], idx: u64) -> Option<u8> {
     .Some(value.to_u8())
 }
 
+/// Fast single 6-bit code lookup for validated sections; returns 255 for the
+/// sentinel or an out-of-range/malformed position.
+pub fn pack_decode_code_6bit_fast(section: [u8], count: u64, idx: u64) -> u8 {
+    if section.len < 4u64 || idx >= count {
+        return 255u8
+    }
+    let bit_pos = idx * 6u64
+    let byte_i = 4u64 + bit_pos / 8u64
+    let off = bit_pos % 8u64
+    if byte_i >= section.len {
+        return 255u8
+    }
+    let lo = section[byte_i].to_u64()
+    let value = if off <= 2u64 {
+        (lo >> off) & 0x3Fu64
+    } else {
+        if byte_i + 1u64 >= section.len {
+            return 255u8
+        }
+        let hi = section[byte_i + 1u64].to_u64()
+        ((lo | (hi << 8u64)) >> off) & 0x3Fu64
+    }
+    if value == PACK_CODE_6BIT_SENTINEL {
+        255u8
+    } else {
+        value.to_u8()
+    }
+}
+
+/// Decode a contiguous 6-bit code range into a caller buffer in one pass.
+/// Returns the number of codes written, or 0 when the range is invalid.
+pub fn pack_decode_codes_6bit_into(section: [u8], start: u64, count: u64, mut out: [u8]) -> u64 {
+    if section.len < 4u64 || count > out.len {
+        return 0u64
+    }
+    let total = std.bytes.load_u32_le(section, 0u64).to_u64()
+    if start > total || count > total - start {
+        return 0u64
+    }
+    let i: u64 = 0u64
+    while i < count {
+        let bit_pos = (start + i) * 6u64
+        let byte_i = 4u64 + bit_pos / 8u64
+        let off = bit_pos % 8u64
+        if byte_i >= section.len {
+            return 0u64
+        }
+        let lo = section[byte_i].to_u64()
+        let value = if off <= 2u64 {
+            (lo >> off) & 0x3Fu64
+        } else {
+            if byte_i + 1u64 >= section.len {
+                return 0u64
+            }
+            let hi = section[byte_i + 1u64].to_u64()
+            ((lo | (hi << 8u64)) >> off) & 0x3Fu64
+        }
+        out[i] = if value == PACK_CODE_6BIT_SENTINEL { 255u8 } else { value.to_u8() }
+        i += 1u64
+    }
+    count
+}
+
 pub fn pack_validate_codes_6bit(section: [u8], max_codes: u64, n_alpha: u64) -> bool {
     if n_alpha > 63u64 || section.len < 4u64 {
         return false
