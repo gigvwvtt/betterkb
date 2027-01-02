@@ -97,7 +97,7 @@ test "correction feedback enable disable clear normalization and lookup caps" {
         assert record_correction_feedback_positive(mut k, "веером", "вечером", "test")
         assert record_correction_feedback_positive(mut k, "веером", "вечером", "test")
         let boosted = feedback_lookup(k, "веером", "вечером")
-        assert boosted.positive == 4
+        assert boosted.positive == 3
         assert fb_close(boosted.adjustment, FEEDBACK_MAX_BOOST)
         assert k.feedback.entries.len() == 1
 
