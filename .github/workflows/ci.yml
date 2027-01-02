@@ -181,6 +181,26 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" tap-geometry-eval.log
 
+      - name: Autocorrect candidate pool eval legacy vs opt-in (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Autocorrect candidate pool eval legacy vs opt-in (report-only)"
+            echo '```'
+            for scoring in legacy unified; do
+              for pool in legacy pool; do
+                echo "autocorrect_pool_section scoring=${scoring} pool=${pool}"
+                start=$(date +%s%N)
+                ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$scoring" --autocorrect-pool "$pool" > "autocorrect-pool-${scoring}-${pool}.log"
+                end=$(date +%s%N)
+                echo "autocorrect_pool_timing scoring=${scoring} pool=${pool} eval_external_ms=$(((end - start) / 1000000))"
+                grep -E '^ext_(autocorrect_scoring_eval|candidate_pool_eval|typo_partition_eval lang=ru group=all|context_typo_eval lang=(ru|en)|context_typo_family lang=(ru|en) family=(single_key|omission|transposition|two_edit) |negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary)' "autocorrect-pool-${scoring}-${pool}.log" || true
+                grep -E '^ext_candidate_audit .* probe=(production_union|pool|target_decision) ' "autocorrect-pool-${scoring}-${pool}.log" || true
+              done
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-pool-eval.log
+
       - name: CLI latency probe (report-only)
         env:
           BETTERKB_DATA: ${{ github.workspace }}/build/data

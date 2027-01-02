@@ -500,6 +500,10 @@ test "external context typo fixture and negatives are deterministic counts only 
         assert ctx_lines.contains("sentences=2 cases=16 typo_cases=8 untouched_cases=8")
         assert ctx_lines.contains("ext_context_typo_family lang=ru family=single_key")
         assert ctx_lines.contains("family=untouched")
+        assert ctx_lines.contains("ext_candidate_pool_eval lang=ru scope=context target_present=")
+        assert ctx_lines.contains("ext_candidate_audit lang=ru scope=context outcome=")
+        assert ctx_lines.contains("stage=generation probe=production_union")
+        assert ctx_lines.contains("stage=policy probe=target_decision")
         assert !ctx_lines.contains("привет") && !ctx_lines.contains("мама") && !ctx_lines.contains("слово")
 
         let neg_text = "ru\tvalid_words\tпривет\nru\tnames\tанна\nru\toov\tщъябаььь\nen\tabbreviations\tasap\n"
@@ -779,6 +783,46 @@ fn ext_test_pipeline_model() -> Option<kb.context_lm.RuntimeModel> {
     }
     let outcome = kb.context_lm.load_bytes_checked(kb.context_lm.encode_bytes(model), "en")
     outcome.model
+}
+
+test "external candidate audit separates generation from policy and stays counts only" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "веером", expected: "вечером" })
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "собак", expected: "собака" })
+        let report = evaluate_ext_typo(mut k, ext_test_typo_fixture(cases))
+        assert report.audit_target_present == 2
+        assert report.audit_generated_production <= report.audit_target_present
+        assert report.audit_generated_pool <= report.audit_target_present
+        assert report.audit_generated_extended >= report.audit_generated_production
+        assert report.audit_pool_cases == report.audit_target_present
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_candidate_pool_eval lang=ru scope=typo target_present=2")
+        assert lines.contains("ext_candidate_audit lang=ru scope=typo outcome=")
+        assert lines.contains("stage=tier1 probe=cap_3000_limit12")
+        assert lines.contains("stage=deep probe=cap_12000_limit12")
+        assert lines.contains("stage=tier1_extended probe=cap_32000_limit64")
+        assert lines.contains("stage=neighbor probe=cap_12")
+        assert lines.contains("stage=split probe=cap_8_common")
+        assert lines.contains("stage=tier2 probe=cap_4000_limit12")
+        assert lines.contains("stage=pool probe=bounded_unified")
+        assert lines.contains("stage=bucket probe=position")
+        assert lines.contains("stage=scope probe=max_dist")
+        assert lines.contains("stage=scope probe=length_gate")
+        assert lines.contains("stage=scope probe=target_count")
+        assert lines.contains("stage=scope probe=yo")
+        assert lines.contains("stage=generation probe=production_union")
+        assert lines.contains("stage=generation probe=pool")
+        assert lines.contains("stage=policy probe=target_decision")
+        assert lines.contains("stage=policy probe=target_subtype")
+        assert !lines.contains("веером") && !lines.contains("вечером") && !lines.contains("собак") && !lines.contains("собака")
+        assert !lines.contains("typed=") && !lines.contains("expected=")
+    }
 }
 
 test "external nextword production pipeline eval is deterministic and bounded" {

@@ -1,0 +1,231 @@
+namespace kb.keyboard
+
+// Bounded candidate pool tests: deterministic generation and ordering,
+// dedup cost/evidence preference, budget and cap enforcement, audit boundaries,
+// count==0/user filtering, opt-in logging and release silence.
+
+fn pool_test_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn pool_test_cand(word: str, lc: str, cost: u64, rank_score: f64, log_freq: f64, count: u64, neighbor: bool) -> CorrectCandidate {
+    CorrectCandidate {
+        word: word.clone()
+        lc: lc.clone()
+        cost: cost
+        count: count
+        rank_score: rank_score
+        log_freq: log_freq
+        user: false
+        elongation: false
+        neighbor: neighbor
+        split: false
+    }
+}
+
+fn pool_test_repeat_cp(c: u32, n: u64) -> str {
+    let s = ""
+    let i: u64 = 0
+    while i < n {
+        std.text.push_scalar(mut s, c)
+        i += 1
+    }
+    s
+}
+
+fn pool_test_contains(candidates: Vec<CorrectCandidate>, word: str) -> bool {
+    for c in candidates {
+        if c.lc == word || c.word == word {
+            return true
+        }
+    }
+    false
+}
+
+test "pool candidate dedup keeps cheaper candidate and stronger evidence on ties" {
+    let cheap = pool_test_cand("вечером", "вечером", 6, 0.2, 0.2, 10, false)
+    let expensive = pool_test_cand("вечером", "вечером", 10, 0.9, 0.9, 1000, false)
+    let out: Vec<CorrectCandidate> = []
+    let r1 = pool_merge_stage(mut out, [expensive.clone()])
+    assert r1.0 == 1 && r1.1 == 0 && r1.2 == 0
+    let r2 = pool_merge_stage(mut out, [cheap.clone()])
+    assert r2.0 == 0 && r2.1 == 1 && r2.2 == 0
+    assert out.len() == 1 && out[0].cost == 6 && out[0].rank_score == 0.2
+
+    let weak = pool_test_cand("вечером", "вечером", 6, 0.2, 0.2, 10, false)
+    let strong = pool_test_cand("вечером", "вечером", 6, 0.8, 0.7, 100, true)
+    let out2: Vec<CorrectCandidate> = []
+    let _ = pool_merge_stage(mut out2, [weak.clone()])
+    let r3 = pool_merge_stage(mut out2, [strong.clone()])
+    assert r3.1 == 1
+    assert out2[0].rank_score == 0.8 && out2[0].neighbor
+    let r4 = pool_merge_stage(mut out2, [pool_test_cand("вечером", "вечером", 6, 0.8, 0.7, 50, false)])
+    assert r4.2 == 1
+    assert out2[0].count == 100
+
+    assert pool_candidate_better(cheap.clone(), expensive.clone())
+    assert !pool_candidate_better(expensive.clone(), cheap.clone())
+
+    let list: Vec<CorrectCandidate> = [
+        pool_test_cand("альфа", "альфа", 10, 0.9, 0.9, 100, false),
+        pool_test_cand("бета", "бета", 6, 0.8, 0.8, 100, false),
+        pool_test_cand("гамма", "гамма", 6, 0.8, 0.5, 100, false),
+    ]
+    pool_sort_candidates(mut list)
+    assert list[0].lc == "бета" && list[1].lc == "гамма" && list[2].lc == "альфа"
+}
+
+test "pool budget defaults boundaries and candidate cap are enforced" {
+    let b = default_autocorrect_pool_budget()
+    assert b.shallow_scan == 3000 && b.deep_scan == 12000 && b.tier2_scan == 4000
+    assert b.pool_limit == 16 && b.max_elapsed_us == 25000
+    assert b.tier2_max_dist == 3
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", pool_test_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let budget = default_autocorrect_pool_budget()
+        budget.max_elapsed_us = 0
+        let first = autocorrect_candidate_pool(mut k, "можегь", budget.clone())
+        let second = autocorrect_candidate_pool(mut k, "можегь", budget.clone())
+        assert first.pool_size == second.pool_size
+        assert first.pool_size > 0 && first.pool_size <= budget.pool_limit
+        assert first.dedup_before_cap == first.raw_added
+        assert first.dedup_before_cap >= first.pool_size
+        assert first.dropped_cap == first.dedup_before_cap - first.pool_size
+        assert pool_test_contains(first.candidates.clone(), "можешь")
+        assert first.candidates.len() == second.candidates.len()
+        let ci: u64 = 0
+        while ci < first.candidates.len() {
+            assert first.candidates[ci].lc == second.candidates[ci].lc
+            assert first.candidates[ci].cost == second.candidates[ci].cost
+            if ci > 0u64 {
+                assert first.candidates[ci - 1u64].cost <= first.candidates[ci].cost
+            }
+            ci += 1
+        }
+
+        let capped_budget = default_autocorrect_pool_budget()
+        capped_budget.max_elapsed_us = 0
+        capped_budget.pool_limit = 1
+        let capped = autocorrect_candidate_pool(mut k, "можегь", capped_budget.clone())
+        assert capped.pool_size == 1
+        assert capped.dropped_cap == capped.dedup_before_cap - 1u64
+
+        let disabled = AutocorrectPoolBudget {
+            shallow_scan: 0
+            deep_scan: 0
+            tier2_scan: 0
+            tier1_limit: 0
+            deep_limit: 0
+            tier2_limit: 0
+            neighbor_limit: 0
+            split_limit: 0
+            pool_limit: 16
+            max_dist: 0
+            tier2_max_dist: 3
+            enable_elongation: false
+            enable_deep: false
+            enable_neighbor: false
+            enable_split: false
+            enable_tier2: false
+            max_elapsed_us: 0
+        }
+        let empty = autocorrect_candidate_pool(mut k, "можегь", disabled)
+        assert empty.pool_size == 0 && empty.candidates.len() == 0
+    }
+}
+
+test "pool candidate filtering preserves count zero and user word behavior" {
+    let d = kb.dictionary.load_text(.Ru, "тест\t0\nальфа\t1\n")
+    assert candidate_in_dict(d, "тест", "тест", 10, false) is .None
+    assert candidate_in_dict(d, "альфа", "альфа", 10, false) is .Some(_)
+    let du = kb.dictionary.load_text(.Ru, "альфа\t1\n")
+    let _uid = du.add_user_word("слово", kb.dictionary.USER_MANUAL_WEIGHT, .None)
+    assert candidate_in_dict(du, "Слово", "слово", 10, false) is .Some(_)
+    let zero_len = pool_test_repeat_cp(1072u32, 36u64)
+    assert kb.text.char_count(zero_len) == 36
+}
+
+test "generator audit classifies max dist length gate split and policy separately" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", pool_test_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let short = autocorrect_generator_audit(mut k, "веч", "вечером")
+        assert short.in_dict && short.bucket_found
+        assert short.length_gate_ok && !short.max_dist_ok
+        assert short.miss_reason == "max_dist"
+        assert short.split_scope == "below_min_len"
+        assert !short.generated_production && short.decision_reason == "not_generated"
+
+        let long_typed = pool_test_repeat_cp(1072u32, 36u64)
+        let long_audit = autocorrect_generator_audit(mut k, long_typed, "вечером")
+        assert long_audit.in_dict && !long_audit.length_gate_ok
+        assert long_audit.miss_reason == "length_gate"
+
+        let split_audit = autocorrect_generator_audit(mut k, "вечеромвечером", "вечером")
+        assert split_audit.in_dict && split_audit.split_scope == "common_halves"
+        assert split_audit.split_reason == "single_token_only"
+        assert short.decision_subtype == "not_generated"
+    }
+}
+
+test "opt-in candidate pool path works in both scoring modes with debug logs and release silence" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", pool_test_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 8192)
+        k.autocorrect_pool = true
+        k.editor.set_text("можегь")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text != "можегь"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=pool_search")
+        assert log.contains("pool_size=")
+        assert log.contains("pool_limit=16")
+        assert log.contains("dedup_before_cap=")
+        assert log.contains("raw_added=")
+        assert log.contains("dedup_replaced=")
+        assert log.contains("dedup_kept=")
+        assert log.contains("dropped_by_cap=")
+        assert log.contains("shallow_hits=")
+        assert log.contains("deep_hits=")
+        assert log.contains("shallow_scan=3000")
+        assert log.contains("deep_scan=12000")
+        assert log.contains("tier2_scan=4000")
+        assert log.contains("cap_hit=")
+        assert log.contains("time_budget_hit=")
+        assert log.contains("elapsed_us=")
+        assert log.contains("max_elapsed_us=25000")
+        assert log.contains("pool_used=true")
+        assert !log.contains("decisions")
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("stage=\"pool\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.pool_search count=")
+        assert metrics.contains("metric name=autocorrect.pool_elapsed_us")
+        assert metrics.contains("metric name=autocorrect.pool_size")
+
+        k.autocorrect_scoring = .Unified
+        k.editor.set_text("можегь")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let unified_log = k.log.drain_text()
+        assert unified_log.contains("src=autocorrect ev=pool_search")
+        assert unified_log.contains("pool_used=true")
+
+        let off = kb.keyboard.load("data/public", pool_test_settings())?
+        kb.keyboard.set_language(mut off, .Ru)
+        kb.keyboard.set_incognito(mut off, true)
+        off.autocorrect_pool = true
+        off.editor.set_text("можегь")
+        assert kb.keyboard.commit_current_word(mut off)
+        assert off.editor.text != "можегь"
+        assert off.log.pending() == 0
+        assert off.log.metrics_snapshot().is_empty()
+    }
+}

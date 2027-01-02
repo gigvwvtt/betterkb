@@ -1,0 +1,960 @@
+namespace kb.keyboard
+
+// Bounded unified autocorrect candidate pool plus a report-only generator
+// audit. The default autocorrect path keeps its staged search; the opt-in pool
+// collects elongation, bounded spatial shallow/deep, neighbor, split and
+// tier-2 candidates under explicit budgets, deduplicates by word keeping the
+// cheapest candidate with the strongest evidence on cost ties, sorts in a
+// deterministic evidence order and emits a bounded debug summary.
+
+pub const AUTOCORRECT_POOL_SHALLOW_SCAN: u64 = SPATIAL_SCAN_LIMIT
+pub const AUTOCORRECT_POOL_DEEP_SCAN: u64 = AUTOCORRECT_DEEP_SCAN_LIMIT
+pub const AUTOCORRECT_POOL_TIER2_SCAN: u64 = AUTOCORRECT_TIER2_SCAN_LIMIT
+pub const AUTOCORRECT_POOL_TIER1_LIMIT: u64 = 12
+pub const AUTOCORRECT_POOL_DEEP_LIMIT: u64 = 12
+pub const AUTOCORRECT_POOL_TIER2_LIMIT: u64 = 12
+pub const AUTOCORRECT_POOL_NEIGHBOR_LIMIT: u64 = 12
+pub const AUTOCORRECT_POOL_SPLIT_LIMIT: u64 = AUTOCORRECT_SPLIT_MAX_CANDIDATES
+pub const AUTOCORRECT_POOL_FINAL_LIMIT: u64 = 16
+pub const AUTOCORRECT_POOL_TIER2_MAX_DIST: u64 = 3
+pub const AUTOCORRECT_POOL_MAX_ELAPSED_US: u64 = 25000
+pub const AUTOCORRECT_POOL_AUDIT_EXTENDED_SCAN: u64 = AUTOCORRECT_PROBE_SCAN_LIMIT
+pub const AUTOCORRECT_POOL_AUDIT_EXTENDED_LIMIT: u64 = AUTOCORRECT_PROBE_CANDIDATE_LIMIT
+
+pub struct AutocorrectPoolBudget {
+    pub shallow_scan: u64
+    pub deep_scan: u64
+    pub tier2_scan: u64
+    pub tier1_limit: u64
+    pub deep_limit: u64
+    pub tier2_limit: u64
+    pub neighbor_limit: u64
+    pub split_limit: u64
+    pub pool_limit: u64
+    pub max_dist: u64
+    pub tier2_max_dist: u64
+    pub enable_elongation: bool
+    pub enable_deep: bool
+    pub enable_neighbor: bool
+    pub enable_split: bool
+    pub enable_tier2: bool
+    pub max_elapsed_us: u64
+}
+
+pub struct AutocorrectPoolResult {
+    pub candidates: Vec<CorrectCandidate>
+    pub pool_size: u64
+    pub dedup_before_cap: u64
+    pub raw_added: u64
+    pub dedup_replaced: u64
+    pub dedup_kept: u64
+    pub dropped_cap: u64
+    pub elongation_hits: u64
+    pub shallow_hits: u64
+    pub deep_hits: u64
+    pub neighbor_hits: u64
+    pub split_hits: u64
+    pub tier2_hits: u64
+    pub shallow_capped: bool
+    pub deep_capped: bool
+    pub neighbor_capped: bool
+    pub split_capped: bool
+    pub tier2_capped: bool
+    pub any_cap_hit: bool
+    pub time_budget_hit: bool
+    pub elapsed_us: u64
+    pub pool_limit: u64
+    pub shallow_scan: u64
+    pub deep_scan: u64
+    pub tier2_scan: u64
+    pub max_elapsed_us: u64
+}
+
+pub struct AutocorrectGeneratorAudit {
+    pub in_dict: bool
+    pub target_user: bool
+    pub entry_count: u64
+    pub rare_only: bool
+    pub target_has_yo: bool
+    pub typed_has_yo: bool
+    pub yo_fold_equiv: bool
+    pub matched_via_yo: bool
+    pub typed_len: u64
+    pub target_len: u64
+    pub plain_edits: u64
+    pub max_dist: u64
+    pub max_dist_ok: bool
+    pub length_gate_ok: bool
+    pub bucket_found: bool
+    pub bucket_pos: u64
+    pub bucket_scope: str
+    pub in_elongation: bool
+    pub in_tier1_shallow: bool
+    pub in_tier1_deep: bool
+    pub in_tier1_extended: bool
+    pub in_tier1_cap64: bool
+    pub in_neighbor: bool
+    pub in_split: bool
+    pub in_tier2: bool
+    pub in_tier2_extended: bool
+    pub in_tier2_cap64: bool
+    pub in_pool: bool
+    pub pool_rank: u64
+    pub pool_size: u64
+    pub pool_elapsed_us: u64
+    pub target_cost: u64
+    pub target_stage: str
+    pub generated_production: bool
+    pub generated_pool: bool
+    pub generated_extended: bool
+    pub miss_reason: str
+    pub elongation_reason: str
+    pub tier1_shallow_reason: str
+    pub tier1_deep_reason: str
+    pub tier1_extended_reason: str
+    pub neighbor_reason: str
+    pub neighbor_scope: str
+    pub split_reason: str
+    pub split_scope: str
+    pub tier2_reason: str
+    pub tier2_extended_reason: str
+    pub tier2_scope: str
+    pub decision_reason: str
+    pub decision_subtype: str
+}
+
+fn pool_empty_result(budget: AutocorrectPoolBudget) -> AutocorrectPoolResult {
+    AutocorrectPoolResult {
+        candidates: []
+        pool_size: 0
+        dedup_before_cap: 0
+        raw_added: 0
+        dedup_replaced: 0
+        dedup_kept: 0
+        dropped_cap: 0
+        elongation_hits: 0
+        shallow_hits: 0
+        deep_hits: 0
+        neighbor_hits: 0
+        split_hits: 0
+        tier2_hits: 0
+        shallow_capped: false
+        deep_capped: false
+        neighbor_capped: false
+        split_capped: false
+        tier2_capped: false
+        any_cap_hit: false
+        time_budget_hit: false
+        elapsed_us: 0
+        pool_limit: budget.pool_limit
+        shallow_scan: budget.shallow_scan
+        deep_scan: budget.deep_scan
+        tier2_scan: budget.tier2_scan
+        max_elapsed_us: budget.max_elapsed_us
+    }
+}
+
+pub fn default_autocorrect_pool_budget() -> AutocorrectPoolBudget {
+    AutocorrectPoolBudget {
+        shallow_scan: AUTOCORRECT_POOL_SHALLOW_SCAN
+        deep_scan: AUTOCORRECT_POOL_DEEP_SCAN
+        tier2_scan: AUTOCORRECT_POOL_TIER2_SCAN
+        tier1_limit: AUTOCORRECT_POOL_TIER1_LIMIT
+        deep_limit: AUTOCORRECT_POOL_DEEP_LIMIT
+        tier2_limit: AUTOCORRECT_POOL_TIER2_LIMIT
+        neighbor_limit: AUTOCORRECT_POOL_NEIGHBOR_LIMIT
+        split_limit: AUTOCORRECT_POOL_SPLIT_LIMIT
+        pool_limit: AUTOCORRECT_POOL_FINAL_LIMIT
+        max_dist: 0
+        tier2_max_dist: AUTOCORRECT_POOL_TIER2_MAX_DIST
+        enable_elongation: true
+        enable_deep: true
+        enable_neighbor: true
+        enable_split: true
+        enable_tier2: true
+        max_elapsed_us: AUTOCORRECT_POOL_MAX_ELAPSED_US
+    }
+}
+
+fn pool_candidate_better(new_c: CorrectCandidate, old_c: CorrectCandidate) -> bool {
+    if new_c.cost != old_c.cost {
+        return new_c.cost < old_c.cost
+    }
+    if new_c.rank_score != old_c.rank_score {
+        return new_c.rank_score > old_c.rank_score
+    }
+    if new_c.log_freq != old_c.log_freq {
+        return new_c.log_freq > old_c.log_freq
+    }
+    if new_c.count != old_c.count {
+        return new_c.count > old_c.count
+    }
+    if new_c.user != old_c.user {
+        return new_c.user
+    }
+    false
+}
+
+fn pool_merge_stage(mut out: Vec<CorrectCandidate>, incoming: Vec<CorrectCandidate>) -> (u64, u64, u64) {
+    let added: u64 = 0
+    let replaced: u64 = 0
+    let kept: u64 = 0
+    for c in incoming {
+        let found: Option<u64> = .None
+        let i: u64 = 0
+        while i < out.len() {
+            if out[i].lc == c.lc {
+                found = .Some(i)
+                break
+            }
+            i += 1
+        }
+        match found {
+            .Some(idx) => {
+                if pool_candidate_better(c.clone(), out[idx].clone()) {
+                    out[idx] = c.clone()
+                    replaced += 1
+                } else {
+                    kept += 1
+                }
+            }
+            .None => {
+                out.push(c.clone())
+                added += 1
+            }
+        }
+    }
+    (added, replaced, kept)
+}
+
+fn pool_sort_candidates(mut out: Vec<CorrectCandidate>) {
+    out.sort_by { a, b =>
+        if a.cost != b.cost {
+            if a.cost < b.cost { .Less } else { .Greater }
+        } else if a.rank_score != b.rank_score {
+            if a.rank_score > b.rank_score { .Less } else { .Greater }
+        } else if a.log_freq != b.log_freq {
+            if a.log_freq > b.log_freq { .Less } else { .Greater }
+        } else if a.count != b.count {
+            if a.count > b.count { .Less } else { .Greater }
+        } else if a.user != b.user {
+            if a.user { .Less } else { .Greater }
+        } else if a.lc < b.lc {
+            .Less
+        } else if a.lc > b.lc {
+            .Greater
+        } else if a.word < b.word {
+            .Less
+        } else if a.word > b.word {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+}
+
+fn pool_collect_spatial_stage(mut k: Keyboard, lc: str, max_results: u64, max_dist: u64, scan_limit: u64) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    if max_results == 0 || scan_limit == 0 || lc.is_empty() {
+        return out
+    }
+    for pair in spatial_suggest_cached(mut k, lc, max_results, max_dist, scan_limit) {
+        let pair_lc = kb.text.lower(pair.0)
+        match candidate_for(k, pair.0, pair_lc, pair.1, false) {
+            .Some(c) => add_candidate(mut out, c)
+            .None => {}
+        }
+    }
+    out
+}
+
+fn pool_collect_neighbors(mut k: Keyboard, lc: str, max_results: u64) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    let len = kb.text.char_count(lc)
+    if max_results == 0 || len < AUTOCORRECT_NEIGHBOR_MIN_LEN || has_triple_run(lc) {
+        return out
+    }
+    for pair in spatial_neighbors_cached(mut k, lc, max_results) {
+        let pair_lc = kb.text.lower(pair.0)
+        if pair_lc == lc {
+            continue
+        }
+        match candidate_for(k, pair.0, pair_lc, pair.1, false) {
+            .Some(c) => {
+                c.neighbor = true
+                add_candidate(mut out, c)
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+fn pool_collect_split(k: Keyboard, lc: str, max_results: u64) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    if max_results == 0 {
+        return out
+    }
+    for c in autocorrect_split_candidates(k, lc) {
+        if out.len() >= max_results {
+            break
+        }
+        add_candidate(mut out, c)
+    }
+    out
+}
+
+fn pool_budget_exceeded(start_ns: u64, budget: AutocorrectPoolBudget) -> bool {
+    if budget.max_elapsed_us == 0 {
+        return false
+    }
+    let elapsed_us = (std.perf.now_ns() - start_ns) / 1000u64
+    elapsed_us >= budget.max_elapsed_us
+}
+
+/// Bounded unified candidate pool with explicit per-stage scan and candidate
+/// budgets. Deduplicates by lowercase word, keeps the cheaper candidate and
+/// prefers stronger dictionary evidence on equal cost, sorts deterministically
+/// and applies an optional emergency elapsed-time cutoff between stages.
+pub fn autocorrect_candidate_pool(mut k: Keyboard, lc: str, budget: AutocorrectPoolBudget) -> AutocorrectPoolResult {
+    let result = pool_empty_result(budget.clone())
+    let t0 = std.perf.now_ns()
+    if lc.is_empty() {
+        return result
+    }
+    let typed_len = kb.text.char_count(lc)
+    let max_dist = if budget.max_dist > 0 {
+        budget.max_dist
+    } else {
+        autocorrect_max_dist(typed_len)
+    }
+    let out: Vec<CorrectCandidate> = []
+    let mut_added: u64 = 0
+    let mut_replaced: u64 = 0
+    let mut_kept: u64 = 0
+    let mut_time_hit = false
+
+    if budget.enable_elongation && !mut_time_hit {
+        if pool_budget_exceeded(t0, budget) {
+            mut_time_hit = true
+        } else {
+            let stage = elongation_candidates(mut k, lc)
+            result.elongation_hits = stage.len()
+            let merged = pool_merge_stage(mut out, stage)
+            mut_added += merged.0
+            mut_replaced += merged.1
+            mut_kept += merged.2
+        }
+    }
+
+    if !mut_time_hit && budget.tier1_limit > 0 && budget.shallow_scan > 0 {
+        if pool_budget_exceeded(t0, budget) {
+            mut_time_hit = true
+        } else {
+            let stage = pool_collect_spatial_stage(mut k, lc, budget.tier1_limit, max_dist, budget.shallow_scan)
+            result.shallow_hits = stage.len()
+            if stage.len() >= budget.tier1_limit {
+                result.shallow_capped = true
+            }
+            let merged = pool_merge_stage(mut out, stage)
+            mut_added += merged.0
+            mut_replaced += merged.1
+            mut_kept += merged.2
+        }
+    }
+
+    if !mut_time_hit && budget.enable_deep && budget.deep_limit > 0 && budget.deep_scan > 0
+            && autocorrect_feature_enabled(k.tuning.features, .DeepScan) {
+        if pool_budget_exceeded(t0, budget) {
+            mut_time_hit = true
+        } else {
+            let stage = pool_collect_spatial_stage(mut k, lc, budget.deep_limit, max_dist, budget.deep_scan)
+            result.deep_hits = stage.len()
+            if stage.len() >= budget.deep_limit {
+                result.deep_capped = true
+            }
+            let merged = pool_merge_stage(mut out, stage)
+            mut_added += merged.0
+            mut_replaced += merged.1
+            mut_kept += merged.2
+        }
+    }
+
+    if !mut_time_hit && budget.enable_neighbor && budget.neighbor_limit > 0 {
+        if pool_budget_exceeded(t0, budget) {
+            mut_time_hit = true
+        } else {
+            let stage = pool_collect_neighbors(mut k, lc, budget.neighbor_limit)
+            result.neighbor_hits = stage.len()
+            if stage.len() >= budget.neighbor_limit {
+                result.neighbor_capped = true
+            }
+            let merged = pool_merge_stage(mut out, stage)
+            mut_added += merged.0
+            mut_replaced += merged.1
+            mut_kept += merged.2
+        }
+    }
+
+    if !mut_time_hit && budget.enable_split && budget.split_limit > 0 && k.lang == .Ru {
+        if pool_budget_exceeded(t0, budget) {
+            mut_time_hit = true
+        } else {
+            let stage = pool_collect_split(k, lc, budget.split_limit)
+            result.split_hits = stage.len()
+            if stage.len() >= budget.split_limit {
+                result.split_capped = true
+            }
+            let merged = pool_merge_stage(mut out, stage)
+            mut_added += merged.0
+            mut_replaced += merged.1
+            mut_kept += merged.2
+        }
+    }
+
+    if !mut_time_hit && budget.enable_tier2 && budget.tier2_limit > 0 && budget.tier2_scan > 0
+            && typed_len >= AUTOCORRECT_WIDE_MIN_LEN {
+        if pool_budget_exceeded(t0, budget) {
+            mut_time_hit = true
+        } else {
+            let stage = pool_collect_spatial_stage(mut k, lc, budget.tier2_limit, budget.tier2_max_dist, budget.tier2_scan)
+            result.tier2_hits = stage.len()
+            if stage.len() >= budget.tier2_limit {
+                result.tier2_capped = true
+            }
+            let merged = pool_merge_stage(mut out, stage)
+            mut_added += merged.0
+            mut_replaced += merged.1
+            mut_kept += merged.2
+        }
+    }
+
+    pool_sort_candidates(mut out)
+    let before_cap = out.len()
+    if budget.pool_limit > 0 && out.len() > budget.pool_limit {
+        out.truncate(budget.pool_limit)
+    }
+    let elapsed_us = (std.perf.now_ns() - t0) / 1000u64
+    result.candidates = out.clone()
+    result.pool_size = out.len()
+    result.dedup_before_cap = before_cap
+    result.raw_added = mut_added
+    result.dedup_replaced = mut_replaced
+    result.dedup_kept = mut_kept
+    result.dropped_cap = before_cap - out.len()
+    result.any_cap_hit = result.shallow_capped || result.deep_capped
+        || result.neighbor_capped || result.split_capped || result.tier2_capped
+    result.time_budget_hit = mut_time_hit
+    result.elapsed_us = elapsed_us
+    result
+}
+
+/// Debug-only bounded summary of one pool generation. Emits stage hit and cap
+/// counts, dedup/kept counts, elapsed time and selected pool size; release and
+/// debug-off runs return before formatting and leave metrics untouched.
+pub fn log_autocorrect_pool_search(mut k: Keyboard, typed: str, r: AutocorrectPoolResult) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("typed", typed),
+        kb.logging.uint("pool_size", r.pool_size),
+        kb.logging.uint("pool_limit", r.pool_limit),
+        kb.logging.uint("dedup_before_cap", r.dedup_before_cap),
+        kb.logging.uint("raw_added", r.raw_added),
+        kb.logging.uint("dedup_replaced", r.dedup_replaced),
+        kb.logging.uint("dedup_kept", r.dedup_kept),
+        kb.logging.uint("dropped_by_cap", r.dropped_cap),
+        kb.logging.uint("elongation_hits", r.elongation_hits),
+        kb.logging.uint("shallow_hits", r.shallow_hits),
+        kb.logging.uint("deep_hits", r.deep_hits),
+        kb.logging.uint("neighbor_hits", r.neighbor_hits),
+        kb.logging.uint("split_hits", r.split_hits),
+        kb.logging.uint("tier2_hits", r.tier2_hits),
+        kb.logging.uint("shallow_scan", r.shallow_scan),
+        kb.logging.uint("deep_scan", r.deep_scan),
+        kb.logging.uint("tier2_scan", r.tier2_scan),
+        kb.logging.flag("shallow_capped", r.shallow_capped),
+        kb.logging.flag("deep_capped", r.deep_capped),
+        kb.logging.flag("neighbor_capped", r.neighbor_capped),
+        kb.logging.flag("split_capped", r.split_capped),
+        kb.logging.flag("tier2_capped", r.tier2_capped),
+        kb.logging.flag("cap_hit", r.any_cap_hit || r.dropped_cap > 0),
+        kb.logging.uint("max_elapsed_us", r.max_elapsed_us),
+        kb.logging.flag("time_budget_hit", r.time_budget_hit),
+        kb.logging.uint("elapsed_us", r.elapsed_us),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "pool_search", fields);
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.pool_search")
+    if r.any_cap_hit || r.dropped_cap > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.pool_search.cap_hit")
+    }
+    if r.time_budget_hit {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.pool_search.time_budget_hit")
+    }
+    kb.logging.Log.metrics_observe(mut k.log, "autocorrect.pool_elapsed_us", r.elapsed_us)
+    kb.logging.Log.metrics_observe(mut k.log, "autocorrect.pool_size", r.pool_size)
+}
+
+fn audit_match(c: CorrectCandidate, target_lc: str, display_lc: str) -> bool {
+    c.lc == target_lc || c.lc == display_lc || c.word == target_lc || c.word == display_lc
+}
+
+fn audit_find(candidates: Vec<CorrectCandidate>, target_lc: str, display_lc: str) -> Option<CorrectCandidate> {
+    for c in candidates {
+        if audit_match(c.clone(), target_lc, display_lc) {
+            return .Some(c.clone())
+        }
+    }
+    .None
+}
+
+fn audit_pool_find(candidates: Vec<CorrectCandidate>, target_lc: str, display_lc: str) -> (bool, u64, Option<CorrectCandidate>) {
+    let i: u64 = 0
+    while i < candidates.len() {
+        if audit_match(candidates[i].clone(), target_lc, display_lc) {
+            return (true, i + 1u64, .Some(candidates[i].clone()))
+        }
+        i += 1
+    }
+    (false, 0u64, .None)
+}
+
+fn audit_bucket_scope(found: bool, pos: u64) -> str {
+    if !found {
+        "not_indexed"
+    } else if pos < 3000u64 {
+        "lt3000"
+    } else if pos < 6000u64 {
+        "3000_5999"
+    } else if pos < 12000u64 {
+        "6000_11999"
+    } else if pos < 32000u64 {
+        "12000_31999"
+    } else {
+        "ge32000"
+    }
+}
+
+fn audit_scan_reason(present: bool, eligible: bool, bucket_found: bool, bucket_pos: u64, scan_limit: u64, delta_ok: bool, length_ok: bool, cap64_present: bool) -> str {
+    if present {
+        return "match"
+    }
+    if !eligible {
+        return "target_filtered"
+    }
+    if !length_ok {
+        return "length_gate"
+    }
+    if !delta_ok {
+        return "max_dist"
+    }
+    if !bucket_found {
+        return "not_indexed"
+    }
+    if bucket_pos >= scan_limit {
+        return "scan_limit_rank"
+    }
+    if cap64_present {
+        return "candidate_cap"
+    }
+    "not_generated"
+}
+
+/// Report-only candidate-generator audit for one target-present fixture pair.
+/// Replays bounded production stage scopes and a residual extended scope,
+/// records the target's bucket position, cost, pool rank and per-stage miss
+/// reasons, and separates generation from downstream policy acceptance. It
+/// returns structure only and never emits raw text.
+pub fn autocorrect_generator_audit(mut k: Keyboard, typed_lc: str, target_lc: str) -> AutocorrectGeneratorAudit {
+    let audit = AutocorrectGeneratorAudit {
+        in_dict: false
+        target_user: false
+        entry_count: 0
+        rare_only: false
+        target_has_yo: target_lc.contains("ё")
+        typed_has_yo: typed_lc.contains("ё")
+        yo_fold_equiv: false
+        matched_via_yo: false
+        typed_len: kb.text.char_count(typed_lc)
+        target_len: kb.text.char_count(target_lc)
+        plain_edits: 0
+        max_dist: 0
+        max_dist_ok: false
+        length_gate_ok: false
+        bucket_found: false
+        bucket_pos: 0
+        bucket_scope: "not_indexed"
+        in_elongation: false
+        in_tier1_shallow: false
+        in_tier1_deep: false
+        in_tier1_extended: false
+        in_tier1_cap64: false
+        in_neighbor: false
+        in_split: false
+        in_tier2: false
+        in_tier2_extended: false
+        in_tier2_cap64: false
+        in_pool: false
+        pool_rank: 0
+        pool_size: 0
+        pool_elapsed_us: 0
+        target_cost: 0
+        target_stage: "none"
+        generated_production: false
+        generated_pool: false
+        generated_extended: false
+        miss_reason: "target_absent"
+        elongation_reason: "no_triple_run"
+        tier1_shallow_reason: "not_generated"
+        tier1_deep_reason: "not_generated"
+        tier1_extended_reason: "not_generated"
+        neighbor_reason: "not_generated"
+        neighbor_scope: "below_min_len"
+        split_reason: "not_generated"
+        split_scope: "not_generated"
+        tier2_reason: "not_generated"
+        tier2_extended_reason: "not_generated"
+        tier2_scope: "not_generated"
+        decision_reason: "not_generated"
+        decision_subtype: "not_generated"
+    }
+    let d = match k.lang {
+        .Ru => k.ru_dict,
+        .En => k.en_dict,
+    }
+    let id = match d.lookup(target_lc.clone()) {
+        .Some(v) => v
+        .None => return audit
+    }
+    audit.in_dict = true
+    audit.target_user = d.entry_user(id)
+    audit.entry_count = d.entry_count(id)
+    audit.rare_only = d.entry_rare_only(id)
+    let display_lc = kb.text.lower(d.display_of_id(id))
+    audit.yo_fold_equiv = target_lc.clone().replace("ё", "е") == typed_lc.clone().replace("ё", "е")
+    audit.max_dist = autocorrect_max_dist(audit.typed_len)
+    let delta = if audit.target_len > audit.typed_len {
+        audit.target_len - audit.typed_len
+    } else {
+        audit.typed_len - audit.target_len
+    }
+    audit.max_dist_ok = delta <= audit.max_dist
+    audit.length_gate_ok = audit.typed_len < SPATIAL_MAX_CHARS && audit.target_len < SPATIAL_MAX_CHARS
+    audit.plain_edits = plain_edit_count(typed_lc.clone(), target_lc.clone())
+
+    let bucket_total: u64 = if audit.target_len < d.by_len_count() {
+        d.by_len_len(audit.target_len)
+    } else {
+        0u64
+    }
+    let pos: u64 = 0
+    while pos < bucket_total {
+        if d.by_len_at(audit.target_len, pos).to_u64() == id {
+            audit.bucket_found = true
+            audit.bucket_pos = pos
+            break
+        }
+        pos += 1
+    }
+    audit.bucket_scope = audit_bucket_scope(audit.bucket_found, audit.bucket_pos)
+    let eligible = (!audit.rare_only && audit.entry_count > 0) || audit.target_user
+    let spatial_eligible = eligible && audit.length_gate_ok && audit.max_dist_ok
+    let tier2_delta_ok = delta <= AUTOCORRECT_POOL_TIER2_MAX_DIST
+    let tier2_eligible = spatial_eligible && audit.target_len >= AUTOCORRECT_WIDE_MIN_LEN
+
+    let elong = elongation_candidates(mut k, typed_lc.clone())
+    match audit_find(elong, target_lc.clone(), display_lc.clone()) {
+        .Some(c) => {
+            audit.in_elongation = true
+            audit.target_cost = c.cost
+            audit.target_stage = "elongation"
+            audit.elongation_reason = "match"
+        }
+        .None => {
+            audit.elongation_reason = if has_triple_run(typed_lc.clone()) { "collapsed_miss" } else { "no_triple_run" }
+        }
+    }
+
+    // Production tier-1 shallow scope.
+    let shallow_ok = spatial_eligible && audit.bucket_found
+    if shallow_ok && audit.bucket_pos < SPATIAL_SCAN_LIMIT {
+        let list12 = pool_collect_spatial_stage(mut k, typed_lc.clone(), AUTOCORRECT_POOL_TIER1_LIMIT, audit.max_dist, SPATIAL_SCAN_LIMIT)
+        match audit_find(list12, target_lc.clone(), display_lc.clone()) {
+            .Some(c) => {
+                audit.in_tier1_shallow = true
+                if audit.target_stage == "none" || c.cost < audit.target_cost {
+                    audit.target_cost = c.cost
+                    audit.target_stage = "tier1_shallow"
+                }
+                audit.tier1_shallow_reason = "match"
+            }
+            .None => {
+                let list64 = pool_collect_spatial_stage(mut k, typed_lc.clone(), AUTOCORRECT_POOL_AUDIT_EXTENDED_LIMIT, audit.max_dist, SPATIAL_SCAN_LIMIT)
+                let cap_found = match audit_find(list64, target_lc.clone(), display_lc.clone()) {
+                    .Some(c) => {
+                        audit.in_tier1_cap64 = true
+                        audit.matched_via_yo = audit.matched_via_yo || c.lc != target_lc || c.word != target_lc
+                        true
+                    }
+                    .None => false,
+                }
+                audit.tier1_shallow_reason = audit_scan_reason(false, eligible, audit.bucket_found, audit.bucket_pos, SPATIAL_SCAN_LIMIT, audit.max_dist_ok, audit.length_gate_ok, cap_found)
+            }
+        }
+    } else {
+        audit.tier1_shallow_reason = audit_scan_reason(false, eligible, audit.bucket_found, audit.bucket_pos, SPATIAL_SCAN_LIMIT, audit.max_dist_ok, audit.length_gate_ok, false)
+    }
+
+    // Production tier-1 deep scope (cap 12000, candidate limit 12).
+    if shallow_ok && audit.bucket_pos < AUTOCORRECT_DEEP_SCAN_LIMIT {
+        let list12 = pool_collect_spatial_stage(mut k, typed_lc.clone(), AUTOCORRECT_POOL_DEEP_LIMIT, audit.max_dist, AUTOCORRECT_DEEP_SCAN_LIMIT)
+        match audit_find(list12, target_lc.clone(), display_lc.clone()) {
+            .Some(c) => {
+                audit.in_tier1_deep = true
+                if audit.target_stage == "none" || c.cost < audit.target_cost {
+                    audit.target_cost = c.cost
+                    audit.target_stage = "tier1_deep"
+                }
+                audit.tier1_deep_reason = "match"
+                audit.tier1_extended_reason = "match"
+            }
+            .None => {
+                let list64 = pool_collect_spatial_stage(mut k, typed_lc.clone(), AUTOCORRECT_POOL_AUDIT_EXTENDED_LIMIT, audit.max_dist, AUTOCORRECT_DEEP_SCAN_LIMIT)
+                let cap_found = match audit_find(list64, target_lc.clone(), display_lc.clone()) {
+                    .Some(c) => {
+                        audit.in_tier1_cap64 = true
+                        audit.matched_via_yo = audit.matched_via_yo || c.lc != target_lc || c.word != target_lc
+                        true
+                    }
+                    .None => false,
+                }
+                audit.tier1_deep_reason = audit_scan_reason(false, eligible, audit.bucket_found, audit.bucket_pos, AUTOCORRECT_DEEP_SCAN_LIMIT, audit.max_dist_ok, audit.length_gate_ok, cap_found)
+            }
+        }
+    } else {
+        audit.tier1_deep_reason = audit_scan_reason(false, eligible, audit.bucket_found, audit.bucket_pos, AUTOCORRECT_DEEP_SCAN_LIMIT, audit.max_dist_ok, audit.length_gate_ok, false)
+    }
+
+    // Neighbor scope.
+    if audit.typed_len < AUTOCORRECT_NEIGHBOR_MIN_LEN {
+        audit.neighbor_scope = "below_min_len"
+    } else if has_triple_run(typed_lc.clone()) {
+        audit.neighbor_scope = "triple_run"
+    } else if audit.typed_len != audit.target_len {
+        audit.neighbor_scope = "length_diff"
+    } else if audit.plain_edits != 1u64 {
+        audit.neighbor_scope = "edit_not_1"
+    } else {
+        audit.neighbor_scope = "eligible"
+    }
+    let neighbors = autocorrect_neighbor_candidates(mut k, typed_lc.clone())
+    match audit_find(neighbors, target_lc.clone(), display_lc.clone()) {
+        .Some(c) => {
+            audit.in_neighbor = true
+            if audit.target_stage == "none" || c.cost < audit.target_cost {
+                audit.target_cost = c.cost
+                audit.target_stage = "neighbor"
+            }
+            audit.matched_via_yo = c.lc != target_lc || c.word != target_lc
+            audit.neighbor_reason = "match"
+        }
+        .None => {
+            if !eligible {
+                audit.neighbor_reason = "target_filtered"
+            } else if audit.neighbor_scope == "eligible" {
+                audit.neighbor_reason = "lookup_miss"
+            } else {
+                audit.neighbor_reason = audit.neighbor_scope.clone()
+            }
+        }
+    }
+
+    // Split scope: bounded RU missing-space split requires common halves.
+    if k.lang != .Ru {
+        audit.split_scope = "non_ru"
+    } else if audit.typed_len < AUTOCORRECT_MULTIWORD_MIN_LEN {
+        audit.split_scope = "below_min_len"
+    } else if autocorrect_split_words(k, typed_lc.clone()).len() > 0 {
+        audit.split_scope = "common_halves"
+    } else {
+        audit.split_scope = "no_common_halves"
+    }
+    let splits = autocorrect_split_candidates(k, typed_lc.clone())
+    match audit_find(splits, target_lc.clone(), display_lc.clone()) {
+        .Some(c) => {
+            audit.in_split = true
+            if audit.target_stage == "none" || c.cost < audit.target_cost {
+                audit.target_cost = c.cost
+                audit.target_stage = "split"
+            }
+            audit.split_reason = "match"
+        }
+        .None => {
+            audit.split_reason = if audit.split_scope == "common_halves" { "single_token_only" } else { audit.split_scope.clone() }
+        }
+    }
+
+    // Production tier-2 scope (long words, wider radius).
+    if audit.target_len < AUTOCORRECT_WIDE_MIN_LEN {
+        audit.tier2_scope = "below_min_len"
+    } else if !tier2_delta_ok {
+        audit.tier2_scope = "length_delta_gt3"
+    } else if !spatial_eligible {
+        audit.tier2_scope = "target_filtered"
+    } else {
+        audit.tier2_scope = "eligible"
+    }
+    if tier2_eligible && audit.bucket_found && audit.bucket_pos < AUTOCORRECT_TIER2_SCAN_LIMIT {
+        let list12 = pool_collect_spatial_stage(mut k, typed_lc.clone(), AUTOCORRECT_POOL_TIER2_LIMIT, AUTOCORRECT_POOL_TIER2_MAX_DIST, AUTOCORRECT_TIER2_SCAN_LIMIT)
+        match audit_find(list12, target_lc.clone(), display_lc.clone()) {
+            .Some(c) => {
+                audit.in_tier2 = true
+                if audit.target_stage == "none" || c.cost < audit.target_cost {
+                    audit.target_cost = c.cost
+                    audit.target_stage = "tier2"
+                }
+                audit.matched_via_yo = c.lc != target_lc || c.word != target_lc
+                audit.tier2_reason = "match"
+                audit.tier2_extended_reason = "match"
+                audit.in_tier2_extended = true
+            }
+            .None => {
+                let list64 = pool_collect_spatial_stage(mut k, typed_lc.clone(), AUTOCORRECT_POOL_AUDIT_EXTENDED_LIMIT, AUTOCORRECT_POOL_TIER2_MAX_DIST, AUTOCORRECT_TIER2_SCAN_LIMIT)
+                let cap_found = match audit_find(list64, target_lc.clone(), display_lc.clone()) {
+                    .Some(_) => {
+                        audit.in_tier2_cap64 = true
+                        true
+                    }
+                    .None => false,
+                }
+                audit.tier2_reason = audit_scan_reason(false, eligible, audit.bucket_found, audit.bucket_pos, AUTOCORRECT_TIER2_SCAN_LIMIT, tier2_delta_ok, audit.length_gate_ok, cap_found)
+            }
+        }
+    } else {
+        audit.tier2_reason = audit_scan_reason(false, eligible, audit.bucket_found, audit.bucket_pos, AUTOCORRECT_TIER2_SCAN_LIMIT, tier2_delta_ok, audit.length_gate_ok, false)
+    }
+
+    audit.generated_production = audit.in_elongation || audit.in_tier1_shallow
+        || audit.in_tier1_deep || audit.in_neighbor || audit.in_split || audit.in_tier2
+
+    // Residual extended scan only for targets no production stage reached.
+    if !audit.generated_production && spatial_eligible && audit.bucket_found {
+        if audit.bucket_pos < AUTOCORRECT_POOL_AUDIT_EXTENDED_SCAN {
+            let ext = pool_collect_spatial_stage(mut k, typed_lc.clone(), AUTOCORRECT_POOL_AUDIT_EXTENDED_LIMIT, audit.max_dist, AUTOCORRECT_POOL_AUDIT_EXTENDED_SCAN)
+            match audit_find(ext, target_lc.clone(), display_lc.clone()) {
+                .Some(c) => {
+                    audit.in_tier1_extended = true
+                    audit.tier1_extended_reason = if audit.bucket_pos >= AUTOCORRECT_DEEP_SCAN_LIMIT {
+                        "scan_limit_rank"
+                    } else {
+                        "candidate_cap"
+                    }
+                    if audit.target_stage == "none" || c.cost < audit.target_cost {
+                        audit.target_cost = c.cost
+                        audit.target_stage = "tier1_extended"
+                    }
+                    audit.matched_via_yo = c.lc != target_lc || c.word != target_lc
+                }
+                .None => {
+                    audit.tier1_extended_reason = "search_unreachable"
+                }
+            }
+            if tier2_eligible && !audit.in_tier1_extended {
+                let ext2 = pool_collect_spatial_stage(mut k, typed_lc.clone(), AUTOCORRECT_POOL_AUDIT_EXTENDED_LIMIT, AUTOCORRECT_POOL_TIER2_MAX_DIST, AUTOCORRECT_POOL_AUDIT_EXTENDED_SCAN)
+                match audit_find(ext2, target_lc.clone(), display_lc.clone()) {
+                    .Some(c) => {
+                        audit.in_tier2_extended = true
+                        if audit.target_stage == "none" || c.cost < audit.target_cost {
+                            audit.target_cost = c.cost
+                            audit.target_stage = "tier2_extended"
+                        }
+                        audit.tier2_extended_reason = "match"
+                    }
+                    .None => {}
+                }
+            }
+        } else {
+            audit.tier1_extended_reason = "scan_limit_rank"
+        }
+    } else if audit.generated_production && (audit.in_tier1_shallow || audit.in_tier1_deep) {
+        audit.in_tier1_extended = true
+        audit.tier1_extended_reason = "match"
+    }
+    audit.generated_extended = audit.generated_production || audit.in_tier1_extended || audit.in_tier2_extended
+
+    if audit.generated_production {
+        audit.miss_reason = "generated"
+    } else if !eligible {
+        if audit.rare_only && !audit.target_user {
+            audit.miss_reason = "rare_only"
+        } else {
+            audit.miss_reason = "zero_count"
+        }
+    } else if !audit.length_gate_ok {
+        audit.miss_reason = "length_gate"
+    } else if !audit.max_dist_ok {
+        audit.miss_reason = "max_dist"
+    } else if !audit.bucket_found {
+        audit.miss_reason = "not_indexed"
+    } else if audit.in_tier1_extended {
+        audit.miss_reason = audit.tier1_extended_reason.clone()
+    } else if audit.in_tier2_extended {
+        audit.miss_reason = "tier2_scan_or_cap"
+    } else if audit.bucket_pos >= AUTOCORRECT_POOL_AUDIT_EXTENDED_SCAN {
+        audit.miss_reason = "scan_limit_rank"
+    } else {
+        audit.miss_reason = "search_unreachable"
+    }
+
+    // Bounded unified pool membership and measured cost.
+    let pool = autocorrect_candidate_pool(mut k, typed_lc.clone(), default_autocorrect_pool_budget())
+    audit.pool_size = pool.pool_size
+    audit.pool_elapsed_us = pool.elapsed_us
+    let found_pool = audit_pool_find(pool.candidates, target_lc.clone(), display_lc.clone())
+    audit.in_pool = found_pool.0
+    audit.pool_rank = found_pool.1
+    audit.generated_pool = audit.in_pool
+    match found_pool.2 {
+        .Some(c) => {
+            if audit.target_stage == "none" {
+                audit.target_stage = "pool"
+                audit.target_cost = c.cost
+            } else if audit.target_cost == 0 || c.cost < audit.target_cost {
+                audit.target_cost = c.cost
+            }
+            audit.matched_via_yo = audit.matched_via_yo || c.lc != target_lc || c.word != target_lc
+        }
+        .None => {}
+    }
+
+    let candidate_present = audit.generated_production || audit.in_pool
+    if !candidate_present {
+        audit.decision_reason = "not_generated"
+        audit.decision_subtype = "not_generated"
+    } else {
+        let typed = typed_word(k, typed_lc.clone())
+        let cand = CandidateWord {
+            word: display_lc.clone()
+            lc: target_lc.clone()
+            len: audit.target_len
+            cost: audit.target_cost
+            count: audit.entry_count
+            rank_score: d.entry_rank_score(id)
+            log_freq: d.entry_log_freq(id)
+            user: audit.target_user
+            elongation: audit.in_elongation
+            neighbor: audit.in_neighbor
+            split: audit.in_split
+        }
+        let dec = if typed.known {
+            evaluate_known_candidate_for(typed.clone(), cand.clone(), k.lang)
+        } else {
+            evaluate_unknown_candidate_for(typed.clone(), cand.clone(), k.lang)
+        }
+        audit.decision_reason = keep_reason_name(dec.reason)
+        audit.decision_subtype = probe_decision_subtype(dec.reason, typed, cand)
+    }
+    audit
+}

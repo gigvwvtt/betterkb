@@ -244,7 +244,8 @@ enabled, structured events flow through `kb.logging`:
   `autocorrect.deep_search` and `autocorrect.feature.deep_scan.enabled|disabled`
   count the path. Only emitted at debug level.
 - `src=autocorrect ev=availability` — per-unknown-word candidate stage trace
-  with counts and stage gates only: `lang`, `tier1_hits`, `tier1_gate`, and
+  with counts and stage gates only: `lang`, `tier1_hits`, `tier1_gate`,
+  `pool_used`, `pool_size`, `pool_cap_hit`, and
   `deep`/`split`/`neighbor`/`tier2` each with `*_attempted`, `*_hits` and
   `*_gate`, plus pre-tier-2 attribution `pre_tier2_gate`, `pre_tier2_reason`,
   `pre_tier2_word` and `pre_tier2_count`. When tier-2 finds zero candidates
@@ -252,6 +253,20 @@ enabled, structured events flow through `kb.logging`:
   rather than overwritten with `no_candidate`. Counts are bounded by the
   candidate search limits; debug-only raw fields are bounded to the current
   word and candidate lists and release builds stay silent.
+- `src=autocorrect ev=pool_search` (debug only, release-silent) — bounded
+  opt-in unified candidate pool summary emitted once per pool generation:
+  `lang`, `typed`, selected `pool_size` and `pool_limit`,
+  `dedup_before_cap`, `raw_added`, `dedup_replaced`, `dedup_kept`,
+  `dropped_by_cap`, per-stage hits `elongation_hits`, `shallow_hits`,
+  `deep_hits`, `neighbor_hits`, `split_hits`, `tier2_hits`, scan budgets
+  `shallow_scan`, `deep_scan`, `tier2_scan`, per-stage cap booleans
+  `shallow_capped`, `deep_capped`, `neighbor_capped`, `split_capped`,
+  `tier2_capped`, aggregate `cap_hit`, `max_elapsed_us`, `time_budget_hit`
+  and measured `elapsed_us`. Metrics are `autocorrect.pool_search`,
+  `autocorrect.pool_search.cap_hit`, `autocorrect.pool_search.time_budget_hit`
+  and bounded observations `autocorrect.pool_elapsed_us` and
+  `autocorrect.pool_size`. The event returns before formatting when debug
+  logging is off, and no raw text or timing is written in release builds.
 - `src=autocorrect ev=candidate_trace` (debug only) — one bounded line per
   attempted production candidate in a pick pass (at most 16 per pass) with
   `source` (`tier1`, `deep`, `split`, `neighbor`, `tier2`, `known_rare`),

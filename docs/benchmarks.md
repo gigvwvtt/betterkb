@@ -45,6 +45,7 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `tap_typing_eager_candidates` | ввод `привет` с обновлением после каждого тапа | 100 |
 | `candidate_refresh` | обновление кандидатов для `прив` | 30 |
 | `autocorrect_veerom` | `commit_current_word` для `веером` | 50 |
+| `autocorrect_pool_deep_scan` | `commit_current_word` для `можегь` с opt-in bounded candidate pool (`Keyboard.autocorrect_pool=true`); отчёт `allocs`, `heap_bytes` и `rss_bytes` для сравнения с `autocorrect_deep_scan` | 20 |
 | `swipe_rabota`, `swipe_privet`, `swipe_mama`, `swipe_papa` | идеальная траектория, декодирование и ранжирование | по 10 |
 | `swipe_match_rabota` | только matcher на идеальной траектории `работа` | 10 |
 | `next_word_prediction` | обновление next-word кандидатов после `я ` | 30 |
@@ -64,6 +65,16 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `dictionary_fuzzy_10k`, `dictionary_fuzzy_50k`, `dictionary_fuzzy_full` | fuzzy `пользоватся`, радиус 2, лимит 10k/50k/полный, проверка `пользоваться` | 10 / 5 / 1 |
 | `layout_render` | отрисовка строк RU-раскладки | 500 |
 | `state_serialize` | сериализация состояния клавиатуры | 100 |
+
+Отчётный замер candidate-pool recall и latency идёт в CI check job
+(`Autocorrect candidate pool eval legacy vs opt-in`): четыре прогона
+`eval external --autocorrect-scoring legacy|unified --autocorrect-pool legacy|pool`
+пишут `autocorrect_pool_timing ... eval_external_ms=`, `ext_candidate_pool_eval`
+и `ext_candidate_audit` counts в `autocorrect-pool-eval.log` и job summary.
+`betterkb bench` даёт `autocorrect_deep_scan` против `autocorrect_pool_deep_scan`
+для latency/allocs; значения являются report-only снимком текущего CI run,
+а не постоянным порогом. Default path остаётся legacy, пока paired CI не
+показывает recall gain без роста wrong exposure или latency.
 
 ## Interaction и FFI харнесс
 

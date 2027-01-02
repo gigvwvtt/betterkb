@@ -137,6 +137,17 @@ pub struct ExtWinnerTraceCount {
     pub count: u64,
 }
 
+pub struct ExtGeneratorAuditCount {
+    pub lang: str
+    pub scope: str
+    pub outcome: str
+    pub stage: str
+    pub probe: str
+    pub state: str
+    pub reason: str
+    pub count: u64,
+}
+
 pub struct ExtNegativeCase {
     pub lang: str
     pub category: str
@@ -224,6 +235,14 @@ pub struct ExtContextReport {
     pub untouched_changed: u64
     pub sentences: u64
     pub sha256: str
+    pub audit_counts: Vec<ExtGeneratorAuditCount>
+    pub audit_target_present: u64
+    pub audit_generated_production: u64
+    pub audit_generated_pool: u64
+    pub audit_generated_extended: u64
+    pub audit_pool_cases: u64
+    pub audit_pool_elapsed_us_total: u64
+    pub audit_pool_elapsed_us_max: u64
 }
 
 pub struct ExtKeptAttr {
@@ -452,6 +471,14 @@ pub struct ExtTypoReport {
     pub coverage_counts: Vec<ExtCoverageCount>,
     pub absent_source_counts: Vec<ExtAbsentSourceCount>,
     pub winner_trace_counts: Vec<ExtWinnerTraceCount>,
+    pub audit_counts: Vec<ExtGeneratorAuditCount>,
+    pub audit_target_present: u64,
+    pub audit_generated_production: u64,
+    pub audit_generated_pool: u64,
+    pub audit_generated_extended: u64,
+    pub audit_pool_cases: u64,
+    pub audit_pool_elapsed_us_total: u64,
+    pub audit_pool_elapsed_us_max: u64,
 }
 
 @derive(Copy)
@@ -2465,6 +2492,14 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         coverage_counts: [],
         absent_source_counts: [],
         winner_trace_counts: [],
+        audit_counts: [],
+        audit_target_present: 0,
+        audit_generated_production: 0,
+        audit_generated_pool: 0,
+        audit_generated_extended: 0,
+        audit_pool_cases: 0,
+        audit_pool_elapsed_us_total: 0,
+        audit_pool_elapsed_us_max: 0,
     }
 }
 
@@ -2484,6 +2519,56 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
     report.absent_source_counts = ext_build_absent_source(coverage.clone())
     report.coverage_counts = ext_build_coverage(coverage)
     report.winner_trace_counts = ext_build_winner_trace(attrs)
+    let audit_counts: Map<str, u64> = Map.new()
+    let mut_target_present: u64 = 0
+    let mut_generated_production: u64 = 0
+    let mut_generated_pool: u64 = 0
+    let mut_generated_extended: u64 = 0
+    let mut_pool_elapsed_total: u64 = 0
+    let mut_pool_elapsed_max: u64 = 0
+    let audit_cases = report.fixture.cases.clone()
+    let audit_results = report.results.clone()
+    let ai: u64 = 0
+    while ai < audit_cases.len() && ai < audit_results.len() {
+        let c = audit_cases[ai].clone()
+        let r = audit_results[ai].clone()
+        let typed_lc = kb.text.lower(c.typed.clone())
+        let target_lc = kb.text.lower(c.expected.clone())
+        let audit = kb.keyboard.autocorrect_generator_audit(mut k, typed_lc, target_lc)
+        if audit.in_dict {
+            let outcome = if r.folded == 1u64 {
+                "corrected"
+            } else if r.kept == 1u64 {
+                "kept"
+            } else {
+                "wrong"
+            }
+            ext_audit_accumulate(mut audit_counts, "ru", "typo", outcome, audit.clone())
+            mut_target_present += 1
+            if audit.generated_production {
+                mut_generated_production += 1
+            }
+            if audit.generated_pool {
+                mut_generated_pool += 1
+            }
+            if audit.generated_extended {
+                mut_generated_extended += 1
+            }
+            mut_pool_elapsed_total += audit.pool_elapsed_us
+            if audit.pool_elapsed_us > mut_pool_elapsed_max {
+                mut_pool_elapsed_max = audit.pool_elapsed_us
+            }
+        }
+        ai += 1
+    }
+    report.audit_counts = ext_audit_rows_from_map(audit_counts)
+    report.audit_target_present = mut_target_present
+    report.audit_generated_production = mut_generated_production
+    report.audit_generated_pool = mut_generated_pool
+    report.audit_generated_extended = mut_generated_extended
+    report.audit_pool_cases = mut_target_present
+    report.audit_pool_elapsed_us_total = mut_pool_elapsed_total
+    report.audit_pool_elapsed_us_max = mut_pool_elapsed_max
     report
 }
 
@@ -3043,6 +3128,161 @@ fn ext_build_winner_trace(attrs: Vec<ExtKeptAttr>) -> Vec<ExtWinnerTraceCount> {
     rows
 }
 
+fn ext_audit_add(mut counts: Map<str, u64>, lang: str, scope: str, outcome: str, stage: str, probe: str, state: str, reason: str) {
+    let key = "${lang}\t${scope}\t${outcome}\t${stage}\t${probe}\t${state}\t${reason}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    counts.insert(key, old + 1)
+}
+
+fn ext_audit_presence(ok: bool) -> str {
+    if ok { "present" } else { "absent" }
+}
+
+fn ext_audit_stage(mut counts: Map<str, u64>, lang: str, scope: str, outcome: str, stage: str, probe: str, present: bool, reason: str) {
+    let state = ext_audit_presence(present)
+    let why = if present { "match" } else { reason }
+    ext_audit_add(mut counts, lang, scope, outcome, stage, probe, state, why)
+}
+
+fn ext_audit_cost_state(present: bool, cost: u64) -> str {
+    if !present || cost == 0 {
+        "unavailable"
+    } else if cost <= 6u64 {
+        "le6"
+    } else if cost <= 10u64 {
+        "le10"
+    } else if cost <= 20u64 {
+        "le20"
+    } else if cost <= 30u64 {
+        "le30"
+    } else {
+        "gt30"
+    }
+}
+
+fn ext_audit_rank_state(present: bool, rank: u64) -> str {
+    if !present || rank == 0 {
+        "absent"
+    } else if rank == 1u64 {
+        "rank1"
+    } else if rank <= 4u64 {
+        "rank2_4"
+    } else if rank <= 12u64 {
+        "rank5_12"
+    } else {
+        "rank13plus"
+    }
+}
+
+fn ext_audit_target_count_state(a: kb.keyboard.AutocorrectGeneratorAudit) -> str {
+    if !a.in_dict {
+        "absent"
+    } else if a.target_user {
+        "user"
+    } else if a.entry_count == 0 {
+        "zero_count"
+    } else if a.rare_only {
+        "rare_only"
+    } else {
+        "common"
+    }
+}
+
+fn ext_audit_yo_state(a: kb.keyboard.AutocorrectGeneratorAudit) -> str {
+    if a.yo_fold_equiv {
+        "fold_equiv"
+    } else if a.target_has_yo {
+        "target_yo_only"
+    } else if a.typed_has_yo {
+        "typed_yo_only"
+    } else {
+        "none"
+    }
+}
+
+fn ext_audit_accumulate(mut counts: Map<str, u64>, lang: str, scope: str, outcome: str, a: kb.keyboard.AutocorrectGeneratorAudit) {
+    ext_audit_stage(mut counts, lang, scope, outcome, "elongation", "runs_ge3", a.in_elongation, a.elongation_reason)
+    ext_audit_stage(mut counts, lang, scope, outcome, "tier1", "cap_3000_limit12", a.in_tier1_shallow, a.tier1_shallow_reason)
+    ext_audit_stage(mut counts, lang, scope, outcome, "deep", "cap_12000_limit12", a.in_tier1_deep, a.tier1_deep_reason)
+    ext_audit_stage(mut counts, lang, scope, outcome, "tier1_extended", "cap_32000_limit64", a.in_tier1_extended, a.tier1_extended_reason)
+    ext_audit_stage(mut counts, lang, scope, outcome, "neighbor", "cap_12", a.in_neighbor, a.neighbor_reason)
+    ext_audit_stage(mut counts, lang, scope, outcome, "split", "cap_8_common", a.in_split, a.split_reason)
+    ext_audit_stage(mut counts, lang, scope, outcome, "tier2", "cap_4000_limit12", a.in_tier2, a.tier2_reason)
+    ext_audit_stage(mut counts, lang, scope, outcome, "pool", "bounded_unified", a.in_pool, a.miss_reason)
+    ext_audit_add(mut counts, lang, scope, outcome, "bucket", "position", a.bucket_scope, a.miss_reason)
+    let max_state = if a.max_dist_ok { "ok" } else { "blocked" }
+    ext_audit_add(mut counts, lang, scope, outcome, "scope", "max_dist", max_state, a.miss_reason)
+    let len_state = if a.length_gate_ok { "ok" } else { "blocked" }
+    ext_audit_add(mut counts, lang, scope, outcome, "scope", "length_gate", len_state, a.miss_reason)
+    let edit_state = if a.plain_edits == 0u64 {
+        "0"
+    } else if a.plain_edits == 1u64 {
+        "1"
+    } else if a.plain_edits == 2u64 {
+        "2"
+    } else if a.plain_edits == 3u64 {
+        "3"
+    } else {
+        "ge4"
+    }
+    ext_audit_add(mut counts, lang, scope, outcome, "scope", "plain_edits", edit_state, a.miss_reason)
+    ext_audit_add(mut counts, lang, scope, outcome, "scope", "target_count", ext_audit_target_count_state(a.clone()), a.miss_reason)
+    let yo_reason = if a.matched_via_yo { "matched_via_yo" } else if a.yo_fold_equiv || a.target_has_yo || a.typed_has_yo { "not_yo_match" } else { "no_yo" }
+    ext_audit_add(mut counts, lang, scope, outcome, "scope", "yo", ext_audit_yo_state(a.clone()), yo_reason)
+    ext_audit_add(mut counts, lang, scope, outcome, "scope", "neighbor_scope", a.neighbor_scope, a.neighbor_reason)
+    ext_audit_add(mut counts, lang, scope, outcome, "scope", "split_scope", a.split_scope, a.split_reason)
+    ext_audit_add(mut counts, lang, scope, outcome, "scope", "tier2_scope", a.tier2_scope, a.tier2_reason)
+    let prod_reason = if a.generated_production { a.target_stage } else { a.miss_reason.clone() }
+    ext_audit_add(mut counts, lang, scope, outcome, "generation", "production_union", ext_audit_presence(a.generated_production), prod_reason)
+    let pool_reason = if a.in_pool { a.target_stage } else { a.miss_reason.clone() }
+    ext_audit_add(mut counts, lang, scope, outcome, "generation", "pool", ext_audit_presence(a.generated_pool), pool_reason)
+    let ext_reason = if a.generated_extended {
+        if a.generated_production { "covered_by_production" } else { a.miss_reason.clone() }
+    } else {
+        a.miss_reason.clone()
+    }
+    ext_audit_add(mut counts, lang, scope, outcome, "generation", "extended", ext_audit_presence(a.generated_extended), ext_reason)
+    let cost_present = a.target_cost > 0
+    let cost_state = ext_audit_cost_state(cost_present, a.target_cost)
+    let cost_reason = if cost_present { a.target_stage } else { a.miss_reason.clone() }
+    ext_audit_add(mut counts, lang, scope, outcome, "cost", "target_cost", cost_state, cost_reason)
+    let rank_state = ext_audit_rank_state(a.in_pool, a.pool_rank)
+    let rank_reason = if a.in_pool { "pool_target" } else { a.miss_reason.clone() }
+    ext_audit_add(mut counts, lang, scope, outcome, "order", "pool_rank", rank_state, rank_reason)
+    let policy_state = if a.decision_reason == "not_generated" {
+        "not_generated"
+    } else if a.decision_reason == "accepted" {
+        "accepted"
+    } else {
+        "blocked"
+    }
+    ext_audit_add(mut counts, lang, scope, outcome, "policy", "target_decision", policy_state, a.decision_reason.clone())
+    ext_audit_add(mut counts, lang, scope, outcome, "policy", "target_subtype", a.decision_subtype, a.decision_reason)
+}
+
+fn ext_audit_rows_from_map(counts: Map<str, u64>) -> Vec<ExtGeneratorAuditCount> {
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtGeneratorAuditCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 7 {
+            continue
+        }
+        rows.push(ExtGeneratorAuditCount {
+            lang: parts[0].clone()
+            scope: parts[1].clone()
+            outcome: parts[2].clone()
+            stage: parts[3].clone()
+            probe: parts[4].clone()
+            state: parts[5].clone()
+            reason: parts[6].clone()
+            count: counts.lookup(key) ?? 0
+        })
+    }
+    rows
+}
+
 pub fn ext_typo_line(fixture_path: str, bytes: u64, sha256: str, stats: ExtParseStats, group: ExtTypoGroup) -> str {
     let out = "ext_typo_eval lang=ru"
     out.push(" group=${group.label}")
@@ -3206,6 +3446,14 @@ pub fn ext_typo_winner_trace_line(row: ExtWinnerTraceCount) -> str {
     "ext_typo_winner_trace lang=${row.lang} group=${row.group} outcome=kept target=present probe=${row.probe} bucket=${row.bucket} stage=${row.stage} reason=${row.reason} final_gate=${row.final_gate} count=${row.count}\n"
 }
 
+pub fn ext_candidate_audit_line(row: ExtGeneratorAuditCount) -> str {
+    "ext_candidate_audit lang=${row.lang} scope=${row.scope} outcome=${row.outcome} stage=${row.stage} probe=${row.probe} state=${row.state} reason=${row.reason} count=${row.count}\n"
+}
+
+pub fn ext_candidate_pool_eval_line(lang: str, scope: str, target_present: u64, generated_production: u64, generated_pool: u64, generated_extended: u64, pool_cases: u64, elapsed_total: u64, elapsed_max: u64) -> str {
+    "ext_candidate_pool_eval lang=${lang} scope=${scope} target_present=${target_present} generated_production=${generated_production} generated_pool=${generated_pool} generated_extended=${generated_extended} pool_cases=${pool_cases} pool_elapsed_us_total=${elapsed_total} pool_elapsed_us_max=${elapsed_max}\n"
+}
+
 fn ext_find_scoring_partition(rows: Vec<ExtPartitionCount>) -> ExtPartitionCount {
     for r in rows {
         if r.lang == "ru" && r.group == "all" {
@@ -3251,6 +3499,14 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let coverage_counts = report.coverage_counts.clone()
     let absent_source_counts = report.absent_source_counts.clone()
     let winner_trace_counts = report.winner_trace_counts.clone()
+    let audit_counts = report.audit_counts.clone()
+    let audit_target_present = report.audit_target_present
+    let audit_generated_production = report.audit_generated_production
+    let audit_generated_pool = report.audit_generated_pool
+    let audit_generated_extended = report.audit_generated_extended
+    let audit_pool_cases = report.audit_pool_cases
+    let audit_pool_elapsed_total = report.audit_pool_elapsed_us_total
+    let audit_pool_elapsed_max = report.audit_pool_elapsed_us_max
     for group in report.groups {
         out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
     }
@@ -3287,6 +3543,10 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     for row in winner_trace_counts {
         out.push(ext_typo_winner_trace_line(row))
     }
+    for row in audit_counts {
+        out.push(ext_candidate_audit_line(row))
+    }
+    out.push(ext_candidate_pool_eval_line("ru", "typo", audit_target_present, audit_generated_production, audit_generated_pool, audit_generated_extended, audit_pool_cases, audit_pool_elapsed_total, audit_pool_elapsed_max))
     out
 }
 
@@ -3809,6 +4069,13 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
     let sentences = fixture.sentences
     let sha = fixture.sha256.clone()
     let mut_untouched_changed: u64 = 0
+    let audit_counts: Map<str, u64> = Map.new()
+    let mut_audit_target_present: u64 = 0
+    let mut_audit_generated_production: u64 = 0
+    let mut_audit_generated_pool: u64 = 0
+    let mut_audit_generated_extended: u64 = 0
+    let mut_audit_elapsed_total: u64 = 0
+    let mut_audit_elapsed_max: u64 = 0
     for c in fixture.cases.clone() {
         reset_for_sweep(mut k)
         let built = ext_context_case_text(c)
@@ -3823,9 +4090,37 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
         let expected_lc = kb.text.lower(c.expected_token)
         let exact = if actual == expected_lc { 1u64 } else { 0u64 }
         let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(expected_lc) { 1u64 } else { 0u64 }
+        let kept_flag = if actual == c.typed_token { 1u64 } else { 0u64 }
         if c.negative {
             if actual != c.typed_token {
                 mut_untouched_changed += 1
+            }
+        } else {
+            let typed_lc = kb.text.lower(c.typed_token.clone())
+            let audit = kb.keyboard.autocorrect_generator_audit(mut k, typed_lc, expected_lc.clone())
+            if audit.in_dict {
+                let outcome = if folded == 1u64 {
+                    "corrected"
+                } else if kept_flag == 1u64 {
+                    "kept"
+                } else {
+                    "wrong"
+                }
+                ext_audit_accumulate(mut audit_counts, lang, "context", outcome, audit.clone())
+                mut_audit_target_present += 1
+                if audit.generated_production {
+                    mut_audit_generated_production += 1
+                }
+                if audit.generated_pool {
+                    mut_audit_generated_pool += 1
+                }
+                if audit.generated_extended {
+                    mut_audit_generated_extended += 1
+                }
+                mut_audit_elapsed_total += audit.pool_elapsed_us
+                if audit.pool_elapsed_us > mut_audit_elapsed_max {
+                    mut_audit_elapsed_max = audit.pool_elapsed_us
+                }
             }
         }
         let neg_state = ext_bool_text(c.negative)
@@ -3838,7 +4133,7 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
             negative: c.negative
             folded_correct: folded
             exact: exact
-            kept: if actual == c.typed_token { 1u64 } else { 0u64 }
+            kept: kept_flag
             wrong: if folded == 0u64 && actual != c.typed_token { 1u64 } else { 0u64 }
             untouched_changed: if c.negative && actual != c.typed_token { 1u64 } else { 0u64 }
         })
@@ -3888,13 +4183,33 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
         untouched_changed: mut_untouched_changed
         sentences: sentences
         sha256: sha
+        audit_counts: ext_audit_rows_from_map(audit_counts)
+        audit_target_present: mut_audit_target_present
+        audit_generated_production: mut_audit_generated_production
+        audit_generated_pool: mut_audit_generated_pool
+        audit_generated_extended: mut_audit_generated_extended
+        audit_pool_cases: mut_audit_target_present
+        audit_pool_elapsed_us_total: mut_audit_elapsed_total
+        audit_pool_elapsed_us_max: mut_audit_elapsed_max
     }
 }
 
 pub fn ext_context_report_lines(lang: str, report: ExtContextReport) -> str {
     let out = "ext_context_typo_eval lang=${lang} fixture_sha256=${report.sha256} generator=${EXT_CONTEXT_GENERATOR_VERSION} sentences=${report.sentences} cases=${report.total_cases} typo_cases=${report.typo_cases} untouched_cases=${report.untouched_cases} untouched_changed=${report.untouched_changed}\n"
-    for row in report.counts {
+    for row in report.counts.clone() {
         out.push("ext_context_typo_family lang=${row.lang} family=${row.family} cases=${row.cases} exact=${row.exact} folded_correct=${row.folded_correct} kept=${row.kept} wrong=${row.wrong} untouched_changed=${row.untouched_changed}\n")
     }
+    let audit_counts = report.audit_counts.clone()
+    let audit_target_present = report.audit_target_present
+    let audit_generated_production = report.audit_generated_production
+    let audit_generated_pool = report.audit_generated_pool
+    let audit_generated_extended = report.audit_generated_extended
+    let audit_pool_cases = report.audit_pool_cases
+    let audit_pool_elapsed_total = report.audit_pool_elapsed_us_total
+    let audit_pool_elapsed_max = report.audit_pool_elapsed_us_max
+    for row in audit_counts {
+        out.push(ext_candidate_audit_line(row))
+    }
+    out.push(ext_candidate_pool_eval_line(lang.clone(), "context", audit_target_present, audit_generated_production, audit_generated_pool, audit_generated_extended, audit_pool_cases, audit_pool_elapsed_total, audit_pool_elapsed_max))
     out
 }
