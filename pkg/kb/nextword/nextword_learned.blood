@@ -49,6 +49,7 @@ pub struct Learned {
     pub recent: Map<str, u64>,
     pub capture_old_clock: u64,
     pub capture_old_total: u64,
+    pub after_buckets: Map<str, Vec<str>>,
 }
 
 pub fn new_learned() -> Learned {
@@ -65,6 +66,7 @@ pub fn new_learned() -> Learned {
         recent: Map.new(),
         capture_old_clock: 0,
         capture_old_total: 0,
+        after_buckets: Map.new(),
     }
 }
 
@@ -114,10 +116,16 @@ pub fn Learned.pair_recency(l: Learned, w1: str, w2: str) -> f64 {
 fn derived_denominator(l: Learned, word: str) -> u64 {
     let prefix = "${word} "
     let sum: u64 = 0
-    for k in l.pairs.keys_view() {
-        if k.starts_with(prefix) {
-            sum += l.pairs.lookup(k.clone()) ?? 0
+    match l.after_buckets.get_view_str(prefix) {
+        .Some(bucket) => {
+            let n = bucket.len()
+            let i: u64 = 0
+            while i < n {
+                sum += l.pairs.lookup_str(bucket[i]) ?? 0
+                i += 1
+            }
         }
+        .None => {}
     }
     sum
 }
@@ -153,6 +161,64 @@ fn migrate_legacy(mut l: Learned) {
     }
 }
 
+fn after_bucket_add(mut l: Learned, key: str) {
+    let b: [u8] = key
+    let n = b.len()
+    let i: u64 = 0
+    while i < n {
+        if b[i] == 32u8 {
+            let ctx = key[0..i + 1].clone()
+            l.after_buckets.push_entry(ctx, key.clone())
+        }
+        i += 1
+    }
+}
+
+fn after_bucket_remove_ctx(mut l: Learned, ctx: str, key: str) {
+    match l.after_buckets.index_of_str_opt(ctx) {
+        .Some(ci) => {
+            l.after_buckets.with_value_mut(ci, |mut bucket: Vec<str>| -> () {
+                let j: u64 = 0
+                while j < bucket.len() {
+                    if bucket[j] == key {
+                        let _ = bucket.try_remove(j)
+                    } else {
+                        j += 1
+                    }
+                }
+            })
+            let empty = match l.after_buckets.get_view_str(ctx) {
+                .Some(bucket) => bucket.len() == 0,
+                .None => false,
+            }
+            if empty {
+                let _old = l.after_buckets.remove(ctx)
+            }
+        }
+        .None => {}
+    }
+}
+
+fn after_bucket_remove(mut l: Learned, key: str) {
+    let b: [u8] = key
+    let n = b.len()
+    let i: u64 = 0
+    while i < n {
+        if b[i] == 32u8 {
+            after_bucket_remove_ctx(mut l, key[0..i + 1], key)
+        }
+        i += 1
+    }
+}
+
+pub fn Learned.rebuild_after_index(mut l: Learned) {
+    l.after_buckets.clear()
+    let keys = l.pairs.keys()
+    for k in keys {
+        after_bucket_add(mut l, k)
+    }
+}
+
 fn log_learned_edit(mut l: Learned, kind: u8, key: str, old_existed: bool, old_value: u64) {
     if !l.capture_active {
         return
@@ -168,8 +234,10 @@ fn log_learned_edit(mut l: Learned, kind: u8, key: str, old_existed: bool, old_v
 }
 
 fn set_pair(mut l: Learned, key: str, value: u64) {
+    let existed = false
     match l.pairs.lookup(key.clone()) {
         .Some(old) => {
+            existed = true
             if old == value {
                 return
             }
@@ -183,9 +251,13 @@ fn set_pair(mut l: Learned, key: str, value: u64) {
         }
     }
     if value == 0 {
+        after_bucket_remove(mut l, key)
         let _old = l.pairs.remove(key)
     } else {
         l.pairs.insert(key.clone(), value)
+        if !existed {
+            after_bucket_add(mut l, key)
+        }
     }
 }
 
@@ -274,9 +346,16 @@ fn edit_entry(l: Learned, kind: u8, key: str) -> (bool, u64) {
 
 fn apply_entry(mut l: Learned, kind: u8, key: str, existed: bool, value: u64) {
     if kind == EDIT_PAIR {
+        let had = l.pairs.contains_str(key)
         if existed {
             l.pairs.insert(key.clone(), value)
+            if !had {
+                after_bucket_add(mut l, key)
+            }
         } else {
+            if had {
+                after_bucket_remove(mut l, key)
+            }
             let _old = l.pairs.remove(key)
         }
     } else if kind == EDIT_DENOM {
@@ -597,13 +676,20 @@ pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
 pub fn Learned.after(l: Learned, word: str) -> Vec<str> {
     let prefix = "${word} "
     let items: Vec<(u64, str)> = []
-    for k in l.pairs.keys_view() {
-        if k.starts_with(prefix) {
-            let cnt = l.count(k)
-            if cnt >= LEARN_SHOWN_FROM {
-                items.push((cnt, k[prefix.len()..].clone()))
+    match l.after_buckets.get_view_str(prefix) {
+        .Some(bucket) => {
+            let n = bucket.len()
+            let i: u64 = 0
+            while i < n {
+                let key = bucket[i]
+                let cnt = l.pairs.lookup_str(key) ?? 0
+                if cnt >= LEARN_SHOWN_FROM {
+                    items.push((cnt, key[prefix.len()..].clone()))
+                }
+                i += 1
             }
         }
+        .None => {}
     }
     items.sort_by { a, b =>
         if a.0 != b.0 {
