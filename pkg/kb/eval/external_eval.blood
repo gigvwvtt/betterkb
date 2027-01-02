@@ -1717,13 +1717,13 @@ fn ext_partition_add(mut row: ExtPartitionCount, r: ExtTypoResult) {
     }
 }
 
-fn ext_partition_row_for(lang: str, group: str, results: Vec<ExtTypoResult>) -> ExtPartitionCount {
+fn ext_partition_row_for(lang: str, group: str, results: [ExtTypoResult]) -> ExtPartitionCount {
     let row = ext_partition_zero(lang, group)
     for r in results {
         if r.lang != lang {
             continue
         }
-        if !ext_result_in_group(group.clone(), r.clone()) {
+        if !ext_result_in_group(group, r) {
             continue
         }
         ext_partition_add(mut row, r)
@@ -1756,7 +1756,7 @@ fn ext_build_partition(results: Vec<ExtTypoResult>) -> Vec<ExtPartitionCount> {
         }
         let lang = parts[0].clone()
         let group = parts[1].clone()
-        rows.push(ext_partition_row_for(lang, group, results.clone()))
+        rows.push(ext_partition_row_for(lang, group, results.view_of()))
     }
     rows
 }
@@ -1775,11 +1775,11 @@ fn ext_build_pipeline_counts(results: Vec<ExtTypoResult>) -> Vec<ExtPipelineCoun
     let counts: Map<str, u64> = Map.new()
     let labels: Vec<str> = ["all", "kind:spelling", "kind:yo"]
     for label in labels {
-        for r in results.clone() {
-            if !ext_result_in_group(label.clone(), r.clone()) {
+        for r in results.view_of() {
+            if !ext_result_in_group(label, r) {
                 continue
             }
-            let outcome = ext_pipeline_outcome(r.clone())
+            let outcome = ext_pipeline_outcome(r)
             let target = if r.target_present { "present" } else { "absent" }
             let key = "${r.lang}\t${label}\t${outcome}\t${target}\t${r.pipeline}\t${r.stage}\t${r.gate}"
             let old: u64 = counts.lookup(key.clone()) ?? 0
