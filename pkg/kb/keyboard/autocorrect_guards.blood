@@ -150,9 +150,9 @@ fn phrase_next_word_check(k: Keyboard, context_before: str, cand_lc: str) -> (bo
     }
 }
 
-pub fn phrase_candidate_guard(k: Keyboard, typed_lc: str, cand_lc: str, context_before: str) -> KeepReason {
+pub fn phrase_candidate_guard_detail(k: Keyboard, typed_lc: str, cand_lc: str, context_before: str) -> (KeepReason, str) {
     if !is_multiword(cand_lc) {
-        return .Acceptable
+        return (.Acceptable, "single_word")
     }
     let strong_split = strong_ru_common_split(k, typed_lc, cand_lc)
     let check = phrase_next_word_check(k, context_before, cand_lc)
@@ -164,9 +164,15 @@ pub fn phrase_candidate_guard(k: Keyboard, typed_lc: str, cand_lc: str, context_
         next_word_ok: if strong_split { true } else { check.1 }
         lang: k.lang
     }
-    match phrase_guard(input) {
-        .Acceptable => .Acceptable,
-        .RussianSplit => if strong_split { .Acceptable } else { .PhraseGuarded },
-        _ => .PhraseGuarded,
+    let result = phrase_guard(input)
+    match result {
+        .Acceptable => (.Acceptable, "acceptable"),
+        .RussianSplit => if strong_split { (.Acceptable, "strong_split") } else { (.PhraseGuarded, "russian_split") },
+        _ => (.PhraseGuarded, phrase_guard_decision_name(result)),
     }
+}
+
+pub fn phrase_candidate_guard(k: Keyboard, typed_lc: str, cand_lc: str, context_before: str) -> KeepReason {
+    let detail = phrase_candidate_guard_detail(k, typed_lc, cand_lc, context_before)
+    detail.0
 }

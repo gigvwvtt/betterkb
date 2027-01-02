@@ -1,0 +1,309 @@
+namespace kb.keyboard
+
+// Bounded, debug-only decision attribution for autocorrect gates, guards,
+// candidate generation and scoring branches. Metric names carry only finite
+// family/decision codes; raw typed/candidate/context text never enters a
+// metric name or a new debug event field.
+
+pub fn gate_obs_enabled(k: Keyboard) -> bool {
+    kb.logging.Log.wants(k.log, .Debug)
+}
+
+pub fn gate_record_metric(mut k: Keyboard, family: str, decision: str) {
+    if !gate_obs_enabled(k) {
+        return
+    }
+    if family.is_empty() || decision.is_empty() {
+        return
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.gate.${family}.${decision}")
+}
+
+pub fn decision_family_name(stage: str) -> str {
+    if stage == "shape_guard" || stage == "shape_morph_guard" {
+        "shape"
+    } else if stage == "empty" {
+        "precheck_empty"
+    } else if stage == "user_kept" {
+        "user_fixed"
+    } else if stage == "typo_guard" {
+        "typo_guard"
+    } else if stage == "url_or_path" {
+        "url_or_path"
+    } else if stage == "spatial_gate" {
+        "spatial"
+    } else if stage == "known_guard" || stage == "known_keep" || stage == "known_rare" {
+        "known_guard"
+    } else if stage == "learned_choice" {
+        "learned_choice"
+    } else if stage == "morph_early" || stage == "morph_post_candidate" || stage == "morph_no_candidate" {
+        "morphology"
+    } else if stage == "tier1" {
+        "candidate"
+    } else if stage == "deep" {
+        "deep"
+    } else if stage == "split" {
+        "split"
+    } else if stage == "neighbor" {
+        "neighbor"
+    } else if stage == "tier2" {
+        "tier2"
+    } else if stage == "pool" {
+        "pool"
+    } else if stage == "unified" {
+        "unified"
+    } else if stage == "context_resolved" {
+        "context"
+    } else if stage == "policy_reject" || stage == "policy" {
+        "policy"
+    } else if stage == "feature_disabled" {
+        "feature"
+    } else if stage == "no_candidate" {
+        "generation"
+    } else if stage == "deferred" {
+        "deferred"
+    } else {
+        "other"
+    }
+}
+
+pub struct GateDetail {
+    pub decision: str
+    pub value: f64
+    pub limit: f64
+    pub has_limit: bool
+}
+
+fn gate_detail(decision: str, value: f64, limit: f64, has_limit: bool) -> GateDetail {
+    GateDetail {
+        decision: decision
+        value: value
+        limit: limit
+        has_limit: has_limit
+    }
+}
+
+fn detail_neighbor_eligible(cand: CandidateWord, typed: TypedWord) -> bool {
+    cand.neighbor && !cand.split
+        && typed.len == cand.len
+        && kb.text.char_count(cand.lc) == typed.len
+        && plain_edit_count(typed.lc.clone(), cand.lc.clone()) == 1
+}
+
+fn detail_rank_floor(cand: CandidateWord, typed: TypedWord) -> f64 {
+    let mut_out = AUTOCORRECT_RANK_FLOOR
+    if detail_neighbor_eligible(cand.clone(), typed.clone()) {
+        mut_out = AUTOCORRECT_NEIGHBOR_RANK_FLOOR
+    } else if cand.split {
+        if cand.cost == AUTOCORRECT_COST_SPLIT_BOUNDARY {
+            mut_out = AUTOCORRECT_SPLIT_BOUNDARY_RANK_FLOOR
+        } else {
+            mut_out = AUTOCORRECT_SPLIT_CLEAN_RANK_FLOOR
+        }
+    }
+    mut_out
+}
+
+fn detail_freq_floor(cand: CandidateWord, typed: TypedWord) -> f64 {
+    let mut_out = AUTOCORRECT_LOG_FREQ_FLOOR
+    if detail_neighbor_eligible(cand.clone(), typed.clone()) {
+        mut_out = AUTOCORRECT_NEIGHBOR_LOG_FREQ_FLOOR
+    } else if cand.split {
+        if cand.cost == AUTOCORRECT_COST_SPLIT_BOUNDARY {
+            mut_out = AUTOCORRECT_SPLIT_BOUNDARY_LOG_FREQ_FLOOR
+        } else {
+            mut_out = AUTOCORRECT_SPLIT_CLEAN_LOG_FREQ_FLOOR
+        }
+    }
+    mut_out
+}
+
+fn detail_rank_subtype(cand: CandidateWord, typed: TypedWord) -> str {
+    if cand.count == 0 {
+        "rank_zero"
+    } else if detail_neighbor_eligible(cand.clone(), typed.clone()) {
+        "rank_neighbor"
+    } else if cand.split {
+        if cand.cost == AUTOCORRECT_COST_SPLIT_BOUNDARY {
+            "rank_split_boundary"
+        } else {
+            "rank_split_clean"
+        }
+    } else {
+        "rank_plain"
+    }
+}
+
+fn detail_freq_subtype(cand: CandidateWord, typed: TypedWord) -> str {
+    if detail_neighbor_eligible(cand.clone(), typed.clone()) {
+        "freq_neighbor"
+    } else if cand.split {
+        if cand.cost == AUTOCORRECT_COST_SPLIT_BOUNDARY {
+            "freq_split_boundary"
+        } else {
+            "freq_split_clean"
+        }
+    } else {
+        "freq_plain"
+    }
+}
+
+pub fn policy_decision_detail(typed: TypedWord, cand: CandidateWord, reason: KeepReason, lang: kb.lang.Lang, cfg: CalibrationConfig) -> GateDetail {
+    match reason {
+        .Acceptable => gate_detail("accepted", 0.0, 0.0, false)
+        .LengthDiff => gate_detail("length_diff", typed.len.to_f64(), cand.len.to_f64(), true)
+        .CostLimit => {
+            let max_cost = max_weighted_cost(typed.len)
+            if cand.cost > max_cost {
+                gate_detail("cost_limit_weighted", cand.cost.to_f64(), max_cost.to_f64(), true)
+            } else {
+                gate_detail("cost_limit_known", cand.cost.to_f64(), SPATIAL_NORMAL_COST.to_f64(), true)
+            }
+        }
+        .CandidateRank => {
+            let floor = detail_rank_floor(cand.clone(), typed.clone())
+            gate_detail(detail_rank_subtype(cand.clone(), typed.clone()), cand.rank_score, floor, true)
+        }
+        .CandidateFrequency => {
+            let floor = detail_freq_floor(cand.clone(), typed.clone())
+            let subtype = detail_freq_subtype(cand.clone(), typed.clone())
+            gate_detail(subtype, cand.log_freq, floor, true)
+        }
+        .DistantEdits => {
+            if !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
+                gate_detail("distant_edits_short", cand.cost.to_f64(), SPATIAL_NORMAL_COST.to_f64(), true)
+            } else {
+                let edits = plain_edit_count(typed.lc.clone(), cand.lc.clone())
+                gate_detail("distant_edits_avg", cand.cost.to_f64(), edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST, true)
+            }
+        }
+        .WeakEvidence => {
+            let f = calibration_features(lang, typed, cand)
+            gate_detail("weak_evidence", f.evidence, evidence_floor(cfg, f), true)
+        }
+        .LowConfidence => {
+            let f = calibration_features(lang, typed, cand)
+            gate_detail("low_confidence", f.confidence, confidence_floor(cfg, f), true)
+        }
+        .KnownValid => gate_detail("known_valid", 0.0, 0.0, false)
+        .KnownShortKept => gate_detail("known_short_kept", typed.len.to_f64(), AUTOCORRECT_KNOWN_SHORT_KEEP_LEN.to_f64(), true)
+        .KnownWeakKept => gate_detail("known_weak_kept", typed.log_freq, AUTOCORRECT_LOG_FREQ_FLOOR, true)
+        .KnownRareKept => gate_detail("known_rare_kept", cand.count.to_f64(), typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO).to_f64(), true)
+        _ => gate_detail(keep_reason_name(reason), 0.0, 0.0, false)
+    }
+}
+
+pub fn unified_hard_decision_detail(typed: TypedWord, cand: CandidateWord, reason: KeepReason) -> GateDetail {
+    match reason {
+        .Acceptable => gate_detail("accepted", 0.0, 0.0, false)
+        .LengthDiff => gate_detail("length_diff", typed.len.to_f64(), cand.len.to_f64(), true)
+        .CostLimit => {
+            let max_cost = max_weighted_cost(typed.len)
+            if cand.cost > max_cost {
+                gate_detail("cost_limit_weighted", cand.cost.to_f64(), max_cost.to_f64(), true)
+            } else {
+                gate_detail("cost_limit_known", cand.cost.to_f64(), SPATIAL_NORMAL_COST.to_f64(), true)
+            }
+        }
+        .KnownValid => gate_detail("known_valid", 0.0, 0.0, false)
+        .KnownShortKept => gate_detail("known_short_kept", typed.len.to_f64(), AUTOCORRECT_KNOWN_SHORT_KEEP_LEN.to_f64(), true)
+        .KnownWeakKept => gate_detail("known_weak_kept", typed.log_freq, AUTOCORRECT_LOG_FREQ_FLOOR, true)
+        .KnownRareKept => gate_detail("known_rare_kept", cand.count.to_f64(), typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO).to_f64(), true)
+        .DistantEdits => {
+            if !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
+                gate_detail("distant_edits_short", cand.cost.to_f64(), SPATIAL_NORMAL_COST.to_f64(), true)
+            } else {
+                let edits = plain_edit_count(typed.lc.clone(), cand.lc.clone())
+                gate_detail("distant_edits_avg", cand.cost.to_f64(), edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST, true)
+            }
+        }
+        _ => gate_detail(keep_reason_name(reason), 0.0, 0.0, false)
+    }
+}
+
+pub fn spatial_gate_decision_rule(k: Keyboard, gate: SpatialGateEval) -> str {
+    if !k.spatial_gate_enabled || k.word_tap_x.is_empty() || k.word_tap_y.is_empty() {
+        return "bypass"
+    }
+    if !gate.allowed {
+        if !gate.raw_allowed {
+            return "raw_block"
+        }
+        if gate.geometry_used {
+            return "geometry_block"
+        }
+        if gate.noise_habits_used {
+            return "habits_block"
+        }
+        if gate.active {
+            return "bias_block"
+        }
+        return "adapt_block"
+    }
+    if !gate.raw_allowed {
+        if gate.noise_habits_used {
+            return "habits_saved"
+        }
+        if gate.geometry_used {
+            return "geometry_saved"
+        }
+        if gate.active {
+            return "bias_saved"
+        }
+        return "adapt_saved"
+    }
+    if gate.geometry_envelope {
+        return "geometry_envelope"
+    }
+    if gate.geometry_used {
+        return "geometry_applied"
+    }
+    if gate.noise_habits_used {
+        return "habits_applied"
+    }
+    if gate.active {
+        return "bias_applied"
+    }
+    "raw_allow"
+}
+
+pub fn log_spatial_gate_block(mut k: Keyboard, gate: SpatialGateEval, rule: str) {
+    if !gate_obs_enabled(k) {
+        return
+    }
+    log_event(mut k, .Debug, "autocorrect", "spatial_gate", [
+        kb.logging.text("gate", "spatial_gate"),
+        kb.logging.text("decision", rule),
+        kb.logging.flag("raw_allowed", gate.raw_allowed),
+        kb.logging.flag("allowed", gate.allowed),
+        kb.logging.flag("bias_active", gate.active),
+        kb.logging.flag("geometry_enabled", gate.geometry_enabled),
+        kb.logging.flag("geometry_used", gate.geometry_used),
+        kb.logging.flag("geometry_envelope", gate.geometry_envelope),
+        kb.logging.flag("habits_enabled", gate.noise_habits_enabled),
+        kb.logging.flag("habits_used", gate.noise_habits_used),
+        kb.logging.uint("samples", gate.samples),
+        kb.logging.text("lang", k.lang.code()),
+    ])
+}
+
+pub fn known_kept_decision(reason: KeepReason) -> str {
+    match reason {
+        .KnownShortKept => "short"
+        .KnownWeakKept => "weak"
+        .KnownRareKept => "rare"
+        .KnownValid => "valid"
+        .CostLimit => "cost"
+        _ => "policy_other"
+    }
+}
+
+pub fn evidence_guard_decision(reason: str) -> str {
+    if reason == "short_oov_keep" || reason == "noctx_distant_plain" || reason == "context_pass" || reason == "known_skip" || reason == "non_plain_skip" || reason == "pass" {
+        reason
+    } else if reason == "off" || reason.is_empty() {
+        "off"
+    } else {
+        "other"
+    }
+}

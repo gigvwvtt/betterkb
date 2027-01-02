@@ -4,7 +4,7 @@ namespace kb.logging
 /// seam. Disabled metrics return after one boolean check. `Metrics` is
 /// single-owner like `Log`; Android access is serialized through the engine box
 /// and the Android logging package holds its own thread-safe mirror.
-pub const DEFAULT_METRICS_CAPACITY: u64 = 256
+pub const DEFAULT_METRICS_CAPACITY: u64 = 512
 
 pub struct Metric {
     pub name: str,
