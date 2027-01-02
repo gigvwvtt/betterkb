@@ -223,7 +223,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 .None => 0,
             }
             if !known && !context_before.trim().is_empty() && accepted.len() >= 2 {
-                let entries: Vec<str> = [typed_lc]
+                let entries: Vec<str> = [typed_lc.clone()]
                 let selected_pos: u64 = 0
                 let ai: u64 = 0
                 while ai < accepted.len() {

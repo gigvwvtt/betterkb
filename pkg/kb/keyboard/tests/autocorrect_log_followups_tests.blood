@@ -24,7 +24,7 @@ fn lf_push_u32_be(mut b: std.bytes.Bytes, v: u64) {
 }
 
 fn lf_push_word(mut b: std.bytes.Bytes, word: str) {
-    lf_push_u16_be(mut b, word.len().to_u64())
+    lf_push_u16_be(mut b, word.len())
     b.push_str(word)
 }
 
