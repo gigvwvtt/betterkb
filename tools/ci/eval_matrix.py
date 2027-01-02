@@ -1768,7 +1768,7 @@ def build_output_rows(
 
 def _svg_header(width: int, height: int, title: str) -> str:
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'<svg width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" role="img" aria-label="{xml_escape(title)}">'
         f'<rect width="{width}" height="{height}" fill="#ffffff"/>'
         f'<text x="16" y="24" font-family="system-ui,sans-serif" font-size="16" font-weight="600" fill="#111827">{xml_escape(title)}</text>'
