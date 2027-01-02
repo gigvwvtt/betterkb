@@ -1,0 +1,213 @@
+namespace kb.keyboard
+
+// Regressions for three owner-reported autocorrect log follow-ups:
+// - блять must stay typed instead of becoming быть;
+// - побрльше must reach the low-rank same-length neighbor побольше;
+// - иы resolves to ты only when next-word context strongly supports it.
+
+fn lf_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn lf_push_u16_be(mut b: std.bytes.Bytes, v: u64) {
+    b.push_byte(((v >> 8u64) & 0xFFu64).to_u8())
+    b.push_byte((v & 0xFFu64).to_u8())
+}
+
+fn lf_push_u32_be(mut b: std.bytes.Bytes, v: u64) {
+    b.push_byte(((v >> 24u64) & 0xFFu64).to_u8())
+    b.push_byte(((v >> 16u64) & 0xFFu64).to_u8())
+    b.push_byte(((v >> 8u64) & 0xFFu64).to_u8())
+    b.push_byte((v & 0xFFu64).to_u8())
+}
+
+fn lf_push_word(mut b: std.bytes.Bytes, word: str) {
+    lf_push_u16_be(mut b, word.len())
+    b.push_str(word)
+}
+
+/// Tiny RNW2 model: words <s>, я, ты, мы; one bigram я -> ты.
+fn lf_context_model() -> Option<kb.nextword.NextModel> {
+    let b = std.bytes.Bytes.new()
+    for ch in "RNW2".chars() {
+        b.push_byte(ch.to_u8())
+    }
+    lf_push_u32_be(mut b, 4u64)
+    lf_push_word(mut b, "<s>")
+    lf_push_word(mut b, "я")
+    lf_push_word(mut b, "ты")
+    lf_push_word(mut b, "мы")
+    lf_push_u32_be(mut b, 1u64)
+    lf_push_u16_be(mut b, 1u64)
+    b.push_byte(1u8)
+    lf_push_u16_be(mut b, 2u64)
+    lf_push_u32_be(mut b, 0u64)
+    lf_push_u32_be(mut b, 0u64)
+    kb.nextword.parse(std.bytes.Bytes.into_vec(move b))
+}
+
+fn lf_install_context_model(mut k: Keyboard) {
+    match lf_context_model() {
+        .Some(model) => {
+            k.ru_next = kb.nextword.next_words(.Some(model))
+        }
+        .None => {}
+    }
+}
+
+test "short length edit guard keeps multi-edit short OOV tokens" {
+    assert short_length_edit_guard("блять", "быть", false) == .ShortLengthEdit
+    assert keep_reason_name(.ShortLengthEdit) == "short_length_edit"
+    assert short_length_edit_guard("блять", "быть", true) == .Acceptable
+    assert short_length_edit_guard("превет", "привет", false) == .Acceptable
+    assert short_length_edit_guard("дажк", "даже", false) == .Acceptable
+    assert short_length_edit_guard("ктото", "кто-то", false) == .Acceptable
+    assert short_length_edit_guard("зделать", "сделать", false) == .Acceptable
+    assert short_length_edit_guard("преветт", "привет", false) == .Acceptable
+}
+
+test "logged follow-up блять stays typed with gate metric and recall" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", lf_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+
+        k.editor.set_text("блять")
+        let changed = kb.keyboard.commit_current_word(mut k)
+        assert !changed
+        assert k.editor.text == "блять"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("typed=\"блять\"")
+        assert log.contains("accepted=false")
+        assert log.contains("gate=\"short_length_edit\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.guard.short_length_edit count=1")
+
+        k.editor.set_text("дажк")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "даже"
+        k.editor.set_text("удивлкние")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "удивление"
+
+        let mini = kb.keyboard.load("fixtures/mini", lf_settings())?
+        kb.keyboard.set_language(mut mini, .Ru)
+        kb.keyboard.set_incognito(mut mini, true)
+        mini.editor.set_text("превет")
+        assert kb.keyboard.commit_current_word(mut mini)
+        assert mini.editor.text == "привет"
+    }
+}
+
+test "logged follow-up побрльше reaches low-rank same-length neighbor" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", lf_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+
+        k.editor.set_text("побрльше")
+        let changed = kb.keyboard.commit_current_word(mut k)
+        assert changed
+        assert k.editor.text == "побольше"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=neighbor_search")
+        assert log.contains("typed=\"побрльше\"")
+        assert log.contains("cand=\"побольше\"")
+        assert log.contains("accepted=true")
+        assert log.contains("gate=\"same_length_neighbor\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.neighbor_search count=1")
+        assert metrics.contains("metric name=autocorrect.neighbor_search.accepted count=1")
+
+        kb.keyboard.set_language(mut k, .En)
+        k.editor.set_text("comput")
+        let changed_en = kb.keyboard.commit_current_word(mut k)
+        assert !changed_en
+        assert k.editor.text == "comput"
+        let en_log = k.log.drain_text()
+        assert en_log.contains("src=autocorrect ev=neighbor_search")
+        assert en_log.contains("accepted=false")
+    }
+}
+
+test "logged follow-up иы uses next-word context only when supported" {
+    provide { std.sys.Host } {
+        let k0 = kb.keyboard.load("data/public", lf_settings())?
+        k0.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k0, .Ru)
+        kb.keyboard.set_incognito(mut k0, true)
+        kb.keyboard.enable_log(mut k0, .Debug, 2048)
+        k0.editor.set_text("иы")
+        let changed0 = kb.keyboard.commit_current_word(mut k0)
+        assert !changed0
+        assert k0.editor.text == "иы"
+        let log0 = k0.log.drain_text()
+        assert log0.contains("typed=\"иы\"")
+        assert log0.contains("accepted=false")
+        assert log0.contains("gate=\"rival_margin\"")
+
+        let k1 = kb.keyboard.load("data/public", lf_settings())?
+        k1.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k1, .Ru)
+        kb.keyboard.set_incognito(mut k1, true)
+        lf_install_context_model(mut k1)
+        assert k1.ru_next.model is .Some(_)
+        kb.keyboard.enable_log(mut k1, .Debug, 4096)
+        k1.editor.set_text("я иы")
+        let changed1 = kb.keyboard.commit_current_word(mut k1)
+        assert changed1
+        assert k1.editor.text == "я ты"
+        let log1 = k1.log.drain_text()
+        assert log1.contains("src=autocorrect ev=context_resolution")
+        assert log1.contains("original=\"мы\"")
+        assert log1.contains("cand=\"ты\"")
+        assert log1.contains("gate=\"context_resolved\"")
+        assert log1.contains("src=row_rules ev=decision")
+        assert log1.contains("rule=\"context-choice\"")
+        assert k1.log.metrics_snapshot().contains("metric name=autocorrect.context_resolution count=1")
+
+        let k2 = kb.keyboard.load("data/public", lf_settings())?
+        k2.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.set_incognito(mut k2, true)
+        lf_install_context_model(mut k2)
+        kb.keyboard.enable_log(mut k2, .Debug, 2048)
+        k2.editor.set_text("дом иы")
+        let changed2 = kb.keyboard.commit_current_word(mut k2)
+        assert !changed2
+        assert k2.editor.text == "дом иы"
+        let log2 = k2.log.drain_text()
+        assert !log2.contains("ev=context_resolution")
+        assert log2.contains("accepted=false")
+        assert log2.contains("gate=\"rival_margin\"")
+    }
+}
+
+test "autocorrect follow-up branches stay silent when debug logging is off" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", lf_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        lf_install_context_model(mut k)
+
+        k.editor.set_text("блять")
+        assert !kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "блять"
+        k.editor.set_text("побрльше")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "побольше"
+        k.editor.set_text("я иы")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "я ты"
+        assert k.log.pending() == 0
+        assert k.log.metrics_snapshot().is_empty()
+    }
+}

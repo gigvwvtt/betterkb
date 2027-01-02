@@ -496,6 +496,110 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
     out
 }
 
+priv fn spatial_neighbor_add(mut found: Vec<(u64, u64, str)>, d: kb.dictionary.Dict, variant: str, cost: u64) {
+    let id = match d.lookup(variant) {
+        .Some(v) => v
+        .None => return
+    }
+    if d.entry_rare_only(id) && !d.entry_user(id) {
+        return
+    }
+    let count = d.entry_count(id)
+    if count == 0 && !d.entry_user(id) {
+        return
+    }
+    let word = d.display_of_id(id)
+    for f in found {
+        if f.2 == word {
+            return
+        }
+    }
+    found.push((cost, count, word))
+}
+
+/// Same-length one-substitution/one-transposition dictionary lookup. The
+/// frequency-ranked length buckets only scan a bounded prefix per commit, so
+/// a low-rank intended word one key away can sit below the scan limit
+/// (побрльше -> побольше). Generating the exact variants and looking them up
+/// reaches those words without changing scan limits or accepting length edits.
+fn spatial_neighbor_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, max: u64, ru_yo_fold: bool) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    if max == 0 || word.is_empty() {
+        return out
+    }
+    if d.alphabet == "*" || d.n_alpha == 0 || d.n_alpha > 64 {
+        return out
+    }
+    let qlen = kb.text.char_count(word)
+    if qlen <= 1 || qlen >= SPATIAL_MAX_CHARS {
+        return out
+    }
+    let qcs = kb.text.to_chars(word)
+    let alpha = kb.text.to_chars(d.alphabet)
+    let found: Vec<(u64, u64, str)> = []
+    let i: u64 = 0
+    while i < qlen {
+        let orig = qcs[i]
+        let ai: u64 = 0
+        while ai < alpha.len() {
+            let sub = alpha[ai]
+            ai += 1
+            if sub == orig {
+                continue
+            }
+            let a = mat.lookup(orig)
+            let b = mat.lookup(sub)
+            let mut_cost = mat.costs[a * mat.n + b]
+            if ru_yo_fold && d.lang == .Ru
+                    && ((orig == 1077 && sub == 1105) || (orig == 1105 && sub == 1077)) {
+                mut_cost = 0
+            }
+            if mut_cost > SPATIAL_NORMAL_COST {
+                continue
+            }
+            qcs[i] = sub
+            let variant = kb.text.from_chars(qcs.view_of())
+            qcs[i] = orig
+            spatial_neighbor_add(mut found, d, variant, mut_cost)
+        }
+        i += 1
+    }
+    let t: u64 = 0
+    while t + 1 < qlen {
+        let left = qcs[t]
+        let right = qcs[t + 1]
+        if left != right {
+            qcs[t] = right
+            qcs[t + 1] = left
+            let variant = kb.text.from_chars(qcs.view_of())
+            qcs[t] = left
+            qcs[t + 1] = right
+            spatial_neighbor_add(mut found, d, variant, SPATIAL_TRANSPOSE_COST)
+        }
+        t += 1
+    }
+    found.sort_by { a, b =>
+        if a.0 != b.0 {
+            if a.0 < b.0 { .Less } else { .Greater }
+        } else if a.1 != b.1 {
+            if a.1 > b.1 { .Less } else { .Greater }
+        } else if a.2 < b.2 {
+            .Less
+        } else if a.2 > b.2 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    for x in found {
+        if out.len() >= max {
+            break
+        }
+        out.push((x.2.clone(), x.0))
+    }
+    out
+}
+
 fn spatial_suggest_for(k: Keyboard, mat: SpatialMatrix, word: str, max: u64, max_dist: u64, scan_limit: u64) -> Vec<(str, u64)> {
     let ru_yo_fold = autocorrect_feature_enabled(k.tuning.features, .RuYoFold)
     match k.lang {
@@ -519,6 +623,19 @@ pub fn spatial_suggest(k: Keyboard, word: str, max: u64, max_dist: u64, scan_lim
         .En => spatial_matrix(k.en_dict, l),
     }
     spatial_suggest_for(k, mat, word, max, max_dist, scan_limit)
+}
+
+fn spatial_neighbors_cached(mut k: Keyboard, word: str, max: u64) -> Vec<(str, u64)> {
+    ensure_spatial_cache(mut k)
+    let mat = match k.spatial_cache {
+        .Some(c) => c.matrix
+        .None => return []
+    }
+    let ru_yo_fold = autocorrect_feature_enabled(k.tuning.features, .RuYoFold)
+    match k.lang {
+        .Ru => spatial_neighbor_suggest_dict(k.ru_dict, mat, word, max, ru_yo_fold)
+        .En => spatial_neighbor_suggest_dict(k.en_dict, mat, word, max, ru_yo_fold)
+    }
 }
 
 /// Cached variant used by keyboard candidate, autocorrect and previous-word paths.

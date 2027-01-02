@@ -169,7 +169,12 @@ enabled, structured events flow through `kb.logging`:
   `all_caps_abbrev` marks a short all-caps acronym kept by the shape guard
   (metric `autocorrect.guard.all_caps_abbrev`); `proper_like_oov` marks a
   short OOV token whose only candidate is one non-adjacent vowel substitution
-  away, kept as proper-name-like (metric `autocorrect.guard.proper_like_oov`).
+  away, kept as proper-name-like (metric `autocorrect.guard.proper_like_oov`);
+  `short_length_edit` marks a short OOV token (<= 5 letters) kept because the
+  selected candidate both changes length and needs at least two edits
+  (metric `autocorrect.guard.short_length_edit`). `context_resolved` marks an
+  accepted OOV correction whose rival-margin abstention was resolved by strong
+  next-word context.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
@@ -191,6 +196,19 @@ enabled, structured events flow through `kb.logging`:
   `scan_limit=0` and `gate="feature_disabled"`; metrics
   `autocorrect.deep_search` and `autocorrect.feature.deep_scan.enabled|disabled`
   count the path. Only emitted at debug level.
+- `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
+  dictionary neighbor fallback used when tier 1 accepted nothing: `typed`,
+  `hits`, `cand`, `accepted`, and `gate` (`same_length_neighbor`,
+  `no_neighbor`, `neighbor_rejected`); metrics
+  `autocorrect.neighbor_search` and `autocorrect.neighbor_search.accepted`
+  count searches and accepted fallbacks. Silent when logging is off.
+- `src=autocorrect ev=context_resolution` — next-word context resolved an OOV
+  rival-margin abstention: `typed`, `original` (top candidate before context),
+  `cand` (chosen candidate), `accepted_count`, `accepted=true` and
+  `gate="context_resolved"`; metric `autocorrect.context_resolution`. The
+  accepted `ev=decision` line uses `gate="context_resolved"` and the normal
+  `src=row_rules ev=decision rule="context-choice"` line records the row-rule
+  step. Silent when logging is off.
 - `src=autocorrect ev=feature_gate` — debug feature decision for a gated
   mechanic: `feature` (`deep_scan`/`known_weak_kept`/`verb_guard`),
   `enabled`, `gate` (`known_weak_kept`, `morphology_guard`,

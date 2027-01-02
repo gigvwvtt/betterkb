@@ -8,6 +8,7 @@ namespace kb.keyboard
 pub const AUTOCORRECT_TIER2_SCAN_LIMIT: u64 = 4000
 pub const AUTOCORRECT_DEEP_SCAN_LIMIT: u64 = 12000
 pub const AUTOCORRECT_WIDE_MIN_LEN: u64 = 9
+pub const AUTOCORRECT_NEIGHBOR_MIN_LEN: u64 = 5
 const AUTOCORRECT_CANDIDATE_LIMIT: u64 = 12
 
 pub struct CorrectCandidate {
@@ -216,6 +217,29 @@ pub fn autocorrect_tier1(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
 /// intended words without slowing the normal one-edit refresh path.
 pub fn autocorrect_tier1_deep(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
     autocorrect_tier1_with_scan(mut k, lc, AUTOCORRECT_DEEP_SCAN_LIMIT)
+}
+
+/// Bounded same-length one-substitution/transposition dictionary neighbors.
+/// Used only as a fallback when the normal tier-1 scan accepted nothing, so
+/// low-rank intended words below the per-bucket scan cap are reachable without
+/// widening every commit scan or letting length-changing truncations through.
+pub fn autocorrect_neighbor_candidates(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    let len = kb.text.char_count(lc)
+    if len < AUTOCORRECT_NEIGHBOR_MIN_LEN || has_triple_run(lc) {
+        return out
+    }
+    for pair in spatial_neighbors_cached(mut k, lc, AUTOCORRECT_CANDIDATE_LIMIT) {
+        let pair_lc = kb.text.lower(pair.0)
+        if pair_lc == lc {
+            continue
+        }
+        match candidate_for(k, pair.0, pair_lc, pair.1, false) {
+            .Some(c) => add_candidate(mut out, c)
+            .None => {}
+        }
+    }
+    out
 }
 
 pub fn autocorrect_tier2(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
