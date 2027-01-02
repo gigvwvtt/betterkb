@@ -181,9 +181,9 @@ test "opt-in candidate pool path works in both scoring modes with debug logs and
         kb.keyboard.set_incognito(mut k, true)
         kb.keyboard.enable_log(mut k, .Debug, 8192)
         k.autocorrect_pool = true
-        k.editor.set_text("веером")
+        k.editor.set_text("можегь")
         assert kb.keyboard.commit_current_word(mut k)
-        assert k.editor.text == "вечером"
+        assert k.editor.text == "можешь"
         let log = k.log.drain_text()
         assert log.contains("src=autocorrect ev=pool_search")
         assert log.contains("pool_size=")
@@ -212,7 +212,7 @@ test "opt-in candidate pool path works in both scoring modes with debug logs and
         assert metrics.contains("metric name=autocorrect.pool_size")
 
         k.autocorrect_scoring = .Unified
-        k.editor.set_text("веером")
+        k.editor.set_text("можегь")
         let _ = kb.keyboard.commit_current_word(mut k)
         let unified_log = k.log.drain_text()
         assert unified_log.contains("src=autocorrect ev=pool_search")
@@ -222,9 +222,9 @@ test "opt-in candidate pool path works in both scoring modes with debug logs and
         kb.keyboard.set_language(mut off, .Ru)
         kb.keyboard.set_incognito(mut off, true)
         off.autocorrect_pool = true
-        off.editor.set_text("веером")
+        off.editor.set_text("можегь")
         assert kb.keyboard.commit_current_word(mut off)
-        assert off.editor.text == "вечером"
+        assert off.editor.text == "можешь"
         assert off.log.pending() == 0
         assert off.log.metrics_snapshot().is_empty()
     }
