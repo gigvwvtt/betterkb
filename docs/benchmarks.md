@@ -48,6 +48,7 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `swipe_rabota`, `swipe_privet`, `swipe_mama`, `swipe_papa` | идеальная траектория, декодирование и ранжирование | по 10 |
 | `swipe_match_rabota` | только matcher на идеальной траектории `работа` | 10 |
 | `next_word_prediction` | обновление next-word кандидатов после `я ` | 30 |
+| `q6_score_merge` | production Q6 merge для RU-контекста `я не ` (триграмма + биграмма + top unigrams) с публичной моделью; отчёт `allocs`, `heap_bytes`, `rss_bytes` | 30 |
 | `nextword_predict_ru` | `NextWords.predict` для `я ` | 30 |
 | `nextword_model_next` | `NextModel.next` для `я ` | 100 |
 | `nextword_load_ru` | загрузка минимальной русской next-word модели из `fixtures/mini/` | 1 |
