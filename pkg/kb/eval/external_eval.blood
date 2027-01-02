@@ -109,6 +109,12 @@ pub struct ExtKeptAttr {
     pub kind: str
     pub gate: str
     pub stages: Vec<ExtStageAttr>
+    pub probe: Option<kb.keyboard.AutocorrectTargetProbe>
+    pub runtime_avail: bool
+    pub runtime_deep_attempted: bool
+    pub runtime_split_attempted: bool
+    pub runtime_neighbor_attempted: bool
+    pub runtime_tier2_attempted: bool
     pub lang: str
     pub typed_len: u64
     pub edit: u64
@@ -152,6 +158,17 @@ pub struct ExtStageCount {
     pub state: str
     pub gate: str
     pub count: u64
+}
+
+pub struct ExtCandidateProbeCount {
+    pub lang: str
+    pub group: str
+    pub gate: str
+    pub stage: str
+    pub probe: str
+    pub state: str
+    pub reason: str
+    pub count: u64,
 }
 
 pub struct ExtCoverageSample {
@@ -206,6 +223,7 @@ pub struct ExtTypoReport {
     pub groups: Vec<ExtTypoGroup>,
     pub gate_counts: Vec<ExtGateCount>,
     pub stage_counts: Vec<ExtStageCount>,
+    pub probe_counts: Vec<ExtCandidateProbeCount>,
     pub morph_guard_counts: Vec<ExtMorphGuardCount>,
     pub coverage_counts: Vec<ExtCoverageCount>,
 }
@@ -735,6 +753,19 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     }
                 }
                 let gate_label = if gate.is_empty() { "unknown" } else { gate.clone() }
+                let probe: Option<kb.keyboard.AutocorrectTargetProbe> = .None
+                if c.kind == "spelling" {
+                    let present = match k.lang {
+                        .Ru => k.ru_dict.lookup(c.expected.clone()),
+                        .En => k.en_dict.lookup(c.expected.clone()),
+                    }
+                    match present {
+                        .Some(_) => {
+                            probe = .Some(kb.keyboard.autocorrect_target_probe(mut k, c.typed.clone(), c.expected.clone()))
+                        }
+                        .None => {}
+                    }
+                }
                 let mut_typed_len: u64 = 0
                 let mut_edit: u64 = 0
                 let mut_typed_in_dict = false
@@ -800,6 +831,12 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     kind: c.kind.clone()
                     gate: gate_label
                     stages: stages
+                    probe: probe
+                    runtime_avail: avail
+                    runtime_deep_attempted: deep_attempted
+                    runtime_split_attempted: split_attempted
+                    runtime_neighbor_attempted: neighbor_attempted
+                    runtime_tier2_attempted: tier2_attempted
                     lang: k.lang.code()
                     typed_len: mut_typed_len
                     edit: mut_edit
@@ -969,6 +1006,186 @@ fn ext_build_attribution(attrs: Vec<ExtKeptAttr>) -> (Vec<ExtGateCount>, Vec<Ext
         }
     }
     (gate_rows, stage_rows)
+}
+
+fn ext_probe_presence(ok: bool) -> str {
+    if ok {
+        "present"
+    } else {
+        "absent"
+    }
+}
+
+fn ext_probe_add(mut counts: Map<str, u64>, gate: str, stage: str, probe: str, state: str, reason: str) {
+    let key = "${gate}\t${stage}\t${probe}\t${state}\t${reason}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    counts.insert(key, old + 1)
+}
+
+fn ext_build_probe_counts(attrs: Vec<ExtKeptAttr>) -> Vec<ExtCandidateProbeCount> {
+    let counts: Map<str, u64> = Map.new()
+    let group = "kind:spelling"
+    for attr in attrs {
+        if attr.kind != "spelling" {
+            continue
+        }
+        let p = match attr.probe {
+            .Some(v) => v,
+            .None => continue,
+        }
+        if !p.in_dict {
+            continue
+        }
+        let gate = attr.gate.clone()
+        let reason = p.decision_reason.clone()
+        ext_probe_add(mut counts, gate.clone(), "all", "target_in_dict", "present", "all")
+        let rare_state = if p.rare_only || p.entry_count == 0 { "rare_or_zero" } else { "common" }
+        ext_probe_add(mut counts, gate.clone(), "target", "rare_flag", rare_state, reason.clone())
+        let typed_state = if p.typed_known { "known" } else { "unknown" }
+        ext_probe_add(mut counts, gate.clone(), "target", "typed_state", typed_state, reason.clone())
+        let bucket_state = if !p.bucket_found {
+            "not_indexed"
+        } else if p.bucket_pos < 3000u64 {
+            "lt3000"
+        } else if p.bucket_pos < 6000u64 {
+            "3000_5999"
+        } else if p.bucket_pos < 12000u64 {
+            "6000_11999"
+        } else if p.bucket_pos < 32000u64 {
+            "12000_31999"
+        } else {
+            "ge32000"
+        }
+        ext_probe_add(mut counts, gate.clone(), "bucket", "position", bucket_state, reason.clone())
+        let edits_state = if p.plain_edits == 0u64 {
+            "0"
+        } else if p.plain_edits == 1u64 {
+            "1"
+        } else if p.plain_edits == 2u64 {
+            "2"
+        } else if p.plain_edits == 3u64 {
+            "3"
+        } else {
+            "ge4"
+        }
+        ext_probe_add(mut counts, gate.clone(), "scope", "plain_edits", edits_state, reason.clone())
+        let len_state = if p.typed_len == p.target_len {
+            "same"
+        } else if p.target_len == p.typed_len + 1u64 {
+            "target_longer_1"
+        } else if p.typed_len == p.target_len + 1u64 {
+            "typed_longer_1"
+        } else if p.target_len > p.typed_len {
+            "target_longer_ge2"
+        } else {
+            "typed_longer_ge2"
+        }
+        ext_probe_add(mut counts, gate.clone(), "scope", "len_delta", len_state, reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "tier1", "cap_3000_limit12", ext_probe_presence(p.in_tier1_shallow), reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "deep", "cap_12000_limit12", ext_probe_presence(p.in_tier1_deep), reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "tier1", "cap_32000_limit64", ext_probe_presence(p.in_tier1_extended), reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "neighbor", "cap_12", ext_probe_presence(p.in_neighbor), reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "neighbor", "cap_64", ext_probe_presence(p.in_neighbor_extended), reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "split", "cap_8", ext_probe_presence(p.in_split), reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "tier2", "cap_4000_limit12", ext_probe_presence(p.in_tier2), reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "tier2", "cap_32000_limit64", ext_probe_presence(p.in_tier2_extended), reason.clone())
+        let tier1_rt = if attr.runtime_avail { "attempted" } else { "not_reached" }
+        let deep_rt = if !attr.runtime_avail {
+            "not_reached"
+        } else if attr.runtime_deep_attempted {
+            "attempted"
+        } else {
+            "not_attempted"
+        }
+        let split_rt = if !attr.runtime_avail {
+            "not_reached"
+        } else if attr.runtime_split_attempted {
+            "attempted"
+        } else {
+            "not_attempted"
+        }
+        let neighbor_rt = if !attr.runtime_avail {
+            "not_reached"
+        } else if attr.runtime_neighbor_attempted {
+            "attempted"
+        } else {
+            "not_attempted"
+        }
+        let tier2_rt = if !attr.runtime_avail {
+            "not_reached"
+        } else if attr.runtime_tier2_attempted {
+            "attempted"
+        } else {
+            "not_attempted"
+        }
+        ext_probe_add(mut counts, gate.clone(), "tier1", "runtime_attempt", tier1_rt, reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "deep", "runtime_attempt", deep_rt, reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "split", "runtime_attempt", split_rt, reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "neighbor", "runtime_attempt", neighbor_rt, reason.clone())
+        ext_probe_add(mut counts, gate.clone(), "tier2", "runtime_attempt", tier2_rt, reason.clone())
+        let generated_state = if p.candidate_found { "generated" } else { "not_generated" }
+        ext_probe_add(mut counts, gate.clone(), "policy", "target_candidate", generated_state, reason.clone())
+        let decision_state = if !p.candidate_found {
+            "unavailable"
+        } else if p.decision_reason == "accepted" {
+            "accepted"
+        } else {
+            "blocked"
+        }
+        ext_probe_add(mut counts, gate.clone(), "policy", "policy_decision", decision_state, reason.clone())
+        let cost_state = if !p.candidate_found {
+            "unavailable"
+        } else if p.candidate_cost <= 6u64 {
+            "le6"
+        } else if p.candidate_cost <= 10u64 {
+            "le10"
+        } else if p.candidate_cost <= 20u64 {
+            "le20"
+        } else if p.candidate_cost <= 30u64 {
+            "le30"
+        } else {
+            "gt30"
+        }
+        ext_probe_add(mut counts, gate.clone(), "policy", "cost_bucket", cost_state, reason.clone())
+        let rank_state = if p.rank_score < 0.58 {
+            "lt058"
+        } else if p.rank_score < 0.75 {
+            "058_075"
+        } else {
+            "ge075"
+        }
+        ext_probe_add(mut counts, gate.clone(), "policy", "rank_bucket", rank_state, reason.clone())
+        let log_state = if p.log_freq < 0.25 {
+            "lt025"
+        } else if p.log_freq < 0.30 {
+            "025_030"
+        } else if p.log_freq < 0.42 {
+            "030_042"
+        } else {
+            "ge042"
+        }
+        ext_probe_add(mut counts, gate.clone(), "policy", "logfreq_bucket", log_state, reason.clone())
+    }
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtCandidateProbeCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 5 {
+            continue
+        }
+        rows.push(ExtCandidateProbeCount {
+            lang: "ru",
+            group: group.clone(),
+            gate: parts[0].clone(),
+            stage: parts[1].clone(),
+            probe: parts[2].clone(),
+            state: parts[3].clone(),
+            reason: parts[4].clone(),
+            count: counts.lookup(key) ?? 0,
+        })
+    }
+    rows
 }
 
 fn ext_build_morph_guard_attribution(attrs: Vec<ExtKeptAttr>) -> Vec<ExtMorphGuardCount> {
@@ -1172,6 +1389,7 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         groups: groups,
         gate_counts: [],
         stage_counts: [],
+        probe_counts: [],
         morph_guard_counts: [],
         coverage_counts: [],
     }
@@ -1183,6 +1401,7 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
     let attr = ext_build_attribution(attrs.clone())
     report.gate_counts = attr.0
     report.stage_counts = attr.1
+    report.probe_counts = ext_build_probe_counts(attrs.clone())
     report.morph_guard_counts = ext_build_morph_guard_attribution(attrs.clone())
     report.coverage_counts = ext_build_coverage(coverage)
     report
@@ -1707,6 +1926,10 @@ pub fn ext_typo_stage_line(row: ExtStageCount) -> str {
     "ext_typo_stage_eval lang=ru group=${row.group} outcome=kept stage=${row.stage} state=${row.state} gate=${row.gate} count=${row.count}\n"
 }
 
+pub fn ext_typo_candidate_probe_line(row: ExtCandidateProbeCount) -> str {
+    "ext_typo_candidate_probe lang=${row.lang} group=${row.group} outcome=kept gate=${row.gate} stage=${row.stage} probe=${row.probe} state=${row.state} reason=${row.reason} count=${row.count}\n"
+}
+
 pub fn ext_typo_morph_guard_line(row: ExtMorphGuardCount) -> str {
     let out = "ext_typo_morph_guard_eval lang=${row.lang} group=${row.group} outcome=kept gate=${row.gate}"
     out.push(" point=${row.point} reason=${row.reason} rule_class=${row.rule_class} rule_suffix=${row.rule_suffix} feature=${row.feature}")
@@ -1756,6 +1979,7 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let sha = report.fixture.sha256.clone()
     let gate_counts = report.gate_counts.clone()
     let stage_counts = report.stage_counts.clone()
+    let probe_counts = report.probe_counts.clone()
     let morph_guard_counts = report.morph_guard_counts.clone()
     let coverage_counts = report.coverage_counts.clone()
     for group in report.groups {
@@ -1766,6 +1990,9 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     }
     for row in stage_counts {
         out.push(ext_typo_stage_line(row))
+    }
+    for row in probe_counts {
+        out.push(ext_typo_candidate_probe_line(row))
     }
     for row in morph_guard_counts {
         out.push(ext_typo_morph_guard_line(row))

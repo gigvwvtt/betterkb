@@ -221,8 +221,12 @@ enabled, structured events flow through `kb.logging`:
   candidate text is added beyond the existing debug events. The external typo
   eval enables debug logging for one bounded case at a time, drains the buffer
   immediately and emits only aggregate gate, stage and no-candidate
-  target-coverage counts; no raw typed, expected or candidate text leaves the
-  eval. Silent when logging is off.
+  target-coverage counts. For kept spelling rows whose expected target exists
+  in the public dictionary the same eval also emits counts-only
+  `ext_typo_candidate_probe` lines for bounded report-only cap/scope probes
+  (`stage`, `probe`, `state`, `reason`, `gate`, `count`) without changing
+  defaults or emitting text. No raw typed, expected or candidate text leaves
+  the eval. Silent when logging is off.
 - `src=autocorrect ev=morph_guard` (debug only, release-silent) — guarded
   block attribution with bounded metadata and no word or candidate text:
   `lang`, `gate` (`morphology_guard`/`morph_known_keep`), `point`

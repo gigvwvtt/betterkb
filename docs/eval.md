@@ -29,7 +29,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate, candidate-stage, hard-guard morphology attribution and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe for kept spelling rows with an in-dictionary target, hard-guard morphology attribution and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -150,9 +150,23 @@ with same length and typed length >= 5, which the same-length neighbor
 fallback can generate). Distance is the policy code-point
 optimal-string-alignment count used by autocorrect; its saturated `9` value
 falls in `3plus`. These are counts only: no typed, expected or candidate word
-and no dictionary entry ID is emitted. The suite is report-only: tests assert
-runner success, determinism, parser counts and metric bounds, not a quality
-floor.
+and no dictionary entry ID is emitted.
+Kept `kind:spelling` rows whose expected target exists in the public dictionary
+also get a counts-only `ext_typo_candidate_probe` line per
+`gate`/`stage`/`probe`/`state`/`reason` combination. The probe replays
+candidate generation around the target without changing defaults: production
+tier-1 shallow (`scan_limit=3000`, candidate limit 12), deep
+(`scan_limit=12000`), neighbor (limit 12), split (limit 8) and tier-2
+(`scan_limit=4000`) membership, plus report-only extended tier-1/tier-2 scans
+(`scan_limit=32000`, candidate limit 64) and neighbor limit 64. It also records
+target length-bucket position (`lt3000`, `3000_5999`, `6000_11999`,
+`12000_31999`, `ge32000`, `not_indexed`), plain edit and length-delta buckets,
+runtime stage attempt state from the availability event, and the target's base
+policy decision reason, cost, rank and log-frequency buckets. The extended cap
+is bounded and covers the current public RU length buckets; values are only
+counts and fixed enum tokens, never typed, expected or candidate text.
+The suite is report-only: tests assert runner success, determinism, parser
+counts and metric bounds, not a quality floor.
 
 Rerun locally from the repository root after building the CLI:
 
@@ -245,6 +259,58 @@ proper-like, short-length, phrase or multiword guards, 62 on the pre-calibration
 length, cost, rank or distant-edit filters, 7 on `known_common`, 32 on
 `no_candidate`, and 6 on `rival_margin`. These are report-only counts, not a
 quality floor, and no production default changes with this measurement.
+
+### Report-only candidate probe baseline
+
+The candidate-generation probe snapshot comes from CI run
+[`53274532004`](https://github.com/gigvwvtt/betterkb/actions/runs/53274532004)
+on `2027-01-02`, commit `f93f9f0` (check job `164982755041`), using the same
+staged public CLI data. Of the 153 kept `kind:spelling` rows, 104 have an
+expected target present in the public dictionary (`common`, indexed, nonzero
+count, none rare). Typed words were unknown on 95 rows and known on 9; plain
+edit distance was 1 on 86 rows, 2 on 16 and 3 on 2. Length delta was same on
+40, target longer by one on 40, typed longer by one on 18, and 2+ longer on 6.
+
+Target bucket positions: `lt3000` 54, `3000_5999` 13, `6000_11999` 20,
+`12000_31999` 17, `ge32000` 0, `not_indexed` 0.
+
+| Probe (production unless marked extended) | Present | Absent |
+|---|---:|---:|
+| `tier1` shallow `cap_3000_limit12` | 52 | 52 |
+| `deep` `cap_12000_limit12` | 85 | 19 |
+| `tier1` extended `cap_32000_limit64` | 102 | 2 |
+| `neighbor` `cap_12` / extended `cap_64` | 29 | 75 |
+| `split` `cap_8` | 0 | 104 |
+| `tier2` `cap_4000_limit12` | 25 | 79 |
+| `tier2` extended `cap_32000_limit64` | 57 | 47 |
+
+Runtime stage attempts over the 104 rows: `tier1` attempted 85, not reached 19;
+`deep` attempted 1, not attempted 84, not reached 19; `split` attempted 54,
+not attempted 31, not reached 19; `neighbor` attempted 56, not attempted 29,
+not reached 19; `tier2` attempted 38, not attempted 47, not reached 19.
+
+The target candidate was generated by the extended scan in 102 rows (2 not
+generated) and its base policy decision was accepted in 43, blocked in 59 and
+unavailable in 2. Blocking reasons across the 104 rows were `accepted` 43,
+`rank_gate` 37, `distant_edits` 9, `known_valid` 7, `length_diff` 4,
+`not_generated` 2, `cost_limit` 1 and `known_weak_kept` 1. Candidate cost
+buckets were `le6` 3, `le10` 84, `le20` 15, `unavailable` 2; rank buckets
+`lt058` 26, `058_075` 13, `ge075` 65; log-frequency buckets `lt025` 26,
+`025_030` 3, `030_042` 10, `ge042` 65.
+
+The single bounded search-scope signal is that 10 of the 43 policy-accepted
+targets are absent from the production shallow scan (`scan_limit=3000`) and
+all 10 are present at `scan_limit=12000` and at the extended cap. Their bucket
+positions are `3000_5999` 8 and `6000_11999` 2; no policy-accepted target needs
+a cap above 12000. By final kept gate those 10 rows are `distant_edits` 4,
+`length_diff` 2, `morphology_guard` 2, `cost_limit` 1 and `no_candidate` 1,
+and the runtime `deep` retry was attempted on none of them. A separate
+production experiment could therefore test extending the deep-scan trigger
+(no shallow accepted candidate) or raising the commit-time tier-1 shallow cap
+up to at most 12000, with an upper bound of 10 kept rows (8 excluding
+`morphology_guard` rows). That experiment must measure runtime, wrong-rate and
+negative-input effects; this PR remains report-only and changes no default,
+guard or calibration.
 
 ### Report-only no_candidate coverage baseline
 
@@ -361,11 +427,12 @@ third-party corpus data for normal PR checks.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
 - External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
-  `ext_typo_stage_eval`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`
-  and `ext_nextword_eval` lines with fixture bytes/SHA-256,
-  input/skip counters, metric counts/rates, bootstrap CI fields and counts-only
-  kept-row gate, stage, morphology-guard and no-candidate target-coverage
-  attribution; CI writes them to the job summary and `external-eval.log`.
+  `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_morph_guard_eval`,
+  `ext_typo_coverage_eval` and `ext_nextword_eval` lines with fixture
+  bytes/SHA-256, input/skip counters, metric counts/rates, bootstrap CI fields
+  and counts-only kept-row gate, stage, candidate-probe, morphology-guard and
+  no-candidate target-coverage attribution; CI writes them to the job summary
+  and `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events
