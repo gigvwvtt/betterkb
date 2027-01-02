@@ -690,6 +690,37 @@ pub fn Learned.trim(mut l: Learned, max_pairs: u64) {
     }
 }
 
+/// Enforce per-context and global learned bounds after persisted state loads.
+/// Uses the live aging and grace-slot eviction so oversized state cannot
+/// bypass the retained capacity.
+pub fn trim_learned(mut l: Learned) {
+    let contexts: Vec<str> = []
+    for k in l.pairs.keys_view() {
+        let sp = k.find(" ") ?? k.len()
+        if sp < k.len() {
+            contexts.push(k[0..sp].clone())
+        }
+    }
+    contexts.sort()
+    let uniq: Vec<str> = []
+    if contexts.len() > 0 {
+        uniq.push(contexts[0].clone())
+        let i: u64 = 1
+        while i < contexts.len() {
+            if contexts[i] != contexts[i - 1] {
+                uniq.push(contexts[i].clone())
+            }
+            i += 1
+        }
+    }
+    for ctx in uniq {
+        trim_context(mut l, ctx, MAX_CONTEXT_ENTRIES)
+    }
+    if l.pairs.len() > MAX_PAIRS {
+        trim(mut l, MAX_PAIRS)
+    }
+}
+
 pub fn Learned.learn(mut l: Learned, w1: str, w2: str) {
     let key = "${w1} ${w2}"
     migrate_legacy(mut l)

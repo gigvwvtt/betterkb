@@ -261,6 +261,99 @@ test "bounded learned store evicts deterministically" {
     }
 }
 
+test "loaded oversized learned context and store are bounded with aging and grace" {
+    let n = kb.nextword.MAX_CONTEXT_ENTRIES + 6
+    let l = kb.nextword.new_learned()
+    let i: u64 = 0
+    while i < n {
+        let key = "ctx w${i}"
+        l.pairs.insert(key.clone(), 2u64)
+        l.seen.insert(key.clone(), i + 1)
+        l.recent.insert(key.clone(), 1u64)
+        i += 1
+    }
+    l.clock = n + 1
+    l.total = n * 2
+    l.denoms.insert("ctx", n * 2)
+    kb.nextword.Learned.rebuild_after_index(mut l)
+    kb.nextword.trim_learned(mut l)
+    assert l.pairs.len() == kb.nextword.CONTEXT_PRUNE_TO
+    assert l.pairs.len() <= kb.nextword.MAX_CONTEXT_ENTRIES
+    assert l.count("ctx w0") == 0
+    assert l.count("ctx w${n - 1}") == 2
+    assert kb.nextword.Learned.denominator(l, "ctx") == n * 2
+    assert_learned_after_parity(l, "ctx")
+    assert l.after("ctx").len() == kb.nextword.MAX_CONTEXT_ENTRIES - kb.nextword.GRACE_SLOTS
+
+    let g = kb.nextword.new_learned()
+    let total = kb.nextword.MAX_PAIRS + 50
+    let j: u64 = 0
+    while j < total {
+        let key = "c${j} n"
+        g.pairs.insert(key.clone(), 2u64)
+        g.seen.insert(key.clone(), j + 1)
+        g.recent.insert(key.clone(), 1u64)
+        j += 1
+    }
+    g.clock = total + 1
+    g.total = total * 2
+    kb.nextword.Learned.rebuild_after_index(mut g)
+    kb.nextword.trim_learned(mut g)
+    assert g.pairs.len() == (kb.nextword.MAX_PAIRS * kb.nextword.PRUNE_NUM) / kb.nextword.PRUNE_DEN
+    assert g.count("c0 n") == 0
+    assert g.count("c${total - 1} n") == 2
+}
+
+test "oversized learned state is trimmed on load and logs debug-only trim" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        st.language = "ru"
+        let lines = "betterkb-state\t1\nlearned_tick\tru\t30\nlearned_meta\tru\t30\t60\nlearned_denom_ru\tctx\t60\n"
+        let i: u64 = 0
+        while i < 30 {
+            lines.push("learned_ru\tctx w${i}\t2\t${i + 1}\t${i + 1}\n")
+            i += 1
+        }
+
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.enable_log(mut k, .Debug, 512)
+        assert kb.persist.apply(mut k, lines)
+        let l = k.ru_next.learned
+        assert l.pairs.len() == kb.nextword.CONTEXT_PRUNE_TO
+        assert l.pairs.len() <= kb.nextword.MAX_CONTEXT_ENTRIES
+        assert l.count("ctx w0") == 0
+        assert l.count("ctx w29") == 2
+        assert kb.nextword.Learned.denominator(l, "ctx") == 60
+        assert_learned_after_parity(l, "ctx")
+        let log = k.log.drain_text()
+        assert log.contains("src=state ev=learned.trim")
+        assert log.contains("gate=\"state_load\"")
+        assert log.contains("lang=\"ru\"")
+        assert log.contains("pairs_before=30")
+        assert log.contains("pairs_after=${kb.nextword.CONTEXT_PRUNE_TO}")
+
+        let state = kb.persist.serialize(k)
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
+        assert kb.persist.apply(mut k2, state)
+        let l2 = k2.ru_next.learned
+        assert l2.pairs.len() == l.pairs.len()
+        assert l2.count("ctx w0") == 0
+        assert l2.count("ctx w29") == 2
+        assert kb.nextword.Learned.denominator(l2, "ctx") == 60
+        assert_learned_after_parity(l2, "ctx")
+
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.enable_log(mut k3, .Info, 64)
+        assert kb.persist.apply(mut k3, lines)
+        assert !k3.log.drain_text().contains("learned.trim")
+        let k4 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.enable_log(mut k4, .Debug, 64)
+        let small = "betterkb-state\t1\nlearned_ru\tctx w\t2\t2\t2\n"
+        assert kb.persist.apply(mut k4, small)
+        assert !k4.log.drain_text().contains("learned.trim")
+    }
+}
+
 test "pair evidence matches count probability and recency for present and missing pairs" {
     let empty = kb.nextword.new_learned()
     let empty_hit = empty.pair_evidence("я", "хочу")

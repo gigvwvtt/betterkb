@@ -450,9 +450,33 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             k.gesture_log.push(unesc(p[1]))
         }
     }
+    let ru_learned_before = k.ru_next.learned.pairs.len()
+    let en_learned_before = k.en_next.learned.pairs.len()
     kb.nextword.trim_store(mut k.ngrams)
     kb.nextword.Learned.rebuild_after_index(mut k.ru_next.learned)
     kb.nextword.Learned.rebuild_after_index(mut k.en_next.learned)
+    kb.nextword.trim_learned(mut k.ru_next.learned)
+    kb.nextword.trim_learned(mut k.en_next.learned)
+    if kb.logging.Log.wants(k.log, .Debug) {
+        let ru_learned_after = k.ru_next.learned.pairs.len()
+        if ru_learned_after != ru_learned_before {
+            kb.keyboard.log_event(mut k, .Debug, "state", "learned.trim", [
+                kb.logging.text("gate", "state_load"),
+                kb.logging.text("lang", "ru"),
+                kb.logging.uint("pairs_before", ru_learned_before),
+                kb.logging.uint("pairs_after", ru_learned_after),
+            ])
+        }
+        let en_learned_after = k.en_next.learned.pairs.len()
+        if en_learned_after != en_learned_before {
+            kb.keyboard.log_event(mut k, .Debug, "state", "learned.trim", [
+                kb.logging.text("gate", "state_load"),
+                kb.logging.text("lang", "en"),
+                kb.logging.uint("pairs_before", en_learned_before),
+                kb.logging.uint("pairs_after", en_learned_after),
+            ])
+        }
+    }
     if blocked_changed {
         kb.keyboard.after_blocked_words_changed(mut k)
     }

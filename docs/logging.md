@@ -243,11 +243,15 @@ enabled, structured events flow through `kb.logging`:
   `gate` (`accepted`/`no_words`), language, mode and text length; logged only
   at debug level and silent when logging is off.
 - `src=state ev=language.change|mode.change|setting.change|theme.change|
-  phonetic.change|layout.variant|incognito.change|input.change|extension.toggle|tuning.preset|tuning.reset`
+  phonetic.change|layout.variant|incognito.change|input.change|extension.toggle|
+  learned.trim|tuning.preset|tuning.reset`
   and `src=engine ev=log.configured`. `input.change` carries `input_type`,
   `caps_mode`, `ime_options`, `new_field`, `mode_reset`, `mode_before`, `mode`,
   `allows_words`, `allows_learning`, `allow_swipe` and `secret`, so a new-field
-  symbols/numbers reset is visible alongside the `mode.change` line. Tuning
+  symbols/numbers reset is visible alongside the `mode.change` line.
+  `learned.trim` (debug only) carries `gate="state_load"`, `lang`,
+  `pairs_before` and `pairs_after` when persisted learned state exceeded
+  retention bounds and was trimmed on load. Tuning
   events carry `id=`, `unknown=`,
   `applied=`, `failed=` and `failed_keys=` plus metrics `state.tuning.preset`,
   `state.tuning.preset.<id>`, `state.tuning.reset`, `state.tuning.failed` and
