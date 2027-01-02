@@ -38,8 +38,9 @@ Blood core (pkg/kb/logging)
   `Metrics` catalog and records one counter per emitted `src.event`.
 - **`pkg/kb/logging/metrics.blood`** owns the bounded counters/histograms
   (`count/min/max/sum/avg` per named metric, fixed capacity, dropped-name
-  counter) and the `metric name=...` snapshot format. Disabled metrics are a
-  single boolean check and never allocate.
+  counter) and the `metric name=...` snapshot format. Default capacity is 512
+  names so the finite autocorrect gate catalog fits beside existing metrics.
+  Disabled metrics are a single boolean check and never allocate.
 - **`pkg/kb/logging/observability.blood`** is the structured sink/level config
   seam (`SinkKind`, `SinkSpec`, `ObservabilityConfig`) for future opt-in sinks.
   Existing debug file/logcat paths are still driven by `DebugLog`; release
@@ -136,8 +137,13 @@ lines and metrics snapshot.
 To enable debug logs, start the CLI with `--log debug [--log-file PATH]`, or
 on a debug Android build call `bkb_set_log(h, "debug", capacity)` and drain
 with `bkb_log_drain`. Useful greps are `src=typing ev=tap`,
-`src=autocorrect ev=decision`, `ev=span.begin`, `status="error"` and
-`metric name=` in `bkb_metrics_snapshot` output or exported log files. The
+`src=autocorrect ev=decision`, `src=autocorrect ev=spatial_gate`,
+`family="`, `ev=span.begin`, `status="error"`, `metric name=` and
+`metric name=autocorrect.gate.` in `bkb_metrics_snapshot` output or exported
+log files. Gate attribution metrics are recorded only when debug logging is
+enabled (for example `--log debug` on the CLI or `bkb_set_log(h, "debug",
+capacity)` on Android); an info-level or disabled log keeps the metrics
+snapshot empty. The
 `betterkb analyze-logs` accepts the merged key=value lines and metrics
 snapshots unchanged (see [Analysis report](#analysis-report)).
 
@@ -187,7 +193,73 @@ enabled, structured events flow through `kb.logging`:
   `prefix_drop_guard`, `multiword_guard`, `phrase_guard`,
   `morphology_guard`, `safety_guard`); that guard reason stays on the decision.
   A safety-guard rejection is terminal and does not fall through to split,
-  neighbor or tier-2 candidate stages.
+  neighbor or tier-2 candidate stages. The line also carries attribution
+  fields `family`, `decision` (the `gate` reason code), `outcome`
+  (`accepted`/`kept`), `typed_len` and `cand_len`; none are raw text. Every
+  `ev=decision` records `autocorrect.gate.final.<decision>` when debug logging
+  is active.
+- **Autocorrect gate attribution** (debug only, release-silent): the
+  bounded family/decision counters live at
+  `autocorrect.gate.<family>.<decision>` in the metrics snapshot. Families
+  and finite decision codes:
+  - `shape` (`accepted`, `empty`, `digit`, `non_letter`, `mixed_case`,
+    `all_caps_abbrev`), `precheck_empty.empty`,
+    `user_fixed.blocked|accepted`, `typo_guard.blocked|accepted|disabled`,
+    `url_or_path.blocked|accepted` and `spatial` (`bypass`, `raw_block`,
+    `geometry_block`, `habits_block`, `bias_block`, `adapt_block`,
+    `habits_saved`, `geometry_saved`, `bias_saved`, `adapt_saved`,
+    `geometry_envelope`, `geometry_applied`, `habits_applied`,
+    `bias_applied`, `raw_allow`). A blocked spatial precheck emits
+    `src=autocorrect ev=spatial_gate` with `gate="spatial_gate"`,
+    `decision`, `raw_allowed`, `allowed`, `bias_active`, `geometry_enabled`,
+    `geometry_used`, `geometry_envelope`, `habits_enabled`, `habits_used`,
+    `samples` and `lang`; no typed word is included.
+  - `known_guard` (`user`, `zero`, `common`, `candidate_weak`,
+    `candidate_moderate`, `rewrite`, `short`, `weak`, `rare`, `valid`, `cost`,
+    `policy_other`) and `learned_choice.accepted`.
+  - candidate selection guards: `word_allowed.blocked`,
+    `candidate_guard.prefix_protect|multiword_protect`,
+    `prefix_guard.prefix_drop`,
+    `phrase_guard.too_short|consecutive_single|space_edit_cap|weak_language|
+    next_word_weak|russian_split|phrase_shape`,
+    `unified_hard.length_diff|cost_limit_weighted|cost_limit_known|
+    known_valid|known_short_kept|known_weak_kept|known_rare_kept|
+    distant_edits_short|distant_edits_avg`, `feedback.suppressed` and
+    `selection.accepted`. Policy rejections record
+    `policy.length_diff|cost_limit_weighted|cost_limit_known|rank_zero|
+    rank_neighbor|rank_split_boundary|rank_split_clean|rank_plain|
+    freq_neighbor|freq_split_boundary|freq_split_clean|freq_plain|
+    distant_edits_short|distant_edits_avg|weak_evidence|low_confidence|
+    known_valid|known_short_kept|known_weak_kept|known_rare_kept`.
+  - generation stages `tier1`, `deep`, `split`, `neighbor`, `tier2` with
+    `accepted`, `zero_hits`, `rejected` and `skipped_<reason>` (`pool`,
+    `not_needed`, `short`, `lang`, `candidate_found`, `terminal_reason`,
+    `feature_disabled`); pool decisions `pool.cap_shallow|cap_deep|
+    cap_neighbor|cap_split|cap_tier2|dropped_cap|time_budget_elongation|
+    time_budget_tier1|time_budget_deep|time_budget_neighbor|
+    time_budget_split|time_budget_tier2|empty|within_budget`; and deferred
+    decisions `deferred.accepted|kept|winner_none|winner_tier1|winner_deep|
+    winner_split|winner_neighbor|winner_tier2`.
+  - scoring and context: `ctx_gate.inactive|aux_neutral|neg_clamp|pass`,
+    `scoring_gate.below_margin|threshold_ok|below_rival_margin|rival_ok|
+    runner_missing`, `evidence_guard.<guard-reason>`, `context_gate.resolved|
+    no_model|no_candidate|no_alternative|known_skip|no_context|
+    too_few_candidates`, `feature.enabled|disabled` and
+    `final.<decision>`. Decision codes are finite; raw typed, candidate or
+    context text never enters a metric name or a new field. Metrics are
+    recorded only when debug logging is enabled, so off/info logs and release
+    builds stay silent.
+- `src=autocorrect ev=candidate_trace` also carries `family`, `decision`,
+  `value` and `limit` for the exact guard/detail branch (for example
+  `policy` with `rank_plain`, or `unified_hard` with `known_short_kept`).
+  `ev=availability` adds `deep_skip`, `split_skip`, `neighbor_skip` and
+  `tier2_skip`; `ev=pool_search` adds `time_budget_stage`; and
+  `ev=deferred_decision` adds `family`, `decision`, `outcome` and the same
+  skip fields. Legacy `ev=calibration` adds `decision`, `outcome`,
+  `context_gate` and `margin_ok`. Unified `ev=scoring`, `ev=scoring_decision`
+  and `ev=calibration` add `ctx_gate_rule`, `threshold_ok`, `rival_ok`,
+  `runner_gap`, `evidence_guard`, `guard_rejected`, `family`, `decision` and
+  `outcome`.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
 - `src=typing ev=ngram.flush` — deferred n-gram flush boundary: `gate`
@@ -748,7 +820,7 @@ events without changing existing e2e log strings:
 Example line:
 
 ```text
-lvl=debug src=autocorrect ev=decision typed="веером" known=true typed_count=1 maxd=2 cand="вечером" cand_count=1024 cost=0 accepted=true gate="known_rare" lang=ru blocked=0 feature_profile="balanced" features="deep_scan=1,known_weak_kept=1,verb_guard=1,ru_yo_fold=1"
+lvl=debug src=autocorrect ev=decision typed="веером" known=true typed_count=1 maxd=2 cand="вечером" cand_count=1024 cost=0 accepted=true gate="known_rare" pipeline="commit" stage="known_rare" family="known_guard" decision="known_rare" outcome="accepted" typed_len=6 cand_len=6 lang=ru blocked=0 feature_profile="balanced" features="deep_scan=1,known_weak_kept=1,verb_guard=1,ru_yo_fold=1"
 ```
 
 ## Retrieval

@@ -467,12 +467,14 @@ pub fn unified_context_rival_margin(params: UnifiedScoringParams, base: f64, con
 pub struct UnifiedCtxGate {
     pub term: f64
     pub gated: bool
+    pub rule: str
 }
 
 pub fn unified_gate_ctx_term(params: UnifiedScoringParams, source: str, term: f64, typed_term: f64, active: bool) -> UnifiedCtxGate {
     let mut_out = UnifiedCtxGate {
         term: term
         gated: false
+        rule: "inactive"
     }
     if !active {
         return mut_out
@@ -480,9 +482,13 @@ pub fn unified_gate_ctx_term(params: UnifiedScoringParams, source: str, term: f6
     if params.ctx_aux_neutral && unified_source_is_aux(source) {
         mut_out.term = typed_term
         mut_out.gated = mut_out.term != term
+        mut_out.rule = "aux_neutral"
     } else if params.ctx_neg_floor > 0.0 && mut_out.term < -params.ctx_neg_floor {
         mut_out.term = -params.ctx_neg_floor
         mut_out.gated = true
+        mut_out.rule = "neg_clamp"
+    } else {
+        mut_out.rule = "pass"
     }
     mut_out
 }
@@ -553,6 +559,7 @@ pub fn apply_unified_evidence_guard(mut k: Keyboard, params: UnifiedScoringParam
     } else {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.evidence_guard.passed")
     }
+    gate_record_metric(mut k, "evidence_guard", evidence_guard_decision(decision.reason.clone()))
     if !kb.logging.Log.wants(k.log, .Debug) {
         return (decision.rejected, decision.reason.clone())
     }
@@ -616,6 +623,7 @@ pub struct UnifiedCandidateScore {
     pub ctx_floor: bool
     pub ctx_gated: bool
     pub ctx_active_relief: bool
+    pub ctx_gate_rule: str
     pub spatial_term: f64
     pub word_prior: f64
     pub class_prior: f64
@@ -1046,6 +1054,7 @@ pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext,
     let gate = unified_gate_ctx_term(ctx.params, source, mut_ctx.term, ctx.typed_ctx_term, ctx.context_terms)
     mut_ctx.term = gate.term
     let mut_ctx_gated = gate.gated
+    let mut_ctx_gate_rule = gate.rule.clone()
     let longest = if typed.len > cand.len { typed.len } else { cand.len }
     let mismatch = if typed.len == cand.len { 0u64 } else { AUTOCORRECT_LENGTH_MISMATCH_COST }
     let mut_spatial = 0.0
@@ -1078,6 +1087,7 @@ pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext,
         ctx_floor: mut_ctx.floor_hit
         ctx_gated: mut_ctx_gated
         ctx_active_relief: mut_ctx_active_relief
+        ctx_gate_rule: mut_ctx_gate_rule
         spatial_term: mut_spatial
         word_prior: mut_prior
         class_prior: mut_class
@@ -1137,14 +1147,21 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
         kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
         kb.logging.flag("ctx_gated", sc.ctx_gated),
         kb.logging.flag("ctx_active_relief", sc.ctx_active_relief),
+        kb.logging.text("ctx_gate_rule", sc.ctx_gate_rule.clone()),
+        kb.logging.text("family", "scoring"),
+        kb.logging.text("decision", gate),
+        kb.logging.text("outcome", if accepted { "accepted" } else { "kept" }),
     ]
     log_event(mut k, .Debug, "autocorrect", "scoring", fields)
 }
 
-pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top_word: str, has_top: bool, sc: UnifiedCandidateScore, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str) {
+pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top_word: str, has_top: bool, sc: UnifiedCandidateScore, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str, evidence_guard: str, guard_rejected: bool) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
+    let threshold_ok = sc.delta >= sc.threshold
+    let runner_gap = if has_runner { sc.total - runner_score } else { 0.0 }
+    let rival_ok = if has_runner { !(runner_gap < sc.rival_margin) } else { true }
     let fields = [
         kb.logging.text("mode", autocorrect_scoring_name(ctx.mode)),
         kb.logging.flag("q6_model", ctx.q6_present),
@@ -1190,6 +1207,15 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
         kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
         kb.logging.flag("ctx_gated", sc.ctx_gated),
         kb.logging.flag("ctx_active_relief", sc.ctx_active_relief),
+        kb.logging.text("ctx_gate_rule", sc.ctx_gate_rule.clone()),
+        kb.logging.flag("threshold_ok", threshold_ok),
+        kb.logging.flag("rival_ok", rival_ok),
+        kb.logging.float("runner_gap", runner_gap),
+        kb.logging.text("evidence_guard", evidence_guard.clone()),
+        kb.logging.flag("guard_rejected", guard_rejected),
+        kb.logging.text("family", "scoring"),
+        kb.logging.text("decision", reason.clone()),
+        kb.logging.text("outcome", if accepted { "accepted" } else { "kept" }),
     ]
     log_event(mut k, .Debug, "autocorrect", "scoring_decision", fields)
     if accepted {
@@ -1199,10 +1225,13 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
     }
 }
 
-fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top: CandidateWord, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str, sc: UnifiedCandidateScore, accepted_count: u64) {
+fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top: CandidateWord, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str, sc: UnifiedCandidateScore, accepted_count: u64, evidence_guard: str, guard_rejected: bool) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
+    let threshold_ok = sc.delta >= sc.threshold
+    let runner_gap = if has_runner { sc.total - runner_score } else { 0.0 }
+    let rival_ok = if has_runner { !(runner_gap < sc.rival_margin) } else { true }
     let fields = [
         kb.logging.text("mode", autocorrect_scoring_name(ctx.mode)),
         kb.logging.text("lang", k.lang.code()),
@@ -1253,6 +1282,15 @@ fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
         kb.logging.flag("ctx_gated", sc.ctx_gated),
         kb.logging.flag("ctx_active_relief", sc.ctx_active_relief),
+        kb.logging.text("ctx_gate_rule", sc.ctx_gate_rule.clone()),
+        kb.logging.flag("threshold_ok", threshold_ok),
+        kb.logging.flag("rival_ok", rival_ok),
+        kb.logging.float("runner_gap", runner_gap),
+        kb.logging.text("evidence_guard", evidence_guard.clone()),
+        kb.logging.flag("guard_rejected", guard_rejected),
+        kb.logging.text("family", "scoring"),
+        kb.logging.text("decision", reason.clone()),
+        kb.logging.text("outcome", if accepted { "accepted" } else { "kept" }),
     ]
     log_event(mut k, .Debug, "autocorrect", "calibration", fields)
 }
@@ -1294,6 +1332,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         ctx_floor: false
         ctx_gated: false
         ctx_active_relief: false
+        ctx_gate_rule: "inactive"
         spatial_term: 0.0
         word_prior: 0.0
         class_prior: 0.0
@@ -1321,8 +1360,9 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         if !word_allowed(k, raw.word) {
             last_reason = .Blocked
             if log_on {
+                gate_record_metric(mut k, "word_allowed", "blocked")
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "blocked", 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "blocked", 0.0, "word_allowed", "blocked", 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -1335,9 +1375,11 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         let guard = candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
         if guard != .Acceptable {
             last_reason = guard
+            let guard_decision = if guard == .PrefixProtected { "prefix_protect" } else { "multiword_protect" }
             if log_on {
+                gate_record_metric(mut k, "candidate_guard", guard_decision)
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(guard), 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(guard), 0.0, "candidate_guard", guard_decision, 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -1351,8 +1393,9 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             prefix_blocked = true
             last_reason = prefix
             if log_on {
+                gate_record_metric(mut k, "prefix_guard", "prefix_drop")
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(prefix), 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(prefix), 0.0, "prefix_guard", "prefix_drop", 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -1361,12 +1404,15 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             continue
         }
-        let phrase = phrase_candidate_guard(k, typed_lc, cand.lc, context_before)
+        let phrase_detail = phrase_candidate_guard_detail(k, typed_lc, cand.lc, context_before)
+        let phrase = phrase_detail.0
+        let phrase_decision = phrase_detail.1
         if phrase != .Acceptable {
             last_reason = phrase
             if log_on {
+                gate_record_metric(mut k, "phrase_guard", phrase_decision.clone())
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(phrase), 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(phrase), 0.0, "phrase_guard", phrase_decision.clone(), 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -1380,7 +1426,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             if log_on {
                 log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc, true)
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0, "known_morph", "morph_known_keep", 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -1393,8 +1439,10 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         if hard != .Acceptable {
             last_reason = hard
             if log_on {
+                let detail = unified_hard_decision_detail(typed, cand, hard)
+                gate_record_metric(mut k, "unified_hard", detail.decision.clone())
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(hard), 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(hard), 0.0, "unified_hard", detail.decision.clone(), detail.value, detail.limit)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -1407,8 +1455,9 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         if fb.suppressed {
             last_reason = .FeedbackSuppressed
             if log_on {
+                gate_record_metric(mut k, "feedback", "suppressed")
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(.FeedbackSuppressed), fb.adjustment)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(.FeedbackSuppressed), fb.adjustment, "feedback", "suppressed", fb.adjustment, 0.0)
                     mut_trace_emitted += 1
                 }
                 if mut_fb_logged < 8u64 {
@@ -1427,9 +1476,11 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
                 log_feedback_read(mut k, source, typed_lc, cand.lc.clone(), fb)
                 mut_fb_logged += 1
             }
+            gate_record_metric(mut k, "ctx_gate", sc.ctx_gate_rule.clone())
+            gate_record_metric(mut k, "selection", "accepted")
             unified_log_candidate(mut k, ctx, typed, cand.clone(), sc.clone(), false, "candidate")
             if mut_trace_emitted < 16u64 {
-                log_candidate_trace(mut k, source, raw_word.clone(), "accepted", "accepted", sc.total)
+                log_candidate_trace(mut k, source, raw_word.clone(), "accepted", "accepted", sc.total, "selection", "accepted", sc.total, 0.0)
                 mut_trace_emitted += 1
             }
         }
@@ -1482,6 +1533,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     }
     if final_best is .Some(_) {
         if final_score.delta < final_score.threshold {
+            gate_record_metric(mut k, "scoring_gate", "below_margin")
             match final_best.clone() {
                 .Some(top) => {
                     last_word = top.word.clone()
@@ -1492,33 +1544,41 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             final_best = .None
             margin_rejected = true
-        } else if runner is .Some(_) && final_score.total - runner_score < final_score.rival_margin {
-            match final_best.clone() {
-                .Some(top) => {
-                    last_word = top.word.clone()
-                    last_count = top.count
-                    last_cost = top.cost
+        } else {
+            gate_record_metric(mut k, "scoring_gate", "threshold_ok")
+            if runner is .Some(_) && final_score.total - runner_score < final_score.rival_margin {
+                gate_record_metric(mut k, "scoring_gate", "below_rival_margin")
+                match final_best.clone() {
+                    .Some(top) => {
+                        last_word = top.word.clone()
+                        last_count = top.count
+                        last_cost = top.cost
+                    }
+                    .None => {}
                 }
-                .None => {}
+                final_best = .None
+                rival_rejected = true
+            } else if runner is .Some(_) {
+                gate_record_metric(mut k, "scoring_gate", "rival_ok")
+            } else {
+                gate_record_metric(mut k, "scoring_gate", "runner_missing")
             }
-            final_best = .None
-            rival_rejected = true
         }
     }
     let evidence_guard_rejected = false
-    let evidence_guard_reason = ""
+    let evidence_guard_reason = if kb.keyboard.unified_evidence_guard_active(ctx.params) { "not_reached" } else { "off" }
     if final_best is .Some(_) && kb.keyboard.unified_evidence_guard_active(ctx.params) {
         match final_best.clone() {
             .Some(top) => {
                 let context_delta = final_score.ctx_term - ctx.typed_ctx_term
                 let evidence = kb.keyboard.apply_unified_evidence_guard(mut k, ctx.params, typed.clone(), top.clone(), source.clone(), ctx.context_terms, context_delta)
+                evidence_guard_reason = evidence.1.clone()
                 if evidence.0 {
                     last_word = top.word.clone()
                     last_count = top.count
                     last_cost = top.cost
                     final_best = .None
                     evidence_guard_rejected = true
-                    evidence_guard_reason = evidence.1.clone()
                 }
             }
             .None => {}
@@ -1590,9 +1650,9 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             .None => "",
         }
         let has_runner = runner is .Some(_)
-        log_unified_scoring_decision(mut k, ctx, typed, top_word, has_top, final_score, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source.clone())
+        log_unified_scoring_decision(mut k, ctx, typed, top_word, has_top, final_score, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source.clone(), evidence_guard_reason.clone(), guard_rejected)
         match best.clone() {
-            .Some(cal_top) => log_unified_calibration(mut k, ctx, typed, cal_top, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source, final_score, accepted.len())
+            .Some(cal_top) => log_unified_calibration(mut k, ctx, typed, cal_top, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source, final_score, accepted.len(), evidence_guard_reason.clone(), guard_rejected)
             .None => {}
         }
     }

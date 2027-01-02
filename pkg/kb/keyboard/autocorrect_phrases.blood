@@ -23,6 +23,19 @@ pub enum PhraseGuard {
     PhraseShape
 }
 
+pub fn phrase_guard_decision_name(g: PhraseGuard) -> str {
+    match g {
+        .Acceptable => "acceptable"
+        .TooShort => "too_short"
+        .ConsecutiveSingle => "consecutive_single"
+        .SpaceEditCap => "space_edit_cap"
+        .WeakLanguage => "weak_language"
+        .NextWordWeak => "next_word_weak"
+        .RussianSplit => "russian_split"
+        .PhraseShape => "phrase_shape"
+    }
+}
+
 @derive(Copy, Eq)
 pub enum RuSplitKind {
     Preposition

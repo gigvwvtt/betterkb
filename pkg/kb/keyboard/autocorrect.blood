@@ -64,8 +64,9 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         if !word_allowed(k, raw.word) {
             last_reason = .Blocked
             if log_on {
+                gate_record_metric(mut k, "word_allowed", "blocked")
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "blocked", 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "blocked", 0.0, "word_allowed", "blocked", 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -78,9 +79,11 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         let guard = candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
         if guard != .Acceptable {
             last_reason = guard
+            let guard_decision = if guard == .PrefixProtected { "prefix_protect" } else { "multiword_protect" }
             if log_on {
+                gate_record_metric(mut k, "candidate_guard", guard_decision)
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(guard), 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(guard), 0.0, "candidate_guard", guard_decision, 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -94,8 +97,9 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             prefix_blocked = true
             last_reason = prefix
             if log_on {
+                gate_record_metric(mut k, "prefix_guard", "prefix_drop")
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(prefix), 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(prefix), 0.0, "prefix_guard", "prefix_drop", 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -104,12 +108,15 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             }
             continue
         }
-        let phrase = phrase_candidate_guard(k, typed_lc, cand.lc, context_before)
+        let phrase_detail = phrase_candidate_guard_detail(k, typed_lc, cand.lc, context_before)
+        let phrase = phrase_detail.0
+        let phrase_decision = phrase_detail.1
         if phrase != .Acceptable {
             last_reason = phrase
             if log_on {
+                gate_record_metric(mut k, "phrase_guard", phrase_decision.clone())
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(phrase), 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(phrase), 0.0, "phrase_guard", phrase_decision.clone(), 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -123,7 +130,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             if log_on {
                 log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc.clone(), true)
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0, "known_morph", "morph_known_keep", 0.0, 0.0)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -140,8 +147,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         if dec.reason != .Acceptable {
             last_reason = dec.reason
             if log_on {
+                let detail = policy_decision_detail(typed, cand, dec.reason, k.lang, cfg)
+                gate_record_metric(mut k, "policy", detail.decision.clone())
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(dec.reason), dec.confidence)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(dec.reason), dec.confidence, "policy", detail.decision.clone(), detail.value, detail.limit)
                     mut_trace_emitted += 1
                 }
                 last_word = raw_word.clone()
@@ -154,8 +163,9 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         if fb.suppressed {
             last_reason = .FeedbackSuppressed
             if log_on {
+                gate_record_metric(mut k, "feedback", "suppressed")
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(.FeedbackSuppressed), fb.adjustment)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(.FeedbackSuppressed), fb.adjustment, "feedback", "suppressed", fb.adjustment, 0.0)
                     mut_trace_emitted += 1
                 }
                 if mut_fb_logged < 8u64 {
@@ -173,9 +183,12 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             log_feedback_read(mut k, source, typed_lc, cand.lc.clone(), fb)
             mut_fb_logged += 1
         }
-        if log_on && mut_trace_emitted < 16u64 {
-            log_candidate_trace(mut k, source, raw_word.clone(), "accepted", "accepted", confidence)
-            mut_trace_emitted += 1
+        if log_on {
+            gate_record_metric(mut k, "selection", "accepted")
+            if mut_trace_emitted < 16u64 {
+                log_candidate_trace(mut k, source, raw_word.clone(), "accepted", "accepted", confidence, "selection", "accepted", confidence, 0.0)
+                mut_trace_emitted += 1
+            }
         }
         accepted.push(cand.clone())
         match best {
@@ -223,6 +236,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let proper_rejected = false
     let short_rejected = false
     let context_resolved = false
+    let mut_context_gate = "not_reached"
     if !known && final_best is .Some(_) {
         match final_best {
             .Some(top) => {
@@ -280,6 +294,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 .None => 0,
             }
             if !known && !context_before.trim().is_empty() && accepted.len() >= 2 {
+                let context_model_present = match k.lang {
+                    .Ru => k.ru_next.model is .Some(_)
+                    .En => k.en_next.model is .Some(_)
+                }
                 let entries: Vec<str> = [typed_lc.clone()]
                 let selected_pos: u64 = 0
                 let ai: u64 = 0
@@ -290,6 +308,11 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                     }
                     ai += 1
                 }
+                if !context_model_present {
+                    mut_context_gate = "no_model"
+                } else if selected_pos == 0 {
+                    mut_context_gate = "no_candidate"
+                }
                 if selected_pos > 0 {
                     let adjusted = kb.keyboard.context_choice_index(mut k, entries.view_of(), selected_pos, context_before)
                     if adjusted != selected_pos && adjusted >= 1 && adjusted < entries.len() {
@@ -298,13 +321,22 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                             let alt = accepted[alt_index].clone()
                             final_best = .Some(alt.clone())
                             context_resolved = true
+                            mut_context_gate = "resolved"
                             last_word = alt.word.clone()
                             last_count = alt.count
                             last_cost = alt.cost
                             log_context_resolution(mut k, typed.lc.clone(), top_word.clone(), alt.word.clone(), accepted.len())
                         }
+                    } else if mut_context_gate == "not_reached" {
+                        mut_context_gate = "no_alternative"
                     }
                 }
+            } else if known {
+                mut_context_gate = "known_skip"
+            } else if context_before.trim().is_empty() {
+                mut_context_gate = "no_context"
+            } else {
+                mut_context_gate = "too_few_candidates"
             }
             if !context_resolved {
                 if !top_word.is_empty() {
@@ -348,6 +380,9 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             .None => {}
         }
     }
+    if log_on && mut_context_gate != "not_reached" {
+        gate_record_metric(mut k, "context_gate", mut_context_gate.clone())
+    }
     let final_reason: KeepReason = if guard_rejected {
         KeepReason.SafetyGuard
     } else if proper_rejected {
@@ -383,7 +418,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 } else {
                     .Acceptable
                 }
-                log_calibration_decision(mut k, typed, top, runner_word, runner_conf, has_runner, final_best is .Some(_), cal_reason, source.clone(), best_conf, accepted.len())
+                log_calibration_decision(mut k, typed, top, runner_word, runner_conf, has_runner, final_best is .Some(_), cal_reason, source.clone(), best_conf, accepted.len(), mut_context_gate.clone())
             }
             .None => {}
         }
@@ -429,6 +464,7 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
+    let family = decision_family_name(stage)
     let fields = [
         kb.logging.text("typed", typed),
         kb.logging.flag("known", known),
@@ -438,15 +474,21 @@ priv fn log_autocorrect(mut k: Keyboard, typed: str, known: bool, typed_count: u
         kb.logging.uint("cand_count", cand_count),
         kb.logging.uint("cost", cost),
         kb.logging.flag("accepted", accepted),
-        kb.logging.text("gate", reason),
+        kb.logging.text("gate", reason.clone()),
         kb.logging.text("pipeline", pipeline),
         kb.logging.text("stage", stage),
+        kb.logging.text("family", family),
+        kb.logging.text("decision", reason.clone()),
+        kb.logging.text("outcome", if accepted { "accepted" } else { "kept" }),
+        kb.logging.uint("typed_len", kb.text.char_count(typed.clone())),
+        kb.logging.uint("cand_len", kb.text.char_count(cand.clone())),
         kb.logging.text("lang", k.lang.code()),
         kb.logging.uint("blocked", k.blocked.set.len()),
         kb.logging.text("feature_profile", detect_autocorrect_profile(k.tuning.features)),
         kb.logging.text("features", autocorrect_features_summary(k.tuning.features)),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "decision", fields);
+    gate_record_metric(mut k, "final", reason.clone())
     match reason {
         "all_caps_abbrev" => kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.guard.all_caps_abbrev")
         "proper_like_oov" => kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.guard.proper_like_oov")
@@ -467,6 +509,7 @@ fn log_feature_gate(mut k: Keyboard, feature: str, enabled: bool, gate: str) {
         kb.logging.text("profile", detect_autocorrect_profile(k.tuning.features)),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "feature_gate", fields);
+    gate_record_metric(mut k, "feature", if enabled { "enabled" } else { "disabled" })
     if enabled {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.${feature}.enabled")
     } else {
@@ -585,6 +628,10 @@ struct StageTrace {
     pre_tier2_reason: str
     pre_tier2_word: str
     pre_tier2_count: u64
+    deep_skip: str
+    split_skip: str
+    neighbor_skip: str
+    tier2_skip: str
 }
 
 fn log_stage_trace(mut k: Keyboard, trace: StageTrace) {
@@ -614,6 +661,10 @@ fn log_stage_trace(mut k: Keyboard, trace: StageTrace) {
         kb.logging.text("pre_tier2_reason", trace.pre_tier2_reason),
         kb.logging.text("pre_tier2_word", trace.pre_tier2_word),
         kb.logging.uint("pre_tier2_count", trace.pre_tier2_count),
+        kb.logging.text("deep_skip", trace.deep_skip),
+        kb.logging.text("split_skip", trace.split_skip),
+        kb.logging.text("neighbor_skip", trace.neighbor_skip),
+        kb.logging.text("tier2_skip", trace.tier2_skip),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "availability", fields);
 }
@@ -706,7 +757,7 @@ fn log_split_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accepted:
     }
 }
 
-fn log_candidate_trace(mut k: Keyboard, source: str, cand: str, verdict: str, reason: str, confidence: f64) {
+fn log_candidate_trace(mut k: Keyboard, source: str, cand: str, verdict: str, reason: str, confidence: f64, family: str, decision: str, value: f64, limit: f64) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -717,11 +768,15 @@ fn log_candidate_trace(mut k: Keyboard, source: str, cand: str, verdict: str, re
         kb.logging.text("verdict", verdict),
         kb.logging.text("reason", reason),
         kb.logging.float("confidence", confidence),
+        kb.logging.text("family", family),
+        kb.logging.text("decision", decision),
+        kb.logging.float("value", value),
+        kb.logging.float("limit", limit),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "candidate_trace", fields);
 }
 
-fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWord, runner_word: str, runner_conf: f64, has_runner: bool, accepted: bool, reason: KeepReason, source: str, top_conf: f64, accepted_count: u64) {
+fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWord, runner_word: str, runner_conf: f64, has_runner: bool, accepted: bool, reason: KeepReason, source: str, top_conf: f64, accepted_count: u64, context_gate: str) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -758,6 +813,10 @@ fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWor
         kb.logging.float("margin_floor", m_floor),
         kb.logging.flag("accepted", accepted),
         kb.logging.text("gate", keep_reason_name(reason)),
+        kb.logging.text("decision", keep_reason_name(reason)),
+        kb.logging.text("outcome", if accepted { "accepted" } else { "kept" }),
+        kb.logging.text("context_gate", context_gate),
+        kb.logging.flag("margin_ok", reason != .RivalMargin),
         kb.logging.text("feature_profile", detect_autocorrect_profile(k.tuning.features)),
         kb.logging.text("features", autocorrect_features_summary(k.tuning.features)),
     ]
@@ -817,10 +876,20 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
         } else {
             "known_common"
         }
+        let known_decision = if typed.user {
+            "user"
+        } else if typed.count == 0 {
+            "zero"
+        } else {
+            "common"
+        }
+        gate_record_metric(mut k, "known_guard", known_decision)
         log_autocorrect(mut k, word, true, typed.count, maxd, "", 0, 0, false, reason, "hard_guard", "known_guard")
         return false
     }
-    if typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
+    let weak_known = typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR
+    gate_record_metric(mut k, "known_guard", if weak_known { "candidate_weak" } else { "candidate_moderate" })
+    if weak_known {
         let weak_enabled = autocorrect_feature_enabled(k.tuning.features, .KnownWeakKept)
         let gate = if weak_enabled { "known_weak_kept" } else { "feature_disabled" }
         log_feature_gate(mut k, "known_weak_kept", weak_enabled, gate)
@@ -830,11 +899,13 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
     let picked = pick_correction(mut k, typed, lc, candidates, true, log_on, context_before, .Confidence, "known_rare", uctx)
     match picked.best {
         .Some(best) => {
+            gate_record_metric(mut k, "known_guard", "rewrite")
             log_autocorrect(mut k, word, true, typed.count, maxd, best.word, best.count, best.cost, true, "known_rare", "commit", "known_rare")
             apply_correction(mut k, start, end, word, lc, best.word, false, "")
         }
         .None => {
             let reason = keep_reason_name(picked.last_reason)
+            gate_record_metric(mut k, "known_guard", known_kept_decision(picked.last_reason))
             if picked.last_reason == .KnownMorphKept && kb.logging.Log.wants(k.log, .Debug) {
                 kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.morph_known_keep")
             }
@@ -865,6 +936,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             .None => return false
         }
         let count = if log_on { log_word_count(k, best) } else { 0 }
+        gate_record_metric(mut k, "learned_choice", "accepted")
         log_autocorrect(mut k, word, false, 0, maxd1, best, count, 0, true, "typed_choice", "commit", "learned_choice")
         return apply_correction(mut k, start, end, word, lc, best, true, context_before)
     }
@@ -896,6 +968,13 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let tier1_hits = tier1.len()
     let pick_source = if pool_used { "pool" } else { "tier1" }
     let p1 = pick_correction(mut k, typed, lc, tier1, false, log_on, context_before, .Confidence, pick_source, uctx)
+    if p1.best is .Some(_) {
+        gate_record_metric(mut k, "tier1", "accepted")
+    } else if tier1_hits == 0 {
+        gate_record_metric(mut k, "tier1", "zero_hits")
+    } else {
+        gate_record_metric(mut k, "tier1", "rejected")
+    }
     let mut_best: Option<CandidateWord> = p1.best
     let mut_reason = p1.last_reason
     let mut_word = p1.last_word
@@ -919,6 +998,10 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let tier2_attempted = false
     let tier2_hits: u64 = 0
     let tier2_gate = ""
+    let deep_skip = ""
+    let split_skip = ""
+    let neighbor_skip = ""
+    let tier2_skip = ""
     let pre_tier2_gate = ""
     let pre_tier2_reason = ""
     let pre_tier2_word = ""
@@ -931,9 +1014,21 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         .Some(b) => plain_edit_count(typed.lc, b.lc),
         .None => 0,
     }
+    let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
+    if pool_used {
+        deep_skip = "pool"
+    } else if shallow_edits < 2 {
+        deep_skip = "not_needed"
+    } else if !deep_enabled {
+        deep_skip = "feature_disabled"
+    } else {
+        deep_skip = "attempted"
+    }
+    if deep_skip != "attempted" {
+        gate_record_metric(mut k, "deep", "skipped_${deep_skip}")
+    }
     if !pool_used && shallow_edits >= 2 {
         deep_attempted = true
-        let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
         if deep_enabled {
             let deep = autocorrect_tier1_deep(mut k, lc)
             deep_hits = deep.len()
@@ -950,6 +1045,13 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                 mut_context_resolved = pd.context_resolved
                 mut_stage = "deep"
             }
+            if deep_accepted {
+                gate_record_metric(mut k, "deep", "accepted")
+            } else if deep_hits == 0 {
+                gate_record_metric(mut k, "deep", "zero_hits")
+            } else {
+                gate_record_metric(mut k, "deep", "rejected")
+            }
             let deep_word = match mut_best {
                 .Some(b) => b.word.clone(),
                 .None => "",
@@ -959,6 +1061,22 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             deep_gate = "feature_disabled"
             log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
         }
+    }
+    if pool_used {
+        split_skip = "pool"
+    } else if mut_best is .Some(_) {
+        split_skip = "candidate_found"
+    } else if mut_reason == .SafetyGuard || mut_reason == .ShortOovKept || mut_reason == .DistantPlainKept {
+        split_skip = "terminal_reason"
+    } else if k.lang != .Ru {
+        split_skip = "lang"
+    } else if wlen < AUTOCORRECT_MULTIWORD_MIN_LEN {
+        split_skip = "short"
+    } else {
+        split_skip = "attempted"
+    }
+    if split_skip != "attempted" {
+        gate_record_metric(mut k, "split", "skipped_${split_skip}")
     }
     if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && mut_reason != .ShortOovKept && mut_reason != .DistantPlainKept && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
         split_attempted = true
@@ -974,6 +1092,13 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             "no_candidate"
         } else {
             keep_reason_name(ps.last_reason)
+        }
+        if split_accepted {
+            gate_record_metric(mut k, "split", "accepted")
+        } else if split_hits == 0 {
+            gate_record_metric(mut k, "split", "zero_hits")
+        } else {
+            gate_record_metric(mut k, "split", "rejected")
         }
         if split_accepted {
             mut_best = ps.best
@@ -1003,6 +1128,20 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         log_split_search(mut k, word, split_hits, split_word, split_accepted, split_reason)
     }
+    if pool_used {
+        neighbor_skip = "pool"
+    } else if mut_best is .Some(_) {
+        neighbor_skip = "candidate_found"
+    } else if mut_reason == .SafetyGuard || mut_reason == .ShortOovKept || mut_reason == .DistantPlainKept {
+        neighbor_skip = "terminal_reason"
+    } else if kb.text.char_count(lc) < AUTOCORRECT_NEIGHBOR_MIN_LEN {
+        neighbor_skip = "short"
+    } else {
+        neighbor_skip = "attempted"
+    }
+    if neighbor_skip != "attempted" {
+        gate_record_metric(mut k, "neighbor", "skipped_${neighbor_skip}")
+    }
     if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && mut_reason != .ShortOovKept && mut_reason != .DistantPlainKept && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
         neighbor_attempted = true
         let neighbors = autocorrect_neighbor_candidates(mut k, lc)
@@ -1017,6 +1156,13 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             "no_candidate"
         } else {
             keep_reason_name(pn.last_reason)
+        }
+        if neighbor_accepted {
+            gate_record_metric(mut k, "neighbor", "accepted")
+        } else if neighbor_hits == 0 {
+            gate_record_metric(mut k, "neighbor", "zero_hits")
+        } else {
+            gate_record_metric(mut k, "neighbor", "rejected")
         }
         if neighbor_accepted {
             mut_best = pn.best
@@ -1046,6 +1192,20 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         log_neighbor_search(mut k, word, neighbor_hits, neighbor_word, neighbor_accepted, neighbor_reason)
     }
+    if pool_used {
+        tier2_skip = "pool"
+    } else if mut_best is .Some(_) {
+        tier2_skip = "candidate_found"
+    } else if mut_reason == .SafetyGuard || mut_reason == .ShortOovKept || mut_reason == .DistantPlainKept {
+        tier2_skip = "terminal_reason"
+    } else if wlen < AUTOCORRECT_WIDE_MIN_LEN {
+        tier2_skip = "short"
+    } else {
+        tier2_skip = "attempted"
+    }
+    if tier2_skip != "attempted" {
+        gate_record_metric(mut k, "tier2", "skipped_${tier2_skip}")
+    }
     if !pool_used && mut_best is .None && mut_reason != .SafetyGuard && mut_reason != .ShortOovKept && mut_reason != .DistantPlainKept && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         tier2_attempted = true
         let pre_gate = mut_gate.clone()
@@ -1060,6 +1220,14 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         tier2_hits = tier2.len()
         let p2 = pick_correction(mut k, typed, lc, tier2, false, log_on, context_before, .Confidence, "tier2", uctx)
         tier2_gate = keep_reason_name(p2.last_reason)
+        let tier2_accepted = p2.best is .Some(_)
+        if tier2_accepted {
+            gate_record_metric(mut k, "tier2", "accepted")
+        } else if tier2_hits == 0 {
+            gate_record_metric(mut k, "tier2", "zero_hits")
+        } else {
+            gate_record_metric(mut k, "tier2", "rejected")
+        }
         if tier2_hits > 0 {
             mut_best = p2.best
             mut_reason = p2.last_reason
@@ -1113,6 +1281,10 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         pre_tier2_reason: pre_tier2_reason
         pre_tier2_word: pre_tier2_word
         pre_tier2_count: pre_tier2_count
+        deep_skip: deep_skip.clone()
+        split_skip: split_skip.clone()
+        neighbor_skip: neighbor_skip.clone()
+        tier2_skip: tier2_skip.clone()
     })
     match mut_best {
         .Some(best) => {
@@ -1293,7 +1465,7 @@ fn deferred_candidate_stage(lc: str, tier1: Vec<CorrectCandidate>, deep: Vec<Cor
     "none"
 }
 
-fn log_deferred_decision(mut k: Keyboard, typed: str, scoring: str, tier1_hits: u64, deep_attempted: bool, deep_hits: u64, split_attempted: bool, split_hits: u64, neighbor_attempted: bool, neighbor_hits: u64, tier2_attempted: bool, tier2_hits: u64, merged_candidates: u64, winner_stage: str, cand: str, accepted: bool, reason: str) {
+fn log_deferred_decision(mut k: Keyboard, typed: str, scoring: str, tier1_hits: u64, deep_attempted: bool, deep_hits: u64, split_attempted: bool, split_hits: u64, neighbor_attempted: bool, neighbor_hits: u64, tier2_attempted: bool, tier2_hits: u64, merged_candidates: u64, winner_stage: str, cand: str, accepted: bool, reason: str, deep_skip: str, split_skip: str, neighbor_skip: str, tier2_skip: str) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -1316,8 +1488,29 @@ fn log_deferred_decision(mut k: Keyboard, typed: str, scoring: str, tier1_hits: 
         kb.logging.text("cand", cand),
         kb.logging.flag("accepted", accepted),
         kb.logging.text("gate", reason),
+        kb.logging.text("decision", reason.clone()),
+        kb.logging.text("outcome", if accepted { "accepted" } else { "kept" }),
+        kb.logging.text("family", "deferred"),
+        kb.logging.text("deep_skip", deep_skip),
+        kb.logging.text("split_skip", split_skip),
+        kb.logging.text("neighbor_skip", neighbor_skip),
+        kb.logging.text("tier2_skip", tier2_skip),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "deferred_decision", fields)
+    gate_record_metric(mut k, "deferred", if accepted { "accepted" } else { "kept" })
+    let mut_winner = "winner_none"
+    if winner_stage == "tier1" {
+        mut_winner = "winner_tier1"
+    } else if winner_stage == "deep" {
+        mut_winner = "winner_deep"
+    } else if winner_stage == "split" {
+        mut_winner = "winner_split"
+    } else if winner_stage == "neighbor" {
+        mut_winner = "winner_neighbor"
+    } else if winner_stage == "tier2" {
+        mut_winner = "winner_tier2"
+    }
+    gate_record_metric(mut k, "deferred", mut_winner)
     kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deferred_decision")
     if accepted {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.deferred_decision.accepted")
@@ -1336,28 +1529,52 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
     let tier1_hits = tier1.len()
     let shallow_edits = deferred_min_edits(typed.lc, tier1.clone())
     let deep_attempted = false
+    let deep_skip = if !autocorrect_feature_enabled(k.tuning.features, .DeepScan) {
+        "feature_disabled"
+    } else if shallow_edits < 2 {
+        "not_needed"
+    } else {
+        "attempted"
+    }
     let deep: Vec<CorrectCandidate> = []
-    if autocorrect_feature_enabled(k.tuning.features, .DeepScan) && shallow_edits >= 2 {
+    if deep_skip == "attempted" {
         deep_attempted = true
         deep = autocorrect_tier1_deep(mut k, lc)
+    } else {
+        gate_record_metric(mut k, "deep", "skipped_${deep_skip}")
     }
     let deep_hits = deep.len()
     let split_attempted = k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN
+    let split_skip = if k.lang != .Ru {
+        "lang"
+    } else if wlen < AUTOCORRECT_MULTIWORD_MIN_LEN {
+        "short"
+    } else {
+        "attempted"
+    }
     let split: Vec<CorrectCandidate> = []
     if split_attempted {
         split = autocorrect_split_candidates(k, lc)
+    } else {
+        gate_record_metric(mut k, "split", "skipped_${split_skip}")
     }
     let split_hits = split.len()
     let neighbor_attempted = wlen >= AUTOCORRECT_NEIGHBOR_MIN_LEN
+    let neighbor_skip = if neighbor_attempted { "attempted" } else { "short" }
     let neighbor: Vec<CorrectCandidate> = []
     if neighbor_attempted {
         neighbor = autocorrect_neighbor_candidates(mut k, lc)
+    } else {
+        gate_record_metric(mut k, "neighbor", "skipped_${neighbor_skip}")
     }
     let neighbor_hits = neighbor.len()
     let tier2_attempted = wlen >= AUTOCORRECT_WIDE_MIN_LEN
+    let tier2_skip = if tier2_attempted { "attempted" } else { "short" }
     let tier2: Vec<CorrectCandidate> = []
     if tier2_attempted {
         tier2 = autocorrect_tier2(mut k, lc)
+    } else {
+        gate_record_metric(mut k, "tier2", "skipped_${tier2_skip}")
     }
     let tier2_hits = tier2.len()
     let merged: Vec<CorrectCandidate> = []
@@ -1395,6 +1612,10 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
         pre_tier2_reason: ""
         pre_tier2_word: ""
         pre_tier2_count: 0
+        deep_skip: deep_skip.clone()
+        split_skip: split_skip.clone()
+        neighbor_skip: neighbor_skip.clone()
+        tier2_skip: tier2_skip.clone()
     })
     match p.best {
         .Some(best) => {
@@ -1402,7 +1623,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
                 log_morph_feature(mut k, morph)
                 log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true)
                 log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
-                log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, "tier1", best.word.clone(), false, "morphology_guard")
+                log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, "tier1", best.word.clone(), false, "morphology_guard", deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
                 return false
             }
             let mut_chosen = best.clone()
@@ -1443,7 +1664,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
             }
             let winner_stage = deferred_candidate_stage(mut_chosen.lc.clone(), tier1.clone(), deep.clone(), split.clone(), neighbor.clone(), tier2.clone())
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, "deferred", "deferred_decision", "deferred")
-            log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, winner_stage.clone(), mut_chosen.word.clone(), true, "accepted")
+            log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, winner_stage.clone(), mut_chosen.word.clone(), true, "accepted", deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)
         }
         .None => {
@@ -1469,7 +1690,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
             let rejected_lc = kb.text.lower(p.last_word.clone())
             let rejected_stage = deferred_candidate_stage(rejected_lc.clone(), tier1.clone(), deep.clone(), split.clone(), neighbor.clone(), tier2.clone())
             log_autocorrect(mut k, word, false, 0, mut_maxd, p.last_word, p.last_count, p.last_cost, false, reason.clone(), keep_pipeline, keep_stage)
-            log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, rejected_stage.clone(), p.last_word.clone(), false, reason.clone())
+            log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, rejected_stage.clone(), p.last_word.clone(), false, reason.clone(), deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
             false
         }
     }
@@ -1510,6 +1731,7 @@ fn log_tap_bias_gate(mut k: Keyboard, typed: str, gate: SpatialGateEval) {
 fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     let lc = kb.text.lower(word)
     let shape = word_shape_guard(word)
+    gate_record_metric(mut k, "shape", keep_reason_name(shape))
     if shape != .Acceptable {
         if shape == .NonLetter {
             let morph = morphology_guard(k, lc)
@@ -1524,27 +1746,41 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     }
     let wlen = kb.text.char_count(lc)
     if wlen == 0 {
+        gate_record_metric(mut k, "precheck_empty", "empty")
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "empty", "precheck", "empty")
         return false
     }
     let known = dict_contains(k, lc)
-    if is_user_fixed(k, lc) {
+    let fixed = is_user_fixed(k, lc)
+    gate_record_metric(mut k, "user_fixed", if fixed { "blocked" } else { "accepted" })
+    if fixed {
         log_autocorrect(mut k, word, known, log_word_count(k, lc), autocorrect_max_dist(wlen), "", 0, 0, false, "user_kept", "precheck", "user_kept")
         return false
     }
-    if k.settings.typo_guard && wlen <= 1 {
+    let typo_block = k.settings.typo_guard && wlen <= 1
+    if k.settings.typo_guard {
+        gate_record_metric(mut k, "typo_guard", if typo_block { "blocked" } else { "accepted" })
+    } else {
+        gate_record_metric(mut k, "typo_guard", "disabled")
+    }
+    if typo_block {
         log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "typo_guard", "precheck", "typo_guard")
         return false
     }
-    if touches_url_or_path(k, start, end) {
+    let url_or_path = touches_url_or_path(k, start, end)
+    gate_record_metric(mut k, "url_or_path", if url_or_path { "blocked" } else { "accepted" })
+    if url_or_path {
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, "url_or_path", "precheck", "url_or_path")
         return false
     }
     let gate = spatial_gate_eval(k, word)
+    let spatial_rule = spatial_gate_decision_rule(k, gate)
+    gate_record_metric(mut k, "spatial", spatial_rule.clone())
     log_tap_bias_gate(mut k, word, gate)
     log_tap_geometry_apply(mut k, word, gate)
     log_noise_habits_apply(mut k, word, gate)
     if !gate.allowed {
+        log_spatial_gate_block(mut k, gate, spatial_rule.clone())
         log_autocorrect(mut k, word, false, 0, autocorrect_max_dist(wlen), "", 0, 0, false, "spatial_gate", "precheck", "spatial_gate")
         return false
     }
