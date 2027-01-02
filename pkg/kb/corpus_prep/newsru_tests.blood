@@ -1,0 +1,117 @@
+namespace kb.corpus_prep_tests
+
+// Synthetic NEWSru-like fixtures for the slice extraction experiment. No real
+// NEWSru pages or corpus text are committed.
+
+fn newsru_sample_page() -> str {
+    let s = ""
+    s.push("<html><head>\n")
+    s.push("<link rel=\"canonical\" href=\"https://www.newsru.com/russia/19Apr2021/example.html\" />\n")
+    s.push("<meta property=\"article:published_time\" content=\"2021-04-19T16:43:52\" />\n")
+    s.push("</head><body>\n")
+    s.push("<h1 class=\"article-title\">Тестовый заголовок &laquo;новости&raquo;</h1>\n")
+    s.push("<div class=\"article-text\">\n")
+    s.push("<div class=\"article-img-place\"><img src=\"x\"><a class=\"bigimg-copy\">Фото: агентство</a></div>\n")
+    s.push("<p>Первое предложение с <a href=\"/x\">ссылкой</a> и &laquo;цитатой&raquo;. Второе предложение!</p>\n")
+    s.push("<p>Да.</p>\n")
+    s.push("<p>Третья строка без точки</p>\n")
+    s.push("</div>\n")
+    s.push("<div>Все текстовые материалы сайта NEWSru.com доступны по лицензии: <a href=\"https://creativecommons.org/licenses/by/4.0/deed.ru\">CC BY 4.0</a>, если не указано иное.</div>\n")
+    s.push("</body></html>\n")
+    s
+}
+
+test "newsru extraction strips tags, decodes entities and splits sentences" {
+    let page = kb.corpus_prep.extract_newsru_page(newsru_sample_page())
+    assert page.ok
+    assert page.reason.is_empty()
+    assert page.canonical == "https://www.newsru.com/russia/19Apr2021/example.html"
+    assert page.title == "Тестовый заголовок «новости»"
+    assert page.published == "2021-04-19T16:43:52"
+    assert page.paragraphs == 3
+    assert page.sentences.len() == 3
+    assert page.sentences[0] == "Первое предложение с ссылкой и «цитатой»."
+    assert page.sentences[1] == "Второе предложение!"
+    assert page.sentences[2] == "Третья строка без точки"
+    assert page.dropped_short == 1
+}
+
+test "newsru extraction fails closed on missing license, meta, body and marker" {
+    let no_license = kb.corpus_prep.extract_newsru_page("<html><body>no license here</body></html>")
+    assert !no_license.ok && no_license.reason == "missing_license"
+
+    let page = newsru_sample_page()
+    let no_title = kb.corpus_prep.extract_newsru_page(page.replace("<h1 class=\"article-title\">", "<h1 class=\"other\">"))
+    assert !no_title.ok && no_title.reason == "missing_title"
+
+    let marker = newsru_sample_page().replace("Третья строка без точки", "© Агентство, перепечатка запрещена")
+    let marker_page = kb.corpus_prep.extract_newsru_page(marker)
+    assert !marker_page.ok && marker_page.reason == "license_marker"
+
+    let no_body = kb.corpus_prep.extract_newsru_page(page.replace("class=\"article-text\"", "class=\"other\""))
+    assert !no_body.ok && no_body.reason == "missing_body"
+}
+
+test "newsru article URL filter and sitemap selection are deterministic" {
+    assert kb.corpus_prep.article_section("https://www.newsru.com/russia/19May2021/tempest.html") is .Some("russia")
+    assert kb.corpus_prep.article_section("https://www.newsru.com/blog/28May2015/gymn.html") is .None
+    assert kb.corpus_prep.article_section("https://www.newsru.com/russia/19May2021/a.html?x=1") is .None
+    assert kb.corpus_prep.article_section("https://www.newsru.com/russia/31may2021/newsrucomoutoforder2.html") is .None
+    assert kb.corpus_prep.url_year("https://www.newsru.com/russia/19May2021/tempest.html") is .Some("2021")
+
+    let xml = "<?xml version=\"1.0\"?><urlset>\n"
+    xml.push("<url><loc>https://www.newsru.com/russia/19May2000/one.html</loc></url>\n")
+    xml.push("<url><loc>https://www.newsru.com/world/20May2000/two.html</loc></url>\n")
+    xml.push("<url><loc>https://www.newsru.com/blog/21May2000/three.html</loc></url>\n")
+    xml.push("<url><loc>https://www.newsru.com/world/22May2001/four.html</loc></url>\n")
+    xml.push("</urlset>\n")
+    let picks_a = kb.corpus_prep.sitemap_picks(xml.clone(), "2000", 2u64, "salt-a")
+    let picks_b = kb.corpus_prep.sitemap_picks(xml.clone(), "2000", 2u64, "salt-a")
+    assert picks_a.len() == 2u64
+    assert picks_a[0].url == picks_b[0].url
+    assert picks_a[1].url == picks_b[1].url
+    assert picks_a[0].year == "2000"
+    assert picks_a[0].url.starts_with("https://www.newsru.com/")
+}
+
+test "newsru prepare writes train, heldout, attribution and meta with article-level split" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/newsru/pages")?
+        let valid = newsru_sample_page()
+        let no_license = "<html><body>no license</body></html>"
+        let sha = kb.corpus_prep.sha256_text(valid.clone())
+        std.sys.Fs.write("/newsru/pages/valid.html", std.bytes.of_str(valid.clone()))?
+        std.sys.Fs.write("/newsru/pages/bad.html", std.bytes.of_str(no_license.clone()))?
+        let manifest = "https://www.newsru.com/russia/19Apr2021/example.html\t200\t${valid.len()}\t${sha}\t/newsru/pages/valid.html\n"
+        manifest.push("https://www.newsru.com/world/19Apr2021/fail.html\t404\t0\t\t\n")
+        manifest.push("https://www.newsru.com/world/19Apr2021/bad.html\t200\t${no_license.len()}\t${kb.corpus_prep.sha256_text(no_license.clone())}\t/newsru/pages/bad.html\n")
+        std.sys.Fs.write("/newsru/manifest.tsv", std.bytes.of_str(manifest))?
+        let out = kb.corpus_prep.prepare_newsru("/newsru/manifest.tsv", "/newsru/out", 0u64, "salt", "2027-01-02")?
+        assert out.stats.pages_seen == 2u64
+        assert out.stats.pages_extracted == 1u64
+        assert out.stats.pages_fetch_failed == 1u64
+        assert out.stats.rejected_missing_license == 1u64
+        assert out.stats.train_articles == 1u64
+        assert out.stats.heldout_articles == 0u64
+        assert out.stats.train_sentences == 3u64
+        assert out.stats.heldout_sentences == 0u64
+        assert out.stats.train_tokens > 0u64
+        assert std.sys.Fs.read_text("/newsru/out/train.txt")? == "Первое предложение с ссылкой и «цитатой».\nВторое предложение!\nТретья строка без точки\n"
+        assert std.sys.Fs.read_text("/newsru/out/heldout.txt")? == ""
+        let attr = std.sys.Fs.read_text("/newsru/out/attribution.tsv")?
+        assert attr.contains("https://www.newsru.com/russia/19Apr2021/example.html\thttps://www.newsru.com/russia/19Apr2021/example.html\ttrain\t2021-04-19T16:43:52\tТестовый заголовок «новости»")
+        let rejected = std.sys.Fs.read_text("/newsru/out/rejected.tsv")?
+        assert rejected.contains("fetch_status_404")
+        assert rejected.contains("missing_license")
+        let meta = std.sys.Fs.read_text("/newsru/out/meta.json")?
+        assert meta.contains("\"source_license\": \"CC-BY-4.0\"")
+        assert meta.contains("\"train_sentences\": 3")
+        assert meta.contains("\"manifest_sha256\": \"")
+
+        let held = kb.corpus_prep.prepare_newsru("/newsru/manifest.tsv", "/newsru/held", 1u64, "salt", "2027-01-02")?
+        assert held.stats.train_articles == 0u64
+        assert held.stats.heldout_articles == 1u64
+        assert held.stats.heldout_sentences == 3u64
+        assert std.sys.Fs.read_text("/newsru/held/heldout.txt")? == "Первое предложение с ссылкой и «цитатой».\nВторое предложение!\nТретья строка без точки\n"
+    }
+}

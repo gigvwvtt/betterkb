@@ -72,6 +72,12 @@ fn dispatch_command(cmd: str, args: Vec<str>, mut_i: u64, cfg: kb.logging.Config
     if cmd == "prepare-corpus" {
         return cmd_prepare_corpus(args, mut_i)?
     }
+    if cmd == "select-newsru" {
+        return cmd_select_newsru(args, mut_i)?
+    }
+    if cmd == "prep-newsru" {
+        return cmd_prep_newsru(args, mut_i)?
+    }
     if cmd == "check-public-assets" {
         return cmd_check_public_assets(args, mut_i)?
     }

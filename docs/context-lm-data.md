@@ -269,6 +269,42 @@ overwrite the lock. A previously cached pinned file in the wrapper cache remains
 usable; the old upstream snapshot cannot be re-downloaded once Tatoeba
 overwrites it.
 
+## NEWSru.com slice experiment
+
+For corpus feasibility work, `q6-data.yml` has an experimental
+`experiment=newsru-slice` job that samples NEWSru.com articles under the site's
+CC BY 4.0 footer license without changing the committed Tatoeba pack. On a
+branch with the manual workflow:
+
+```bash
+gh workflow run q6-data.yml --ref <branch> \
+  -f experiment=newsru-slice \
+  -f slice_years=2000,2005,2010,2015,2021 \
+  -f slice_per_year=200 \
+  -f slice_sleep=1.0 \
+  -f slice_holdout_mod=5 \
+  -f experiment_sample_mod=1
+```
+
+`tools/fetch_newsru_slice.sh` downloads yearly sitemaps from
+`https://www.newsru.com/sitemap/sitemapYYYY.xml`, runs `betterkb select-newsru`
+to pick a deterministic salted-hash slice, and fetches each page once with a
+polite delay while writing `manifest.tsv` (URL, HTTP status, bytes, SHA-256,
+local path), `sitemaps.tsv`, and `urls.tsv`. `betterkb prep-newsru` requires the
+article title, canonical URL, publication timestamp, `.article-text` body, and
+CC BY license footer; it splits whole articles into train and held-out sets by
+salted URL hash, and writes `train.txt`, `heldout.txt`, `attribution.tsv`,
+`rejected.tsv`, and `meta.json`. Missing or malformed markers reject the page
+with a reason code instead of silently extracting partial text.
+
+The job generates a BKLM v3 model from `train.txt`, evaluates it on
+`heldout.txt` together with the committed `data/public/q6/q6_ru.bin` baseline,
+and uploads only reports, metadata, manifests, and attribution under the
+`q6-newsru-slice` artifact. Raw HTML and extracted sentences stay on the
+runner and are never committed or uploaded. This is an experiment job, not a
+public-data refresh path: a slice model does not replace the committed pack
+unless separately reviewed and published.
+
 ## Why manual/offline and not PR CI
 
 - The pinned downloads are ~59 MB compressed and ~352 MB decompressed across
@@ -298,6 +334,50 @@ overwrites it.
   processing is involved.
 - The wrapper cache holds only the `.bz2` (about 59 MB both languages) unless
   you separately save the optional decompressed TSV.
+
+## NEWSru.com slice experiment (manual)
+
+A separate manual feasibility path in `q6-data.yml` (`experiment=newsru-slice`)
+measures a small permissively licensed Russian news slice without changing the
+committed Q6 pack. It uses NEWSru.com public archive pages, whose footer
+declares CC BY 4.0, fetched politely from yearly sitemaps at
+`https://www.newsru.com/sitemap/sitemapYYYY.xml`. Expected runtime is dominated
+by the article request delay.
+
+The host-only path has three steps, all driven by dispatch inputs so no corpus
+or model is committed:
+
+1. `tools/fetch_newsru_slice.sh` downloads the yearly sitemaps, calls
+   `betterkb select-newsru` for a deterministic salted-hash article sample per
+   year, fetches each selected article sequentially with a delay, and records
+   URL/status/bytes/SHA-256 in `manifest.tsv` plus the downloaded pages.
+2. `betterkb prep-newsru` extracts `.article-text` prose, fails closed when the
+   CC BY 4.0 footer, title, canonical URL, published time or body is missing,
+   drops short or marker-bearing sentences, and splits whole articles into
+   `train.txt` and `heldout.txt` by salted URL hash. It also writes
+   `attribution.tsv` (`url`, `canonical`, `split`, `published`, `title`),
+   `rejected.tsv` and `meta.json`. Article-level splitting avoids sentence
+   leakage between train and held-out sets.
+3. `betterkb gen-ngrams` trains a BKLM v3 model on the train split with
+   `--holdout-mod 0`. `betterkb eval q6 --corpus heldout.txt` scores that model
+   and the committed `data/public/q6/q6_ru.bin` baseline on the same held-out
+   sentences.
+
+Dispatch inputs `slice_years`, `slice_per_year`, `slice_sleep` and
+`slice_holdout_mod` control the sample; the `q6-newsru-slice` artifact contains
+only metadata, attribution/rejection TSVs, timing/eval logs and sitemap/manifest
+files, not raw HTML, extracted sentences or the model binary. The slice is a
+feasibility probe, not a replacement for the committed Tatoeba pack.
+
+Measured run `53257933835` (2027-01-02, five years x 200 articles, 1.0 s polite
+delay) fetched 1000/1000 pages (53,666,074 bytes, 39m 35s), extracted 1000
+articles into 801 train / 199 held-out articles (246,533 / 60,908 tokens),
+trained a 2,316,959-byte BKLM v3 model in 4.31 s, and scored top1 0.1310, MRR
+0.1756, PPL 5093.16 on held-out NEWSru text versus top1 0.0699, MRR 0.1043, PPL
+1975.87 for `data/public/q6/q6_ru.bin`. At ~0.42 page/s the ~1.17M sitemap items
+would take ~32 days of sequential polite fetching, so full-archive ingestion in
+one CI job is not viable and needs an owner decision on bulk source/scope or a
+bounded year slice. Details are in `docs/q6-public-data.md`.
 
 ## Deferred / out of scope
 

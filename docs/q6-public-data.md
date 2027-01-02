@@ -385,3 +385,49 @@ runs the Blood checks, tests and lints plus the synthetic fixture tests in
 `pkg/kb/corpus_prep/corpus_prep_tests.blood` and
 `pkg/kb/context_lm/context_lm_tests.blood`; it does not run this workflow or
 the generator on real corpora.
+
+## NEWSru.com slice feasibility experiment
+
+`q6-data.yml` also accepts `experiment=newsru-slice` (or dispatch with
+`experiment=newsru-slice`) to measure a small permissively licensed Russian
+news corpus without changing the committed Tatoeba pack. The job reads the
+yearly sitemaps at `https://www.newsru.com/sitemap/sitemapYYYY.xml` through
+`tools/fetch_newsru_slice.sh`, selects a deterministic salted-hash article
+sample per year, and fetches articles sequentially with a polite delay. The
+`select-newsru` and `prep-newsru` CLI commands parse sitemaps, extract the
+`.article-text` body, require the CC BY 4.0 footer/title/canonical/published
+markers, split by article hash into train and held-out sets, and emit
+attribution and rejection TSV files.
+
+Only reports, metadata, URLs, attribution, and timing files are uploaded in the
+`q6-newsru-slice` artifact. Raw HTML, extracted sentences, and the generated
+model are not uploaded or committed. The model is trained on the train split
+only, then evaluated on the held-out split against the committed
+`data/public/q6/q6_ru.bin` baseline. Dispatch inputs `slice_years`,
+`slice_per_year`, `slice_sleep`, and `slice_holdout_mod` control the sample;
+`experiment_sample_mod` and `experiment_limit` control evaluation. Expected
+runtime is dominated by the polite fetch delay, so scale `slice_per_year`
+within the workflow timeout.
+
+### Measured slice run
+
+Workflow run `53257933835` on 2027-01-02 completed green in 40m 41s
+(`newsru_slice` job 40m 37s) with `slice_years=2000,2005,2010,2015,2021`,
+`slice_per_year=200`, `slice_sleep=1.0`, `slice_holdout_mod=5`,
+`experiment_sample_mod=1`, and `experiment_limit=10`. Numbers below come from
+the uploaded `q6-newsru-slice` artifact:
+
+| Stage | Measured result |
+|---|---|
+| Fetch | 1000/1000 pages ok, 0 failed, 53,666,074 bytes, wall 39m 35s (~0.42 page/s) |
+| Prep | 1000/1000 pages extracted, 0 rejected; 801 train / 199 held-out articles; 12,786 / 3,142 sentences; 246,533 / 60,908 tokens |
+| Generate | 4.31 s wall, 2,316,959-byte BKLM v3 model; vocab 47,490; 47,491 bigram rows / 118,679 entries; 170,995 trigram rows / 216,104 entries |
+| Eval slice model (held-out) | 3,142 lines / 60,908 tokens; top1 0.1310, top5 0.2341, in-vocab 0.8675, MRR 0.1756, PPL 5093.16, nll_bits 750,042.17 |
+| Eval `q6_ru.bin` baseline (same held-out) | top1 0.0699, top5 0.1487, in-vocab 0.7851, MRR 0.1043, PPL 1975.87, nll_bits 666,837.52 |
+
+Feasibility constraint: at about 0.42 page/s, the roughly 1.17M NEWSru sitemap
+items would need about 32 days of sequential polite fetching, so ingesting the
+full archive in one CI job is not viable. Growing the corpus requires an owner
+decision on a bulk source/scope or staying with a bounded year slice. The
+slice stays a feasibility probe: no corpus, raw pages, artifacts, or slice
+model are committed, and the default `data/public/q6/` pack is unchanged.

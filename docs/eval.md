@@ -198,7 +198,7 @@ as the current measurement for a change.
 | `.github/workflows/android-e2e.yml` | Manual | Runs Maestro flows on an API 35 x86_64 emulator with ARM translation using the debug APK and `DebugActivity`. |
 | `.github/workflows/android-release.yml` | Manual | Builds a release APK for the ABI matrix, verifies native libraries and signature, uploads workflow artifacts and optionally publishes a GitHub Release with `SHA256SUMS`. |
 | `.github/workflows/dict-pack.yml` | Manual | Builds the CLI and regenerates `ru_frequency.bkdict` and `en_frequency.bkdict` with `betterkb gen-dict-pack` from the checked-in public frequency text, then uploads both packs as the `dict-packs` artifact for review. It never runs on push or pull request. |
-| `.github/workflows/q6-data.yml` | Manual | Downloads pinned Tatoeba RU/EN exports, prepares sentences, generates BKLM v3 models with Kneser-Ney smoothing and morphology class backoff and manifest, and uploads data and evaluation artifacts. An optional experiment dispatch invokes `betterkb q6-experiments` to run validation/held-out matrices. It never runs on push or pull request. |
+| `.github/workflows/q6-data.yml` | Manual | Downloads pinned Tatoeba RU/EN exports, prepares sentences, generates BKLM v3 models with Kneser-Ney smoothing and morphology class backoff and manifest, and uploads data and evaluation artifacts. An optional experiment dispatch invokes `betterkb q6-experiments` to run validation/held-out matrices, or `experiment=newsru-slice` to fetch and evaluate a small NEWSru.com CC BY 4.0 slice. It never runs on push or pull request. |
 
 The `check` job verifies the committed public data pack with
 `./build/betterkb check-public-assets --verify`. It also runs `eval golden` and

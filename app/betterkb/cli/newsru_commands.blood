@@ -1,0 +1,178 @@
+namespace betterkb
+
+// CLI commands for the manual NEWSru.com corpus slice experiment. These are
+// host-only helpers used by workflow dispatch; they never change public Q6
+// models or production defaults.
+
+fn select_newsru_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb select-newsru --sitemap-dir DIR --years Y1,Y2,... --per-year N --salt S --out FILE\n\n")
+    s.push("Selects a deterministic per-year NEWSru.com article slice by salted\n")
+    s.push("FNV-1a/mix64 hash order from downloaded yearly sitemap XML files.\n")
+    s
+}
+
+fn prep_newsru_usage() -> str {
+    let s = ""
+    s.push("usage: betterkb prep-newsru --manifest FILE --out-dir DIR [--holdout-mod N]\n")
+    s.push("       [--holdout-salt S] [--run-date YYYY-MM-DD]\n\n")
+    s.push("Extracts CC BY 4.0 NEWSru.com article prose from cached HTML pages listed\n")
+    s.push("in the fetch manifest, splits articles into train/heldout by salted URL\n")
+    s.push("hash, and writes train.txt, heldout.txt, attribution.tsv, rejected.tsv and\n")
+    s.push("meta.json under --out-dir. Fails closed on missing license/title/meta/body.\n")
+    s
+}
+
+fn newsru_parse_u64(raw: str, flag: str) -> Option<u64> needs { std.sys.Stdio } {
+    let parsed: Option<u64> = try {
+        .Some(std.text.parse_u64(raw)?)
+    } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+    match parsed {
+        .Some(v) => .Some(v),
+        .None => {
+            std.sys.Stdio.eprintln("newsru: ${flag} expects a non-negative integer")
+            .None
+        },
+    }
+}
+
+pub fn cmd_select_newsru(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let sitemap_dir = ""
+    let years = ""
+    let per_year: u64 = 0u64
+    let salt = "betterkb-q6-newsru-v1"
+    let out_path = ""
+    let i = mut_i + 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--help" || flag == "-h" {
+            out(select_newsru_usage())?
+            return 0
+        }
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("select-newsru: missing value for ${flag}")
+            return 2
+        }
+        if flag == "--sitemap-dir" {
+            sitemap_dir = args[i + 1].clone()
+            i += 2
+        } else if flag == "--years" {
+            years = args[i + 1].clone()
+            i += 2
+        } else if flag == "--per-year" {
+            per_year = match newsru_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--salt" {
+            salt = args[i + 1].clone()
+            i += 2
+        } else if flag == "--out" {
+            out_path = args[i + 1].clone()
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("select-newsru: unknown option: ${flag}")
+            return 2
+        }
+    }
+    if sitemap_dir.is_empty() || years.is_empty() || per_year == 0u64 || out_path.is_empty() {
+        out(select_newsru_usage())?
+        return 2
+    }
+    let output = ""
+    let total: u64 = 0u64
+    for raw_year in years.split(",") {
+        let year = raw_year.trim().clone()
+        if year.is_empty() {
+            continue
+        }
+        let path = std.path.join(sitemap_dir.clone(), "sitemap${year}.xml")
+        let xml = std.sys.Fs.read_text(path.clone()) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("select-newsru: cannot read sitemap: ${path}")
+                return 1
+            },
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("select-newsru: sitemap is not valid UTF-8: ${path}")
+                return 1
+            },
+        }
+        let sha = kb.corpus_prep.sha256_text(xml.clone())
+        let picks = kb.corpus_prep.sitemap_picks(xml.clone(), year.clone(), per_year, salt.clone())
+        let j: u64 = 0u64
+        while j < picks.len() {
+            let p = picks[j]
+            output.push("${p.url}\t${p.year}\t${p.section}\t${p.hash}\n")
+            j += 1u64
+        }
+        total += picks.len()
+        out("ev=newsru.select year=${year} sitemap_url=https://www.newsru.com/sitemap/sitemap${year}.xml sitemap_bytes=${xml.len()} sitemap_sha256=${sha} picked=${picks.len()} per_year=${per_year}\n")?
+    }
+    std.sys.Fs.write(out_path.clone(), std.bytes.of_str(output))?
+    out("ev=newsru.select_done total=${total} per_year=${per_year} salt=${salt} out=${out_path}\n")?
+    0
+}
+
+pub fn cmd_prep_newsru(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let manifest = ""
+    let out_dir = ""
+    let holdout_mod: u64 = 5u64
+    let holdout_salt = kb.corpus_prep.NEWSRU_HOLDOUT_SALT
+    let run_date = ""
+    let i = mut_i + 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--help" || flag == "-h" {
+            out(prep_newsru_usage())?
+            return 0
+        }
+        if i + 1 >= args.len() {
+            std.sys.Stdio.eprintln("prep-newsru: missing value for ${flag}")
+            return 2
+        }
+        if flag == "--manifest" {
+            manifest = args[i + 1].clone()
+            i += 2
+        } else if flag == "--out-dir" {
+            out_dir = args[i + 1].clone()
+            i += 2
+        } else if flag == "--holdout-mod" {
+            holdout_mod = match newsru_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--holdout-salt" {
+            holdout_salt = args[i + 1].clone()
+            i += 2
+        } else if flag == "--run-date" {
+            run_date = args[i + 1].clone()
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("prep-newsru: unknown option: ${flag}")
+            return 2
+        }
+    }
+    if manifest.is_empty() || out_dir.is_empty() {
+        out(prep_newsru_usage())?
+        return 2
+    }
+    let result: kb.corpus_prep.NewsruPrepResult = try {
+        kb.corpus_prep.prepare_newsru(manifest.clone(), out_dir.clone(), holdout_mod, holdout_salt.clone(), run_date.clone())?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("prep-newsru: I/O error while preparing NEWSru slice")
+            return 1
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("prep-newsru: malformed input while preparing NEWSru slice")
+            return 1
+        },
+    }
+    let s = result.stats
+    let rejected = s.rejected_missing_license + s.rejected_missing_title + s.rejected_missing_canonical + s.rejected_missing_published + s.rejected_missing_body + s.rejected_empty_body + s.rejected_no_sentences + s.rejected_license_marker + s.rejected_other
+    out("ev=newsru.prepare gate=extract manifest_sha256=${s.manifest_sha256} pages_seen=${s.pages_seen} pages_extracted=${s.pages_extracted} train_articles=${s.train_articles} heldout_articles=${s.heldout_articles} train_sentences=${s.train_sentences} heldout_sentences=${s.heldout_sentences} train_tokens=${s.train_tokens} heldout_tokens=${s.heldout_tokens} dropped_short=${s.dropped_short} rejected=${rejected} fetch_failed=${s.pages_fetch_failed} hash_mismatch=${s.pages_hash_mismatch}\n")?
+    if s.pages_extracted == 0u64 || s.train_sentences == 0u64 {
+        std.sys.Stdio.eprintln("prep-newsru: no usable training sentences extracted")
+        return 1
+    }
+    0
+}

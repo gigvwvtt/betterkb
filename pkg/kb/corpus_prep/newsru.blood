@@ -1,0 +1,586 @@
+namespace kb.corpus_prep
+
+// Pure extraction, sitemap selection and sentence splitting for a small
+// NEWSru.com archive slice experiment. Network fetch and page caching live in
+// tools/fetch_newsru_slice.sh; this module never touches the network.
+
+pub const NEWSRU_LICENSE: str = "CC-BY-4.0"
+pub const NEWSRU_LICENSE_URL: str = "https://creativecommons.org/licenses/by/4.0/"
+pub const NEWSRU_LICENSE_DEED: str = "https://creativecommons.org/licenses/by/4.0/deed.ru"
+pub const NEWSRU_SOURCE_PAGE: str = "https://www.newsru.com/"
+pub const NEWSRU_SITEMAP_BASE: str = "https://www.newsru.com/sitemap/sitemap"
+pub const NEWSRU_MIN_SENTENCE_BYTES: u64 = 12u64
+pub const NEWSRU_HOLDOUT_SALT: str = "betterkb-q6-newsru-v1"
+pub const NEWSRU_LICENSE_FOOTER: str = "Все текстовые материалы сайта NEWSru.com доступны по лицензии"
+pub const NEWSRU_LICENSE_HREF: str = "creativecommons.org/licenses/by/4.0"
+
+const POS_NONE: u64 = 0xFFFFFFFFFFFFFFFFu64
+
+pub fn sha256_text(s: str) -> str {
+    let raw = std.bytes.of_str(s.clone())
+    let h = std.crypto.Sha256.new()
+    std.crypto.Sha256.update(mut h, raw.view_of())
+    std.enc.hex_32(std.crypto.Sha256.finish(mut h))
+}
+
+pub struct NewsruExtract {
+    pub ok: bool
+    pub reason: str
+    pub canonical: str
+    pub title: str
+    pub published: str
+    pub sentences: Vec<str>
+    pub paragraphs: u64
+    pub dropped_short: u64
+}
+
+pub struct NewsruPick {
+    pub hash: u64
+    pub year: str
+    pub section: str
+    pub url: str
+}
+
+fn newsru_reject(reason: str) -> NewsruExtract {
+    let empty: Vec<str> = []
+    NewsruExtract {
+        ok: false,
+        reason: reason.clone(),
+        canonical: "",
+        title: "",
+        published: "",
+        sentences: empty,
+        paragraphs: 0,
+        dropped_short: 0,
+    }
+}
+
+fn newsru_find_from(s: str, needle: str, start: u64) -> Option<u64> {
+    if start >= s.len() {
+        return .None
+    }
+    let rel = s[start..].find(needle) ?? POS_NONE
+    if rel == POS_NONE {
+        return .None
+    }
+    .Some(start + rel)
+}
+
+fn newsru_find_pos(s: str, needle: str, start: u64) -> u64 {
+    match newsru_find_from(s, needle, start) {
+        .Some(v) => v,
+        .None => POS_NONE,
+    }
+}
+
+fn parse_dec_u32(s: str) -> Option<u32> {
+    if s.is_empty() {
+        return .None
+    }
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return .None
+        }
+        v = v * 10u64 + (b - 48u8).to_u64()
+        if v > 1114111u64 {
+            return .None
+        }
+        i += 1
+    }
+    .Some(v.to_u32())
+}
+
+fn parse_hex_u32(s: str) -> Option<u32> {
+    if s.is_empty() {
+        return .None
+    }
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let d = if b >= 48u8 && b <= 57u8 {
+            (b - 48u8).to_u64()
+        } else if b >= 65u8 && b <= 70u8 {
+            (b - 55u8).to_u64()
+        } else if b >= 97u8 && b <= 102u8 {
+            (b - 87u8).to_u64()
+        } else {
+            return .None
+        }
+        v = v * 16u64 + d
+        if v > 1114111u64 {
+            return .None
+        }
+        i += 1
+    }
+    .Some(v.to_u32())
+}
+
+fn newsru_decode_entity_name(ent: str) -> Option<u32> {
+    if ent == "nbsp" { return .Some(32u32) }
+    if ent == "amp" { return .Some(38u32) }
+    if ent == "lt" { return .Some(60u32) }
+    if ent == "gt" { return .Some(62u32) }
+    if ent == "quot" { return .Some(34u32) }
+    if ent == "apos" || ent == "#39" { return .Some(39u32) }
+    if ent == "laquo" { return .Some(171u32) }
+    if ent == "raquo" { return .Some(187u32) }
+    if ent == "mdash" { return .Some(8212u32) }
+    if ent == "ndash" { return .Some(8211u32) }
+    if ent == "hellip" { return .Some(8230u32) }
+    if ent == "copy" { return .Some(169u32) }
+    if ent == "rsquo" { return .Some(8217u32) }
+    if ent == "lsquo" { return .Some(8216u32) }
+    if ent == "ldquo" { return .Some(8220u32) }
+    if ent == "rdquo" { return .Some(8221u32) }
+    if ent == "nbsp" { return .Some(32u32) }
+    if ent.starts_with("#") {
+        let body = ent[1..].clone()
+        if body.is_empty() {
+            return .None
+        }
+        if body.starts_with("x") || body.starts_with("X") {
+            let hex = body[1..].clone()
+            let cp = match parse_hex_u32(hex) { .Some(v) => v, .None => return .None }
+            if cp >= 32u32 && cp <= 1114111u32 && !(cp >= 55296u32 && cp <= 57343u32) {
+                return .Some(cp)
+            }
+            return .None
+        }
+        let cp = match parse_dec_u32(body) { .Some(v) => v, .None => return .None }
+        if cp >= 32u32 && cp <= 1114111u32 && !(cp >= 55296u32 && cp <= 57343u32) {
+            return .Some(cp)
+        }
+        return .None
+    }
+    .None
+}
+
+pub fn decode_entities(s: str) -> str {
+    let out = ""
+    let n = s.len()
+    let i: u64 = 0
+    let seg: u64 = 0
+    while i < n {
+        if s.byte(i) == 38u8 {
+            if i > seg {
+                out.push(s[seg..i].clone())
+            }
+            let semi = newsru_find_pos(s, ";", i + 1)
+            let mut_done = false
+            if semi != POS_NONE && semi > i + 1 && semi - i <= 12u64 {
+                let ent = s[i + 1..semi].clone()
+                match newsru_decode_entity_name(ent) {
+                    .Some(cp) => {
+                        std.text.push_scalar(mut out, cp)
+                        i = semi + 1
+                        seg = i
+                        mut_done = true
+                    }
+                    .None => {}
+                }
+            }
+            if !mut_done {
+                out.push("&")
+                i += 1
+                seg = i
+            }
+        } else {
+            i += 1
+        }
+    }
+    if seg < n {
+        out.push(s[seg..n].clone())
+    }
+    out
+}
+
+pub fn strip_tags(s: str) -> str {
+    let out = ""
+    let n = s.len()
+    let i: u64 = 0
+    let seg: u64 = 0
+    while i < n {
+        if s.byte(i) == 60u8 {
+            if i > seg {
+                out.push(s[seg..i].clone())
+            }
+            let gt = newsru_find_pos(s, ">", i + 1)
+            if gt == POS_NONE {
+                seg = n
+                i = n
+            } else {
+                i = gt + 1
+                seg = i
+            }
+        } else {
+            i += 1
+        }
+    }
+    if seg < n {
+        out.push(s[seg..n].clone())
+    }
+    out
+}
+
+pub fn collapse_ws(s: str) -> str {
+    let out = ""
+    let pending_space = false
+    for raw in s.chars() {
+        let cp: u32 = raw
+        let is_space = kb.text.is_ws_cp(cp) || cp < 32u32 || (cp >= 127u32 && cp <= 159u32) || cp == 160u32 || cp == 0x2028u32 || cp == 0x2029u32
+        if is_space {
+            if !out.is_empty() {
+                pending_space = true
+            }
+        } else {
+            if pending_space {
+                out.push(" ")
+                pending_space = false
+            }
+            std.text.push_scalar(mut out, cp)
+        }
+    }
+    out
+}
+
+pub fn clean_fragment(raw: str) -> str {
+    collapse_ws(decode_entities(strip_tags(raw)))
+}
+
+fn newsru_is_space_cp(cp: u32) -> bool {
+    kb.text.is_ws_cp(cp) || cp == 160u32 || cp == 0x2028u32 || cp == 0x2029u32
+}
+
+fn newsru_is_term_cp(cp: u32) -> bool {
+    cp == 46u32 || cp == 33u32 || cp == 63u32 || cp == 8230u32
+}
+
+fn newsru_is_close_quote_cp(cp: u32) -> bool {
+    cp == 34u32 || cp == 187u32 || cp == 8221u32 || cp == 8217u32 || cp == 39u32
+}
+
+pub fn split_sentences(paragraph: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cps = kb.text.to_chars(paragraph)
+    let n = cps.len()
+    let i: u64 = 0
+    while i < n {
+        while i < n && newsru_is_space_cp(cps[i]) {
+            i += 1
+        }
+        if i >= n {
+            return out
+        }
+        let cur = ""
+        let done = false
+        while i < n && !done {
+            let c = cps[i]
+            std.text.push_scalar(mut cur, c)
+            i += 1
+            if newsru_is_term_cp(c) {
+                let j = i
+                let quotes: u64 = 0
+                while j < n && quotes < 4u64 && newsru_is_close_quote_cp(cps[j]) {
+                    std.text.push_scalar(mut cur, cps[j])
+                    j += 1
+                    quotes += 1
+                }
+                if j >= n || newsru_is_space_cp(cps[j]) {
+                    i = j
+                    done = true
+                }
+            }
+        }
+        let s = cur.trim().clone()
+        if !s.is_empty() {
+            out.push(s)
+        }
+    }
+    out
+}
+
+fn newsru_has_letter(s: str) -> bool {
+    for raw in s.chars() {
+        let cp: u32 = raw
+        if kb.text.is_letter_cp(cp) {
+            return true
+        }
+    }
+    false
+}
+
+fn newsru_has_reject_marker(s: str) -> bool {
+    if s.contains("©") || s.contains("Все права защищены") || s.contains("Все права защищены.") ||
+       s.contains("перепечат") || s.contains("Перепечат") || s.contains("Copyright") ||
+       s.contains("All rights reserved") {
+        return true
+    }
+    false
+}
+
+fn newsru_attr_value(html: str, marker: str) -> Option<str> {
+    let m = newsru_find_pos(html, marker, 0)
+    if m == POS_NONE {
+        return .None
+    }
+    let start = m + marker.len()
+    let end = newsru_find_pos(html, "\"", start)
+    if end == POS_NONE || end <= start {
+        return .None
+    }
+    .Some(collapse_ws(html[start..end].clone()))
+}
+
+pub fn extract_newsru_page(html: str) -> NewsruExtract {
+    if !html.contains(NEWSRU_LICENSE_HREF) || !html.contains(NEWSRU_LICENSE_FOOTER) {
+        return newsru_reject("missing_license")
+    }
+    let title_tag = "<h1 class=\"article-title\">"
+    let ts = newsru_find_pos(html, title_tag, 0)
+    if ts == POS_NONE {
+        return newsru_reject("missing_title")
+    }
+    let t_start = ts + title_tag.len()
+    let t_end = newsru_find_pos(html, "</h1>", t_start)
+    if t_end == POS_NONE {
+        return newsru_reject("missing_title")
+    }
+    let title = clean_fragment(html[t_start..t_end].clone())
+    if title.is_empty() {
+        return newsru_reject("missing_title")
+    }
+    let canonical = match newsru_attr_value(html, "rel=\"canonical\" href=\"") {
+        .Some(v) => v,
+        .None => return newsru_reject("missing_canonical"),
+    }
+    if canonical.is_empty() {
+        return newsru_reject("missing_canonical")
+    }
+    let published = match newsru_attr_value(html, "property=\"article:published_time\" content=\"") {
+        .Some(v) => v,
+        .None => return newsru_reject("missing_published"),
+    }
+    if published.is_empty() {
+        return newsru_reject("missing_published")
+    }
+    let body_tag = "<div class=\"article-text\">"
+    let bs = newsru_find_pos(html, body_tag, 0)
+    if bs == POS_NONE {
+        return newsru_reject("missing_body")
+    }
+    let body_start = bs + body_tag.len()
+    let mut_pos = body_start
+    let depth: u64 = 1u64
+    let body_end: u64 = POS_NONE
+    while depth > 0u64 {
+        let next_open = newsru_find_pos(html, "<div", mut_pos)
+        let next_close = newsru_find_pos(html, "</div>", mut_pos)
+        if next_close == POS_NONE {
+            return newsru_reject("missing_body")
+        }
+        if next_open != POS_NONE && next_open < next_close {
+            depth += 1u64
+            mut_pos = next_open + 4u64
+        } else {
+            depth -= 1u64
+            if depth == 0u64 {
+                body_end = next_close
+            }
+            mut_pos = next_close + 6u64
+        }
+    }
+    if body_end == POS_NONE || body_end <= body_start {
+        return newsru_reject("missing_body")
+    }
+    let body = html[body_start..body_end].clone()
+    let paragraphs: Vec<str> = []
+    let p_pos: u64 = 0
+    while true {
+        let p_open = newsru_find_pos(body, "<p", p_pos)
+        if p_open == POS_NONE {
+            break
+        }
+        let after = p_open + 2u64
+        if after >= body.len() {
+            break
+        }
+        let ch = body.byte(after)
+        let tag_ok = ch == 62u8 || ch == 32u8 || ch == 9u8 || ch == 10u8 || ch == 13u8
+        if !tag_ok {
+            p_pos = p_open + 2u64
+            continue
+        }
+        let gt = newsru_find_pos(body, ">", after)
+        if gt == POS_NONE {
+            break
+        }
+        let close = newsru_find_pos(body, "</p>", gt + 1u64)
+        if close == POS_NONE {
+            break
+        }
+        let raw_para = body[gt + 1u64..close].clone()
+        let para = clean_fragment(raw_para)
+        if !para.is_empty() {
+            if newsru_has_reject_marker(para) {
+                return newsru_reject("license_marker")
+            }
+            paragraphs.push(para)
+        }
+        p_pos = close + 4u64
+    }
+    if paragraphs.len() == 0u64 {
+        return newsru_reject("empty_body")
+    }
+    let sentences: Vec<str> = []
+    let dropped: u64 = 0u64
+    for para in paragraphs {
+        let split = split_sentences(para)
+        for raw_s in split {
+            let s = raw_s.trim().clone()
+            if s.len() >= NEWSRU_MIN_SENTENCE_BYTES && newsru_has_letter(s.clone()) {
+                sentences.push(s)
+            } else {
+                dropped += 1u64
+            }
+        }
+    }
+    if sentences.len() == 0u64 {
+        return newsru_reject("no_sentences")
+    }
+    NewsruExtract {
+        ok: true,
+        reason: "",
+        canonical: canonical.clone(),
+        title: title.clone(),
+        published: published.clone(),
+        sentences: sentences,
+        paragraphs: paragraphs.len(),
+        dropped_short: dropped,
+    }
+}
+
+pub fn article_section(url: str) -> Option<str> {
+    let prefix = "https://www.newsru.com/"
+    if !url.starts_with(prefix) {
+        return .None
+    }
+    let path = url[prefix.len()..].clone()
+    if path.contains("?") || path.contains("#") || path.contains("newsrucomoutoforder") {
+        return .None
+    }
+    let parts = path.split("/")
+    if parts.len() != 3u64 {
+        return .None
+    }
+    let section = parts[0].clone()
+    let date = parts[1].clone()
+    let slug = parts[2].clone()
+    if !slug.ends_with(".html") {
+        return .None
+    }
+    if date.len() < 8u64 || date.len() > 11u64 {
+        return .None
+    }
+    let ok = false
+    for a in ["russia", "world", "sport", "finance", "religy", "cinema", "crime", "auto", "hitech", "realty"] {
+        if section == a {
+            ok = true
+        }
+    }
+    if !ok {
+        return .None
+    }
+    .Some(section)
+}
+
+pub fn url_year(url: str) -> Option<str> {
+    let prefix = "https://www.newsru.com/"
+    if !url.starts_with(prefix) {
+        return .None
+    }
+    let path = url[prefix.len()..].clone()
+    let parts = path.split("/")
+    if parts.len() != 3u64 {
+        return .None
+    }
+    let date = parts[1].clone()
+    if date.len() < 4u64 {
+        return .None
+    }
+    let y = date[date.len() - 4u64..].clone()
+    let i: u64 = 0
+    while i < y.len() {
+        let b = y.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return .None
+        }
+        i += 1
+    }
+    .Some(y)
+}
+
+pub fn sitemap_picks(xml: str, year: str, limit: u64, salt: str) -> Vec<NewsruPick> {
+    let picks: Vec<NewsruPick> = []
+    let pos: u64 = 0
+    while true {
+        let s = newsru_find_pos(xml, "<loc>", pos)
+        if s == POS_NONE {
+            break
+        }
+        let e = newsru_find_pos(xml, "</loc>", s + 5u64)
+        if e == POS_NONE {
+            break
+        }
+        pos = e + 6u64
+        let raw = xml[s + 5u64..e].trim().clone()
+        let url = decode_entities(raw)
+        let section = match article_section(url.clone()) {
+            .Some(v) => v,
+            .None => continue,
+        }
+        if !year.is_empty() {
+            let uy = match url_year(url.clone()) {
+                .Some(v) => v,
+                .None => continue,
+            }
+            if uy != year {
+                continue
+            }
+        }
+        let h = kb.context_lm.sentence_hash(url, salt)
+        picks.push(NewsruPick { hash: h, year: year.clone(), section: section, url: url })
+    }
+    picks.sort_by { a, b =>
+        if a.hash != b.hash {
+            if a.hash < b.hash { .Less } else { .Greater }
+        } else {
+            std.text.cmp(a.url, b.url)
+        }
+    }
+    let out: Vec<NewsruPick> = []
+    let take = if picks.len() < limit { picks.len() } else { limit }
+    let i: u64 = 0
+    while i < take {
+        out.push(NewsruPick {
+            hash: picks[i].hash,
+            year: picks[i].year.clone(),
+            section: picks[i].section.clone(),
+            url: picks[i].url.clone(),
+        })
+        i += 1u64
+    }
+    out
+}
+
+pub fn sentence_tokens(sentence: str) -> u64 {
+    let n: u64 = 0
+    let segs = kb.context_lm.tokenize_line_tokens(sentence)
+    for seg in segs {
+        n += seg.len()
+    }
+    n
+}
