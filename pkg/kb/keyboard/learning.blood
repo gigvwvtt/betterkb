@@ -66,6 +66,11 @@ pub fn cancel_pending_learn(mut k: Keyboard) {
     k.pending_learn = .None
 }
 
+fn ngram_text_tail(text: str) -> str {
+    let n = kb.text.char_count(text)
+    if n > 64 { kb.text.char_slice(text, n - 64, n) } else { text.clone() }
+}
+
 /// Stage one completed word for the per-locale n-gram history store. Evidence
 /// stays pending until `flush_ngram_history_writes` so backspace/reject and
 /// field/privacy changes can cancel it before it becomes persistent state.
@@ -73,8 +78,7 @@ pub fn stage_ngram_text(mut k: Keyboard, text: str) {
     if !can_learn(k) {
         return
     }
-    let n = kb.text.char_count(text)
-    let tail = if n > 64 { kb.text.char_slice(text, n - 64, n) } else { text.clone() }
+    let tail = ngram_text_tail(text)
     if tail == k.ngram_pending.last_text {
         return
     }
@@ -104,6 +108,14 @@ pub fn clear_pending_ngram_evidence(mut k: Keyboard) {
     kb.nextword.clear_pending(mut k.ngram_pending)
 }
 
+/// Re-anchor the pending-text marker to the restored editor text after an
+/// undo/redo so host candidate refreshes do not stage duplicate evidence.
+pub fn sync_pending_ngram_text(mut k: Keyboard) {
+    let text = k.editor.text_before_cursor()
+    k.ngram_pending.last_text = ngram_text_tail(text)
+    k.ngram_pending.barrier = k.ngram_pending.next_id
+}
+
 /// Candidate n-grams for the current context, merging flushed store entries
 /// with pending evidence. Caller filters blocked words and deduplicates.
 pub fn ngram_next_candidates(k: Keyboard, text: str, limit: u64) -> Vec<str> {
@@ -123,6 +135,7 @@ pub fn flush_ngram_history_writes(mut k: Keyboard) {
     if p.items.len() == 0 {
         return
     }
+    let flushed_items = p.items.len()
     let items = p.items
     let mark = match k.history.latest.clone() {
         .Some(r) => r.ngram_mark,
@@ -139,6 +152,9 @@ pub fn flush_ngram_history_writes(mut k: Keyboard) {
             idx += 1
         }
     }
+    let gate = "uncaptured"
+    let merged = false
+    let undo_edits: u64 = 0
     if first < 0 {
         let i: u64 = 0
         while i < items.len() {
@@ -162,16 +178,32 @@ pub fn flush_ngram_history_writes(mut k: Keyboard) {
         let undo = kb.nextword.ngram_take_capture(mut k.ngrams, loc)
         match k.history.latest.clone() {
             .Some(r) => {
+                let existing = r.ngram_undo.clone()
+                let combined = kb.nextword.ngram_merge_undo(existing.clone(), undo)
+                merged = existing.captured && combined.captured
+                undo_edits = combined.edits.len()
+                gate = if merged { "merge" } else { "capture" }
                 let nr = r
-                nr.ngram_undo = undo
+                nr.ngram_undo = combined
                 k.history.latest = .Some(nr)
             }
-            .None => {}
+            .None => {
+                undo_edits = undo.edits.len()
+                gate = if undo.captured { "capture" } else { "uncaptured" }
+            }
         }
     }
     let repeats = kb.nextword.pending_pending_total(p)
     k.ngram_pending.flushed += repeats
     k.ngram_pending.items = []
-    k.ngram_pending.last_text = ""
     k.ngram_pending.barrier = k.ngram_pending.next_id
+    if kb.logging.Log.wants(k.log, .Debug) {
+        log_event(mut k, .Debug, "typing", "ngram.flush", [
+            kb.logging.text("gate", gate),
+            kb.logging.text("lang", k.lang.code()),
+            kb.logging.uint("items", flushed_items),
+            kb.logging.flag("merged", merged),
+            kb.logging.uint("undo_edits", undo_edits),
+        ])
+    }
 }

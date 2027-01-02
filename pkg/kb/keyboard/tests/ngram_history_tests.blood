@@ -180,3 +180,151 @@ test "incognito autocorrect leaves no ngram evidence or undo leakage" {
         assert !kb.persist.serialize(k).contains("ngram\ten")
     }
 }
+
+test "refresh after flush and redo stays a no-op with persisted rollback parity" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        st.backspace_undo_autocorrection = true
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        nh_type(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+
+        // A host candidate refresh on unchanged text must not stage duplicates.
+        kb.keyboard.refresh_candidates(mut k)
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "hello "
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+        kb.keyboard.refresh_candidates(mut k)
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+
+        let state = kb.persist.serialize(k)
+        assert state.contains("ngram\ten\t1\t1\t1\thello")
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
+        assert kb.persist.apply(mut k2, state)
+        assert kb.nextword.ngram_count_phrase(k2.ngrams, "en", "hello") == 1
+        assert kb.nextword.sample_total(k2.ngrams, "en") == 1
+        assert kb.nextword.pending_len(k2.ngram_pending) == 0
+        assert kb.keyboard.current_receipt(k2) is .None
+
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        let undone_state = kb.persist.serialize(k)
+        assert !undone_state.contains("ngram\ten\t")
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
+        assert kb.persist.apply(mut k3, undone_state)
+        assert kb.nextword.ngram_count_phrase(k3.ngrams, "en", "hello") == 0
+        assert kb.nextword.sample_total(k3.ngrams, "en") == 0
+    }
+}
+
+test "second capture under one receipt merges undo timeline with debug fields" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        st.backspace_undo_autocorrection = true
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        nh_type(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        kb.keyboard.enable_log(mut k, .Debug, 512)
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+        let first_log = k.log.drain_text()
+        assert first_log.contains("src=typing ev=ngram.flush")
+        assert first_log.contains("gate=\"capture\"")
+        assert first_log.contains("merged=false")
+        assert first_log.contains("items=1")
+
+        // A new batch arriving while the commit receipt is still latest must
+        // extend the receipt undo timeline instead of overwriting it.
+        let empty_ctx: Vec<str> = []
+        let _ = kb.nextword.stage_evidence(mut k.ngram_pending, "en", empty_ctx.view_of(), "hello")
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 2
+        let merge_log = k.log.drain_text()
+        assert merge_log.contains("src=typing ev=ngram.flush")
+        assert merge_log.contains("gate=\"merge\"")
+        assert merge_log.contains("merged=true")
+        assert merge_log.contains("undo_edits=")
+
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "hello "
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 2
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        kb.keyboard.enable_log(mut k2, .Info, 128)
+        nh_type(mut k2, "helllo")
+        let _ = kb.keyboard.tap_key(mut k2, "space")
+        kb.keyboard.flush_ngram_history_writes(mut k2)
+        assert !k2.log.drain_text().contains("ev=ngram.flush")
+    }
+}
+
+test "state rebuild clears stale receipt before imported ngram store loads" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        st.backspace_undo_autocorrection = true
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        nh_type(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+        assert kb.keyboard.current_receipt(k) is .Some(_)
+
+        let other = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut other, .En)
+        let empty: Vec<str> = []
+        let i: u64 = 0
+        while i < 5 {
+            kb.nextword.observe_locale(mut other.ngrams, "en", empty.view_of(), "hello")
+            i += 1
+        }
+        let imported = kb.persist.serialize(other)
+        assert imported.contains("ngram\ten\t5\t5\t5\thello")
+
+        kb.keyboard.enable_log(mut k, .Debug, 512)
+        assert kb.keyboard.apply_state(mut k, imported, 0)
+        let log = k.log.drain_text()
+        assert log.contains("src=state ev=history.clear")
+        assert log.contains("gate=\"state_load\"")
+        assert log.contains("had_receipt=true")
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 5
+        assert k.history.latest is .None
+        assert k.history.redo is .None
+        assert kb.keyboard.current_receipt(k) is .None
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "hello"
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 5
+        assert kb.nextword.sample_total(k.ngrams, "en") == 5
+    }
+}

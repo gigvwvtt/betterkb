@@ -225,8 +225,22 @@ pub fn serialize(k: kb.keyboard.Keyboard) -> str {
 
 pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
     let ok = false
+    let had_receipt = k.history.latest.is_some()
+    let had_redo = k.history.redo.is_some()
+    let had_pending = k.history.pending.is_some()
+    let pending_items = kb.nextword.pending_len(k.ngram_pending)
     k.ngrams = kb.nextword.ngram_store()
     k.ngram_pending = kb.nextword.pending_ngram_writes()
+    kb.keyboard.history_clear(mut k)
+    if kb.logging.Log.wants(k.log, .Debug) && (had_receipt || had_redo || had_pending || pending_items > 0) {
+        kb.keyboard.log_event(mut k, .Debug, "state", "history.clear", [
+            kb.logging.text("gate", "state_load"),
+            kb.logging.flag("had_receipt", had_receipt),
+            kb.logging.flag("had_redo", had_redo),
+            kb.logging.flag("had_pending", had_pending),
+            kb.logging.uint("pending_items", pending_items),
+        ])
+    }
     let blocked_changed = false
     for line in text.lines() {
         if line.is_empty() || line.starts_with("#") {
