@@ -1,0 +1,80 @@
+{
+  "schema": "betterkb.eval.verifier.v1",
+  "name": "shape_rank_vs_raw_s035",
+  "description": "Hypothesis: adding the shape/tap likelihood term to raw_s035 recovers kept long typo rows without regressing wrong or false-correction counts. Activation requires real tap counts and a scored shape status, so a text-synced set_text path is rejected before outcome comparison.",
+  "provenance": "reproduced synthetic fixture trace of the text-synced set_text eval path: taps=0, shape_status=length_mismatch, outcomes identical to baseline; not a live measurement. After tap-aware eval simulation is wired, regenerate real traces with --verifier-trace and rerun this spec.",
+  "baseline": {
+    "label": "unified-raw_s035",
+    "mode": "unified",
+    "variant": "raw_s035",
+    "pool": "legacy",
+    "decision": "staged",
+    "guard": "off"
+  },
+  "candidate": {
+    "label": "unified-shape_rank",
+    "mode": "unified",
+    "variant": "shape_rank",
+    "pool": "legacy",
+    "decision": "staged",
+    "guard": "off"
+  },
+  "selection": {
+    "splits": ["dev", "val"]
+  },
+  "mechanism": {
+    "name": "shape_likelihood",
+    "row_active_field": "shape_active",
+    "activation": [
+      {
+        "id": "shape_term",
+        "field": "shape_active",
+        "agg": "count_true",
+        "op": ">",
+        "value": 0,
+        "reason": "shape_term_not_active",
+        "detail_by": ["shape_status", "taps"]
+      },
+      {
+        "id": "shape_scored",
+        "field": "shape_status",
+        "agg": "count_eq",
+        "equals": "ok",
+        "op": ">",
+        "value": 0,
+        "reason": "shape_status_not_ok",
+        "detail_by": ["shape_status"]
+      },
+      {
+        "id": "tap_input",
+        "field": "taps",
+        "agg": "sum",
+        "op": ">",
+        "value": 0,
+        "reason": "tap_input_absent",
+        "detail_by": ["taps"]
+      }
+    ]
+  },
+  "expected_change": {
+    "description": "Kept long typo and context_v2 rows become target-delivered rows when shape likelihood is active.",
+    "selector": {
+      "scope": ["typo", "context_v2"],
+      "outcome": ["kept"],
+      "typed_len": {"gte": 8}
+    },
+    "require": {
+      "outcome": ["ok"]
+    },
+    "min_expected_rows": 1,
+    "min_achieved": 1
+  },
+  "invariants": {
+    "max_recall_drop": 0,
+    "max_wrong_delta": 0,
+    "max_false_correction_delta": 0
+  },
+  "unexpected_flips": {
+    "max": 0
+  }
+}

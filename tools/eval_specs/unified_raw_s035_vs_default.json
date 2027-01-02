@@ -1,0 +1,64 @@
+{
+  "schema": "betterkb.eval.verifier.v1",
+  "name": "unified_raw_s035_vs_default",
+  "description": "Hypothesis: raw log-probability context scoring (raw_s035) recovers kept/wrong typo and context rows over unified-default without increasing wrong rewrites or false corrections.",
+  "baseline": {
+    "label": "unified-default",
+    "mode": "unified",
+    "variant": "default",
+    "pool": "legacy",
+    "decision": "staged",
+    "guard": "off"
+  },
+  "candidate": {
+    "label": "unified-raw_s035",
+    "mode": "unified",
+    "variant": "raw_s035",
+    "pool": "legacy",
+    "decision": "staged",
+    "guard": "off"
+  },
+  "selection": {
+    "splits": ["dev", "val"]
+  },
+  "mechanism": {
+    "name": "raw_logp_context_scoring",
+    "activation": [
+      {
+        "id": "unified_path",
+        "field": "scoring",
+        "agg": "count_eq",
+        "equals": "unified",
+        "op": ">",
+        "value": 0,
+        "reason": "unified_scoring_path_not_active"
+      }
+    ]
+  },
+  "expected_change": {
+    "description": "Typo and context positive kept/wrong rows become target-delivered rows.",
+    "selector": {
+      "scope": ["typo", "context", "context_v2"],
+      "outcome": ["kept", "wrong"]
+    },
+    "require": {
+      "outcome": ["ok"]
+    },
+    "min_expected_rows": 50,
+    "min_achieved": 1
+  },
+  "invariants": {
+    "max_recall_drop": 0,
+    "max_wrong_delta": 0,
+    "max_false_correction_delta": 0
+  },
+  "unexpected_flips": {
+    "max": 0,
+    "allow": [
+      {
+        "baseline": {"outcome": ["false_correction"]},
+        "candidate": {"outcome": ["negative_kept"]}
+      }
+    ]
+  }
+}
