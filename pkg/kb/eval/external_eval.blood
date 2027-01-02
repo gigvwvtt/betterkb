@@ -3950,7 +3950,7 @@ pub fn ext_row_funnel_lines(rows: Vec<ExtRowFunnelCount>) -> str {
     out
 }
 
-fn ext_find_partition(rows: Vec<ExtPartitionCount>, lang: str, group: str) -> ExtPartitionCount {
+fn ext_find_partition(rows: [ExtPartitionCount], lang: str, group: str) -> ExtPartitionCount {
     for r in rows {
         if r.lang == lang && r.group == group {
             return r.clone()
@@ -3960,7 +3960,7 @@ fn ext_find_partition(rows: Vec<ExtPartitionCount>, lang: str, group: str) -> Ex
 }
 
 fn ext_find_scoring_partition(rows: Vec<ExtPartitionCount>) -> ExtPartitionCount {
-    ext_find_partition(rows, "ru", "all")
+    ext_find_partition(rows.view_of(), "ru", "all")
 }
 
 pub fn ext_scoring_variant_params_line(mode: str, variant: str) -> str {
@@ -4000,9 +4000,10 @@ pub fn ext_typo_scoring_summary_line(mode: str, report: ExtTypoReport) -> str {
 
 pub fn ext_typo_scoring_split_lines(mode: str, report: ExtTypoReport) -> str {
     let out = ""
+    let partition_view: [ExtPartitionCount] = report.partition_counts.view_of()
     let splits: Vec<str> = ["dev", "val"]
     for split in splits {
-        let row = ext_find_partition(report.partition_counts.clone(), "ru", "split:${split}")
+        let row = ext_find_partition(partition_view, "ru", "split:${split}")
         let q6_state = if row.q6_model_loaded { "present" } else { "absent" }
         out.push("ext_autocorrect_scoring_split_eval lang=ru mode=${mode} split=${split}")
         out.push(" total_rows=${row.total_rows}")
@@ -5202,7 +5203,7 @@ pub fn ext_context_v2_report_lines(lang: str, report: ExtContextV2Report) -> str
         let typo_wrong: u64 = 0
         let negative_cases: u64 = 0
         let negative_changed: u64 = 0
-        for row in report.rows.clone() {
+        for row in report.rows.view_of() {
             if row.split != split {
                 continue
             }
