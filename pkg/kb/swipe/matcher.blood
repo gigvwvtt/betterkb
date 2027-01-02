@@ -651,7 +651,7 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                         continue
                     }
                 }
-                if !mut_word_shape.set_word_id_filtered(d, l, id64, min_points, f16, max_len) {
+                if !mut_word_shape.set_word_id_filtered_codes(d, l, id64, entry.code_off.to_u64(), entry.len.to_u64(), min_points, f16, max_len) {
                     continue
                 }
                 let lim = if is_rare { 0.2 } else { error_limit }

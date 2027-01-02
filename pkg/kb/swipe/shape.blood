@@ -86,6 +86,11 @@ fn fill_sample(mut sx: Vec<f64>, mut sy: Vec<f64>, xs: Vec<f64>, ys: Vec<f64>, d
 }
 
 pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64) {
+    let e = d.entry(id)
+    w.set_word_id_codes(d, l, id, e.code_off.to_u64(), e.len.to_u64())
+}
+
+pub fn WordShape.set_word_id_codes(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64, code_off: u64, code_len: u64) {
     w.x.clear()
     w.y.clear()
     w.dist.clear()
@@ -94,10 +99,9 @@ pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLa
     let bad = false
     let px: f64 = 0.0
     let py: f64 = 0.0
-    let e = d.entry(id)
     if d.alphabet == l.alphabet && d.n_alpha < 65535 {
-        let off = e.code_off.to_u64()
-        let clen = e.len.to_u64()
+        let off = code_off
+        let clen = code_len
         let sentinel = d.code_sentinel()
         let codes_direct = d.pack_codes_direct_u8()
         let codes = d.entry_codes_u8(id, off, clen)
@@ -203,6 +207,10 @@ pub fn WordShape.set_word_id(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLa
 /// shape vectors; accepted candidates then fill the reusable shape buffers.
 pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64, min_points: u64, min_len: f64, max_len: f64) -> bool {
     let e = d.entry(id)
+    w.set_word_id_filtered_codes(d, l, id, e.code_off.to_u64(), e.len.to_u64(), min_points, min_len, max_len)
+}
+
+pub fn WordShape.set_word_id_filtered_codes(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64, code_off: u64, code_len: u64, min_points: u64, min_len: f64, max_len: f64) -> bool {
     let last: i64 = -1
     let px: f64 = 0.0
     let py: f64 = 0.0
@@ -211,8 +219,8 @@ pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l
     let bad = false
     let too_long = false
     if d.alphabet == l.alphabet && d.n_alpha < 65535 {
-        let off = e.code_off.to_u64()
-        let clen = e.len.to_u64()
+        let off = code_off
+        let clen = code_len
         let sentinel = d.code_sentinel()
         let codes_direct = d.pack_codes_direct_u8()
         let codes = d.entry_codes_u8(id, off, clen)
@@ -303,7 +311,7 @@ pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l
         w.length = 0.0
         return false
     }
-    w.set_word_id(d, l, id)
+    w.set_word_id_codes(d, l, id, code_off, code_len)
     true
 }
 
