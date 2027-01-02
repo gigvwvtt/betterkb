@@ -743,10 +743,10 @@ pub fn score_prepared(m: CompactModel, prep: ScorePrep, lang: str, key: str, can
     let mut_p2 = p1
     let mut_bigram_layer = if p1 > 0.0 { LAYER_UNIGRAM } else { LAYER_NONE }
     if mut_bigram_row && known {
-        let found = if prep.bigram_range_ok {
+        let found: Option<u16> = if prep.bigram_range_ok {
             rt_bigram_find_cost_range(m, prep.bigram_start, prep.bigram_end, cand_id)
         } else {
-            Option.None
+            .None
         }
         match found {
             .Some(cost) => {
