@@ -160,7 +160,7 @@ test "deep on empty respects length boundary shallow nonempty and candidate abse
         let shallow = deo_load_en("qwertyui 100000\n")?
         shallow.autocorrect_deep_on_empty = true
         kb.keyboard.enable_log(mut shallow, .Debug, 65536)
-        shallow.editor.set_text("qwertyuq")
+        shallow.editor.set_text("qwertyuo")
         assert kb.keyboard.commit_current_word(mut shallow)
         assert shallow.editor.text == "qwertyui"
         let shallow_log = shallow.log.drain_text()
