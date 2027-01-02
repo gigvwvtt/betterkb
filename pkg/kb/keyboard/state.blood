@@ -125,9 +125,11 @@ pub struct Keyboard {
     pub word_tap_x: Vec<f64>,
     pub word_tap_y: Vec<f64>,
     pub tap_bias: TapBiasState,
+    pub tap_geometry: TapGeometryState,
     pub spatial_cache: Option<SpatialCache>,
     pub proximity_cache: Option<ProximityGridCache>,
     pub spatial_gate_enabled: bool,
+    pub tap_geometry_enabled: bool,
     pub pending_learn: Option<str>,
     pub ngrams: kb.nextword.NgramStore,
     pub ngram_pending: kb.nextword.PendingNgramWrites,
@@ -249,6 +251,7 @@ pub fn trim_memory(mut k: Keyboard) {
     k.previous_word = .None
     k.kept_typed = .None
     clear_user_fixed(mut k)
+    clear_tap_geometry(mut k, "trim_memory")
     k.spatial_cache = .None
     k.proximity_cache = .None
     history_clear(mut k)
@@ -320,6 +323,7 @@ pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
     clear_edit_tracking(mut k)
     history_clear(mut k)
     if old != lang {
+        clear_tap_geometry(mut k, "language")
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "language.change", [
                 kb.logging.text("from", old.code()),
@@ -334,6 +338,7 @@ pub fn set_mode(mut k: Keyboard, mode: LayoutMode) {
     let old = k.mode
     k.mode = mode
     if old != mode {
+        clear_tap_geometry(mut k, "mode")
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "mode.change", [
                 kb.logging.text("from", mode_name(old)),
@@ -352,6 +357,7 @@ pub fn set_phonetic(mut k: Keyboard, on: bool) {
     let old = k.phonetic
     k.phonetic = on
     if old != on {
+        clear_tap_geometry(mut k, "phonetic")
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "phonetic.change", [
                 kb.logging.flag("on", on),
@@ -365,6 +371,7 @@ pub fn set_variant(mut k: Keyboard, variant: str) {
     let old = k.variant.clone()
     k.variant = variant.clone()
     if old != variant {
+        clear_tap_geometry(mut k, "layout_variant")
         if kb.logging.Log.wants(k.log, .Info) {
             log_event(mut k, .Info, "state", "layout.variant", [
                 kb.logging.text("from", old),

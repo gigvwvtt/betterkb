@@ -337,6 +337,27 @@ enabled, structured events flow through `kb.logging`:
   `autocorrect.tap_bias_gate.saved` and `autocorrect.tap_bias_gate.blocked`.
   The threshold `0.35` is unchanged and an inactive or zero-bias state uses
   the raw distance. Silent when logging is off and in release.
+- `src=autocorrect ev=tap_geometry_apply` (debug only, opt-in adaptation) —
+  per-key tap geometry decision for the spatial gate: `gate="spatial_gate"`,
+  `reason` (`applied`/`cold`), typed word, `labels` (letter positions with
+  active per-key evidence), `fallback_labels`, summed `samples`, weighted
+  `bias_x`/`bias_y`, `scatter_x`/`scatter_y`, `threshold=0.35`,
+  `raw_dist2`/`dist2`, `raw_allowed`, `allowed`, `saved`, `blocked` and `lang`;
+  metrics `autocorrect.tap_geometry_apply`,
+  `autocorrect.tap_geometry_apply.applied|cold|saved|blocked`. Cold states use
+  the exact legacy distance and log reason `cold`. Emitted only when
+  `Keyboard.tap_geometry_enabled` is on; silent when logging is off and in
+  release.
+- `src=spatial ev=tap_geometry_apply` (debug only, opt-in adaptation) —
+  cached spatial key-cost matrix build decision: `gate="spatial_cost"`,
+  `reason` (`applied`/`cold`), active `labels`, `samples`, weighted
+  `bias_x`/`bias_y`, `scatter_x`/`scatter_y`, `max_bias`, `max_scatter`,
+  `adjacent_cost=6`, `normal_cost=10` and `lang`; metrics
+  `spatial.tap_geometry_apply` and
+  `spatial.tap_geometry_apply.applied|cold`. The matrix rebuilds only on
+  layout/mode/variant changes, geometry revision changes or explicit cache
+  trim, never per keystroke with unchanged evidence. Silent when logging is off
+  and in release.
 - `src=autocorrect ev=feature_gate` — debug feature decision for a gated
   mechanic: `feature` (`known_weak_kept`/`verb_guard`), `enabled`, `gate`
   (`known_weak_kept`, `morphology_guard`, `feature_disabled`), `lang` and
@@ -353,7 +374,8 @@ enabled, structured events flow through `kb.logging`:
   at debug level and silent when logging is off.
 - `src=state ev=language.change|mode.change|setting.change|theme.change|
   phonetic.change|layout.variant|incognito.change|input.change|extension.toggle|
-  learned.trim|tuning.preset|tuning.reset|tap_bias.observe|tap_bias.clear`
+  learned.trim|tuning.preset|tuning.reset|tap_bias.observe|tap_bias.clear|
+  tap_geometry.observe|tap_geometry.clear`
   and `src=engine ev=log.configured`. `input.change` carries `input_type`,
   `caps_mode`, `ime_options`, `new_field`, `mode_reset`, `mode_before`, `mode`,
   `allows_words`, `allows_learning`, `allow_swipe` and `secret`, so a new-field
@@ -366,8 +388,19 @@ enabled, structured events flow through `kb.logging`:
   `tap_bias.clear` (debug only) carries `reason` (`incognito`,
   `input_policy`, `state_load`) and `samples_before`/`samples`. Privacy
   clearing removes the aggregate on incognito, non-learning fields and state
-  load; metrics `tap_bias.observe` and `tap_bias.clear` count the path. Tuning
-  events carry `id=`, `unknown=`,
+  load; metrics `tap_bias.observe` and `tap_bias.clear` count the path.
+  `tap_geometry.observe` and `tap_geometry.clear` (debug only, opt-in
+  adaptation enabled) record the bounded per-key-label model: observe carries
+  `gate="tap_geometry"`, `accepted`, `labels`, `active_labels`, `samples`,
+  `bias_x`/`bias_y`, `scatter_x`/`scatter_y`, `active` and `lang`; clear
+  carries `reason` (`incognito`, `input_policy`, `state_load`, `language`,
+  `mode`, `phonetic`, `layout_variant`, `layout_change`, `trim_memory`),
+  `labels_before`, `samples_before`, `active_labels_before`, zeroed
+  `labels`/`samples`/bias and unit scatter; metrics `tap_geometry.observe` and
+  `tap_geometry.clear` count the path. The model stores only letter-label
+  aggregate sums/counts and never words, sentence text, raw coordinates or tap
+  sequences; logging and metrics stay silent when disabled or in release.
+  Tuning events carry `id=`, `unknown=`,
   `applied=`, `failed=` and `failed_keys=` plus metrics `state.tuning.preset`,
   `state.tuning.preset.<id>`, `state.tuning.reset`, `state.tuning.failed` and
   `state.tuning.change`.
@@ -829,6 +862,12 @@ betterkb --log info --data data autocorrect ru превет
   `pkg/kb/keyboard/tests/tap_bias_tests.blood` (bounded tap-bias estimator,
   raw-gate parity, saved biased correction, privacy clearing and debug-only
   `tap_bias.observe`/`tap_bias_gate`/`tap_bias.clear` fields and metrics),
+  `pkg/kb/keyboard/tests/tap_geometry_tests.blood` (bounded per-key-label
+  geometry estimator cold defaults, outlier/window/clamp/scatter/label-cap
+  bounds, byte-identical cold gate/cost parity, per-key gate/cost application,
+  privacy/layout/trim resets and debug-only
+  `tap_geometry.observe`/`tap_geometry_apply`/`tap_geometry.clear` fields and
+  metrics),
   `app/betterkb/tests/logging_tests.blood` (CLI options/file output),
   `pkg/kb/log_analysis/log_analysis_tests.blood` and
   `app/betterkb/tests/log_analysis_tests.blood` (Blood log parser/analyzer and

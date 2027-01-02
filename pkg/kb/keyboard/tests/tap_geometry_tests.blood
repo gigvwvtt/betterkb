@@ -1,0 +1,382 @@
+namespace kb.keyboard
+
+// Deterministic tests for the bounded per-key-label tap geometry model,
+// cold-start legacy parity, opt-in gate/cost application, privacy/layout resets
+// and debug-only observability.
+
+fn tg_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+fn tg_close(actual: f64, expected: f64) -> bool {
+    actual > expected - 0.000001 && actual < expected + 0.000001
+}
+
+fn tg_type_offsets(mut k: Keyboard, word: str, dx: f64, dy: f64) {
+    for ch in word.chars() {
+        let _ = tap_key_at(mut k, std.text.from_scalar(ch), dx, dy)
+    }
+}
+
+fn tg_observe_n(mut s: TapGeometryState, label: str, bx: f64, by: f64, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        let _ = tap_geometry_observe_label(mut s, label, bx, by)
+        i += 1
+    }
+}
+
+fn tg_seed_state() -> TapGeometryState {
+    let g = new_tap_geometry()
+    let _ = tap_geometry_observe_label(mut g, "a", 0.1, 0.0)
+    g
+}
+
+fn tg_geom_for_word(bx: f64, by: f64) -> TapGeometryState {
+    let g = new_tap_geometry()
+    g.has_layout = true
+    g.layout = .En
+    g.mode = .Letters
+    tg_observe_n(mut g, "h", bx, by, TAP_GEOM_MIN_SAMPLES)
+    tg_observe_n(mut g, "e", bx, by, TAP_GEOM_MIN_SAMPLES)
+    tg_observe_n(mut g, "l", bx, by, TAP_GEOM_MIN_SAMPLES)
+    tg_observe_n(mut g, "o", bx, by, TAP_GEOM_MIN_SAMPLES)
+    g
+}
+
+fn tg_bias_state(bx: f64, by: f64) -> TapBiasState {
+    let s = new_tap_bias()
+    let i: u64 = 0
+    while i < TAP_BIAS_MIN_SAMPLES {
+        let _ = tap_bias_observe(mut s, bx, by)
+        i += 1
+    }
+    s
+}
+
+test "tap geometry estimator cold defaults bounds outlier window clamp scatter and label cap" {
+    let empty = new_tap_geometry()
+    let cold = tap_key_estimate(empty, "a")
+    assert !cold.active && cold.samples == 0
+    assert cold.bias_x == 0.0 && cold.bias_y == 0.0
+    assert cold.scatter_x == 1.0 && cold.scatter_y == 1.0
+    assert tap_geometry_active_labels(empty) == 0
+    assert tap_geometry_total_samples(empty) == 0
+
+    let s = new_tap_geometry()
+    tg_observe_n(mut s, "a", 0.2, -0.2, TAP_GEOM_MIN_SAMPLES)
+    let est = tap_key_estimate(s, "a")
+    assert est.active && est.samples == TAP_GEOM_MIN_SAMPLES
+    assert tg_close(est.bias_x, 0.2) && tg_close(est.bias_y, -0.2)
+    assert est.scatter_x == 1.0 && est.scatter_y == 1.0
+    let before_bad = s.stats[0].samples
+    assert !tap_geometry_observe_label(mut s, "a", 1.01, 0.0)
+    assert !tap_geometry_observe_label(mut s, "a", 0.0, 1.01)
+    assert s.stats[0].samples == before_bad
+    let after_bad = tap_key_estimate(s, "a")
+    assert tg_close(after_bad.bias_x, 0.2) && tg_close(after_bad.bias_y, -0.2)
+    assert tap_geometry_observe_label(mut s, "a", 1.0, 1.0)
+    assert s.stats[0].samples == before_bad + 1
+
+    let clamped = new_tap_geometry()
+    tg_observe_n(mut clamped, "b", 0.9, -0.9, TAP_GEOM_MIN_SAMPLES)
+    let ce = tap_key_estimate(clamped, "b")
+    assert ce.active
+    assert ce.bias_x == TAP_GEOM_MAX_MAG && ce.bias_y == 0.0 - TAP_GEOM_MAX_MAG
+
+    let windowed = new_tap_geometry()
+    tg_observe_n(mut windowed, "w", 0.1, 0.0, TAP_GEOM_MAX_SAMPLES)
+    assert windowed.stats[0].samples == TAP_GEOM_MAX_SAMPLES
+    assert tap_geometry_observe_label(mut windowed, "w", 0.1, 0.0)
+    assert windowed.stats[0].samples == TAP_GEOM_MAX_SAMPLES / 2 + 1
+    let we = tap_key_estimate(windowed, "w")
+    assert tg_close(we.bias_x, 0.1) && tg_close(we.bias_y, 0.0)
+
+    let scatter = new_tap_geometry()
+    let si: u64 = 0
+    while si < TAP_GEOM_MIN_SAMPLES {
+        let v = if si % 2 == 0 { 0.5 } else { -0.5 }
+        assert tap_geometry_observe_label(mut scatter, "s", v, 0.0)
+        si += 1
+    }
+    let se = tap_key_estimate(scatter, "s")
+    assert se.active && tg_close(se.bias_x, 0.0)
+    assert se.scatter_x > 1.3 && se.scatter_x <= TAP_GEOM_MAX_SCATTER
+    assert se.scatter_y == 1.0
+
+    let noisy = new_tap_geometry()
+    let ni: u64 = 0
+    while ni < TAP_GEOM_MIN_SAMPLES {
+        let v = if ni % 2 == 0 { 1.0 } else { -1.0 }
+        assert tap_geometry_observe_label(mut noisy, "z", v, 0.0)
+        ni += 1
+    }
+    let ne = tap_key_estimate(noisy, "z")
+    assert ne.active && ne.scatter_x == TAP_GEOM_MAX_SCATTER
+    assert tg_close(ne.bias_x, 0.0)
+
+    let cap = new_tap_geometry()
+    let ci: u64 = 0
+    while ci < TAP_GEOM_MAX_LABELS {
+        assert tap_geometry_observe_label(mut cap, "t${ci}", 0.05, 0.0)
+        ci += 1
+    }
+    assert cap.labels.len() == TAP_GEOM_MAX_LABELS
+    assert !tap_geometry_observe_label(mut cap, "overflow", 0.05, 0.0)
+    assert cap.labels.len() == TAP_GEOM_MAX_LABELS
+    assert tap_geometry_observe_label(mut cap, "t0", 0.05, 0.0)
+}
+
+test "tap geometry cold start is byte identical to legacy gate and key cost" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        tg_type_offsets(mut k, "helllo", 0.60, 0.0)
+        let legacy = spatial_gate_eval(k, "helllo")
+        assert !legacy.geometry_enabled && !legacy.geometry_used
+        assert legacy.raw_dist2 > 0.35 && !legacy.allowed
+
+        k.tap_geometry_enabled = true
+        let cold = spatial_gate_eval(k, "helllo")
+        assert cold.geometry_enabled && !cold.geometry_used
+        assert cold.geometry_labels == 0
+        assert cold.raw_dist2 == legacy.raw_dist2
+        assert cold.dist2 == legacy.dist2
+        assert cold.raw_allowed == legacy.raw_allowed
+        assert cold.allowed == legacy.allowed
+
+        k.tap_bias = tg_bias_state(0.25, 0.0)
+        k.tap_geometry_enabled = false
+        let legacy_bias = spatial_gate_eval(k, "helllo")
+        k.tap_geometry_enabled = true
+        let cold_bias = spatial_gate_eval(k, "helllo")
+        assert cold_bias.geometry_enabled && !cold_bias.geometry_used
+        assert cold_bias.raw_dist2 == legacy_bias.raw_dist2
+        assert cold_bias.dist2 == legacy_bias.dist2
+        assert cold_bias.allowed == legacy_bias.allowed
+
+        let kc = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut kc, .En)
+        kc.tap_geometry_enabled = false
+        let c_legacy = spatial_cached_cost_for_labels(mut kc, "a", "s")
+        kc.tap_geometry_enabled = true
+        let c_cold = spatial_cached_cost_for_labels(mut kc, "a", "s")
+        assert c_legacy == c_cold && c_cold > 0
+        let ga = new_tap_geometry()
+        ga.has_layout = true
+        ga.layout = .En
+        ga.mode = .Letters
+        tg_observe_n(mut ga, "a", 0.25, 0.0, TAP_GEOM_MIN_SAMPLES)
+        kc.tap_geometry = ga
+        let c_adapted = spatial_cached_cost_for_labels(mut kc, "a", "s")
+        assert c_adapted < c_cold && c_adapted > 0
+    }
+}
+
+test "tap geometry applies per-key bias and scatter penalty to gate and cost" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+        k.tap_geometry = tg_geom_for_word(0.25, 0.0)
+        k.tap_geometry_enabled = true
+        let _ = spatial_cached_cost_for_labels(mut k, "a", "s")
+        tg_type_offsets(mut k, "helllo", 0.60, 0.0)
+        let gate = spatial_gate_eval(k, "helllo")
+        assert gate.geometry_enabled && gate.geometry_used
+        assert gate.geometry_labels == 6 && gate.geometry_fallback == 0
+        assert gate.geometry_samples == 48
+        assert tg_close(gate.geometry_bias_x, 0.25)
+        assert gate.geometry_scatter_x == 1.0 && gate.geometry_scatter_y == 1.0
+        assert gate.raw_dist2 > 0.35 && gate.dist2 < 0.35
+        assert !gate.raw_allowed && gate.allowed
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        assert k.has_autocorrect
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=tap_geometry_apply")
+        assert log.contains("src=spatial ev=tap_geometry_apply")
+        assert log.contains("gate=\"spatial_gate\"")
+        assert log.contains("reason=\"applied\"")
+        assert log.contains("labels=6")
+        assert log.contains("threshold=0.35")
+        assert log.contains("saved=true")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.tap_geometry_apply count=1")
+        assert metrics.contains("metric name=autocorrect.tap_geometry_apply.saved count=1")
+        assert metrics.contains("metric name=spatial.tap_geometry_apply.applied")
+
+        let ks = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut ks, .En)
+        kb.keyboard.set_incognito(mut ks, true)
+        let sg = new_tap_geometry()
+        sg.has_layout = true
+        sg.layout = .En
+        sg.mode = .Letters
+        let si: u64 = 0
+        while si < TAP_GEOM_MIN_SAMPLES {
+            let v = if si % 2 == 0 { 1.0 } else { -1.0 }
+            let _ = tap_geometry_observe_label(mut sg, "s", v, 0.0)
+            si += 1
+        }
+        ks.tap_geometry = sg
+        ks.tap_geometry_enabled = true
+        let _ = tap_key_at(mut ks, "s", 0.45, 0.0)
+        let sgate = spatial_gate_eval(ks, "s")
+        assert sgate.geometry_used && sgate.geometry_scatter_x == TAP_GEOM_MAX_SCATTER
+        assert sgate.raw_dist2 < 0.35 && sgate.raw_allowed
+        assert sgate.dist2 > 0.35 && !sgate.allowed
+
+        let ku = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut ku, .En)
+        kb.keyboard.set_incognito(mut ku, true)
+        ku.autocorrect_scoring = .Unified
+        tg_type_offsets(mut ku, "helllo", 0.60, 0.0)
+        assert !spatial_gate_allows(ku, "helllo")
+        let _ = kb.keyboard.tap_key(mut ku, "space")
+        assert kb.keyboard.text_of(ku) == "helllo "
+    }
+}
+
+test "tap geometry honors privacy layout resets trim and debug-only logs" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.enable_log(mut k, .Debug, 8192)
+        k.tap_geometry_enabled = true
+        let w: u64 = 0
+        while w < TAP_GEOM_MIN_SAMPLES {
+            tg_type_offsets(mut k, "hello", 0.25, 0.0)
+            let _ = kb.keyboard.tap_key(mut k, "space")
+            w += 1
+        }
+        assert k.tap_geometry.labels.len() == 4
+        assert tap_geometry_active_labels(k.tap_geometry) == 4
+        assert tap_geometry_total_samples(k.tap_geometry) == 40
+        let log = k.log.drain_text()
+        assert log.contains("src=state ev=tap_geometry.observe")
+        assert log.contains("gate=\"tap_geometry\"")
+        assert log.contains("samples=40")
+        assert log.contains("active=true")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=tap_geometry.observe count=8")
+
+        kb.keyboard.set_variant(mut k, "twitter")
+        assert k.tap_geometry.labels.len() == 0
+        let vlog = k.log.drain_text()
+        assert vlog.contains("src=state ev=tap_geometry.clear")
+        assert vlog.contains("reason=\"layout_variant\"")
+        assert vlog.contains("labels_before=4")
+        assert vlog.contains("samples_before=40")
+        assert k.log.metrics_snapshot().contains("metric name=tap_geometry.clear")
+
+        k.tap_geometry = tg_seed_state()
+        let _ = k.log.drain_text()
+        kb.keyboard.set_phonetic(mut k, true)
+        assert k.tap_geometry.labels.len() == 0
+        assert k.log.drain_text().contains("reason=\"phonetic\"")
+
+        k.tap_geometry = tg_seed_state()
+        let _ = k.log.drain_text()
+        kb.keyboard.set_mode(mut k, .Numbers)
+        assert k.tap_geometry.labels.len() == 0
+        assert k.log.drain_text().contains("reason=\"mode\"")
+
+        k.tap_geometry = tg_seed_state()
+        let _ = k.log.drain_text()
+        kb.keyboard.trim_memory(mut k)
+        assert k.tap_geometry.labels.len() == 0
+        assert k.log.drain_text().contains("reason=\"trim_memory\"")
+
+        k.tap_geometry = tg_seed_state()
+        let _ = k.log.drain_text()
+        kb.keyboard.clear_tap_bias(mut k, "state_load")
+        assert k.tap_geometry.labels.len() == 0
+        assert k.log.drain_text().contains("reason=\"state_load\"")
+
+        k.tap_geometry = tg_seed_state()
+        let _ = k.log.drain_text()
+        kb.keyboard.set_language(mut k, .Ru)
+        assert k.tap_geometry.labels.len() == 0
+        assert k.log.drain_text().contains("reason=\"language\"")
+
+        // Layout/mode mismatch inside observation rekeys before storing.
+        let kr = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut kr, .Ru)
+        kb.keyboard.enable_log(mut kr, .Debug, 4096)
+        kr.tap_geometry_enabled = true
+        let stale = new_tap_geometry()
+        stale.has_layout = true
+        stale.layout = .En
+        stale.mode = .Letters
+        let _ = tap_geometry_observe_label(mut stale, "q", 0.1, 0.0)
+        kr.tap_geometry = stale
+        for ch in "дом".chars() {
+            let _ = kb.keyboard.tap_key(mut kr, std.text.from_scalar(ch))
+        }
+        let accepted = kb.keyboard.observe_word_tap_geometry(mut kr, "дом")
+        assert accepted == 3
+        assert kr.tap_geometry.layout == .Ru
+        assert kr.tap_geometry.labels.len() == 3
+        let rlog = kr.log.drain_text()
+        assert rlog.contains("ev=tap_geometry.clear")
+        assert rlog.contains("reason=\"layout_change\"")
+        assert rlog.contains("ev=tap_geometry.observe")
+
+        // Incognito blocks observation and clears accumulated evidence.
+        let secret = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut secret, .En)
+        kb.keyboard.set_incognito(mut secret, true)
+        kb.keyboard.enable_log(mut secret, .Debug, 2048)
+        secret.tap_geometry_enabled = true
+        tg_type_offsets(mut secret, "hello", 0.25, 0.0)
+        let _ = kb.keyboard.tap_key(mut secret, "space")
+        assert secret.tap_geometry.labels.len() == 0
+        let slog = secret.log.drain_text()
+        assert !slog.contains("ev=tap_geometry.observe")
+        assert !secret.log.metrics_snapshot().contains("metric name=tap_geometry.observe")
+
+        let cleared = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut cleared, .En)
+        kb.keyboard.enable_log(mut cleared, .Debug, 2048)
+        cleared.tap_geometry_enabled = true
+        tg_type_offsets(mut cleared, "hello", 0.25, 0.0)
+        let _ = kb.keyboard.tap_key(mut cleared, "space")
+        assert cleared.tap_geometry.labels.len() == 4
+        let _ = cleared.log.drain_text()
+        kb.keyboard.set_incognito(mut cleared, true)
+        assert cleared.tap_geometry.labels.len() == 0
+        let clog = cleared.log.drain_text()
+        assert clog.contains("src=state ev=tap_geometry.clear")
+        assert clog.contains("reason=\"incognito\"")
+        assert cleared.log.metrics_snapshot().contains("metric name=tap_geometry.clear")
+
+        let policy = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut policy, .En)
+        kb.keyboard.enable_log(mut policy, .Debug, 2048)
+        policy.tap_geometry_enabled = true
+        tg_type_offsets(mut policy, "hello", 0.25, 0.0)
+        let _ = kb.keyboard.tap_key(mut policy, "space")
+        assert policy.tap_geometry.labels.len() == 4
+        let _ = policy.log.drain_text()
+        kb.keyboard.set_input(mut policy, 1, 0, 16777216)
+        assert !policy.allows_learning
+        assert policy.tap_geometry.labels.len() == 0
+        assert policy.log.drain_text().contains("reason=\"input_policy\"")
+
+        // Disabled logging stays silent and emits no retained metrics.
+        let quiet = kb.keyboard.load("fixtures/mini", tg_settings())?
+        kb.keyboard.set_language(mut quiet, .En)
+        quiet.tap_geometry_enabled = true
+        tg_type_offsets(mut quiet, "hello", 0.25, 0.0)
+        let _ = kb.keyboard.tap_key(mut quiet, "space")
+        assert quiet.tap_geometry.labels.len() == 4
+        assert quiet.log.pending() == 0
+        assert quiet.log.metrics_snapshot().is_empty()
+    }
+}

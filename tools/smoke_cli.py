@@ -68,6 +68,13 @@ def main():
             row.get("protected_kept"), row.get("protected_total"), row.get("note"))
         for row in bias_rows)
     check("eval report tap bias rows", bool(bias_rows), bias_detail)
+    geom_rows = [row for row in rows if str(row.get("family", "")).startswith("tap_geometry_")]
+    geom_detail = " | ".join(
+        "%s:%s pass=%s/%s keep=%s/%s" % (
+            row.get("lang"), row.get("family"), row.get("passed"), row.get("total"),
+            row.get("protected_kept"), row.get("protected_total"))
+        for row in geom_rows)
+    check("eval report tap geometry rows", bool(geom_rows), geom_detail)
     r = run(binary, "repl", stdin="type привет\nkey space\nkey space\nquit\n")
     check("double space -> period", "Привет. " in r.stdout, "; ".join(r.stdout.strip().splitlines()[-2:]))
     r = run(binary, "repl", stdin="set doubleSpaceTapAddsPunctuation off\ntype привет\nkey space\nkey space\nquit\n")

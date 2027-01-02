@@ -1,0 +1,127 @@
+namespace kb.eval
+
+// Deterministic synthetic evaluation for per-key-label tap geometry
+// adaptation. Training uses authored local words with a deterministic
+// per-label bias derived from the layout row geometry plus rotating 0.13
+// noise. Held-out sweeps compare opt-in cold geometry (legacy aggregate bias
+// fallback) against trained per-key geometry over the same biased taps.
+// All data is authored in this repository; no external or raw device logs are
+// used.
+
+pub const TAP_GEOM_EVAL_PASSES: u64 = 8
+pub const TAP_GEOM_EVAL_TRAIN_RADIUS: f64 = 0.13
+pub const TAP_GEOM_EVAL_BIAS_MAG: f64 = 0.25
+
+pub struct TapGeometryTraining {
+    pub bias: kb.keyboard.TapBiasState
+    pub geometry: kb.keyboard.TapGeometryState
+    pub active_labels: u64
+}
+
+fn tap_geometry_training_words(lang: str) -> Vec<str> {
+    if lang == "en" {
+        ["hello", "keyboard", "world", "the", "and", "will", "friend", "receive"]
+    } else {
+        ["привет", "вечером", "слово", "собака", "молоко", "мир", "да", "на", "веером"]
+    }
+}
+
+/// Deterministic synthetic per-label bias derived from the layout row:
+/// top row shifts right, middle row shifts down, bottom row shifts left.
+pub fn tap_geometry_eval_bias(id: kb.layout.LayoutId, label: str) -> (f64, f64) {
+    match kb.layout.letter_metrics(id, label) {
+        .Some(m) => {
+            if m.1 < 120.0 {
+                (TAP_GEOM_EVAL_BIAS_MAG, 0.0)
+            } else if m.1 < 240.0 {
+                (0.0, TAP_GEOM_EVAL_BIAS_MAG)
+            } else {
+                (0.0 - TAP_GEOM_EVAL_BIAS_MAG, 0.0)
+            }
+        }
+        .None => (0.0, 0.0),
+    }
+}
+
+/// Train both the bounded aggregate tap-bias and the per-key tap geometry
+/// estimators by committing authored words with deterministic per-label bias
+/// and rotating noise. Returns copies of the trained evidence; the keyboard is
+/// left cleared for the next sweep word.
+pub fn train_tap_geometry_eval(mut k: kb.keyboard.Keyboard, lang: str, train_radius: f64) -> TapGeometryTraining {
+    k.tap_bias = kb.keyboard.new_tap_bias()
+    k.tap_geometry_enabled = false
+    let fresh = kb.keyboard.new_tap_geometry()
+    k.tap_geometry = fresh
+    k.spatial_cache = .None
+    let id = kb.keyboard.spatial_gate_layout_id(k)
+    let tap_index: u64 = 0
+    let pass: u64 = 0
+    while pass < TAP_GEOM_EVAL_PASSES {
+        for word in tap_geometry_training_words(lang) {
+            reset_for_sweep(mut k)
+            for ch in word.chars() {
+                let lc = kb.text.lower_cp(ch)
+                let label = std.text.from_scalar(lc)
+                let b = tap_geometry_eval_bias(id, label)
+                let off = noise_offset(train_radius, tap_index)
+                let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), b.0 + off.0, b.1 + off.1)
+                tap_index += 1
+            }
+            let _ = kb.keyboard.tap_key(mut k, "space")
+        }
+        pass += 1
+    }
+    reset_for_sweep(mut k)
+    let trained_bias = k.tap_bias
+    let trained_geometry = kb.keyboard.copy_tap_geometry(k.tap_geometry)
+    let active = kb.keyboard.tap_geometry_active_labels(k.tap_geometry)
+    TapGeometryTraining {
+        bias: trained_bias
+        geometry: trained_geometry
+        active_labels: active
+    }
+}
+
+/// Run the paired tap-geometry sweep. `adapted=false` keeps opt-in geometry
+/// enabled but cold, so the gate and cost paths fall back to legacy aggregate
+/// bias behavior. `adapted=true` installs the trained per-key geometry. The
+/// held-out cases never train either estimator because learning is disabled.
+pub fn run_tap_geometry_sweep(mut k: kb.keyboard.Keyboard, cases: Vec<EvalCase>, radius: f64, adapted: bool, trained: TapGeometryTraining) -> Scorecard {
+    k.spatial_gate_enabled = true
+    k.allows_learning = false
+    k.tap_geometry_enabled = true
+    k.tap_bias = trained.bias
+    if adapted {
+        k.tap_geometry = kb.keyboard.copy_tap_geometry(trained.geometry)
+    } else {
+        let fresh = kb.keyboard.new_tap_geometry()
+        k.tap_geometry = fresh
+    }
+    k.spatial_cache = .None
+    let id = kb.keyboard.spatial_gate_layout_id(k)
+    let actuals: Vec<str> = []
+    let ci: u64 = 0
+    while ci < cases.len() {
+        let c = cases[ci]
+        reset_for_sweep(mut k)
+        let i: u64 = 0
+        for ch in c.typed.chars() {
+            let lc = kb.text.lower_cp(ch)
+            let label = std.text.from_scalar(lc)
+            let b = tap_geometry_eval_bias(id, label)
+            let off = noise_offset(radius, i)
+            let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), b.0 + off.0, b.1 + off.1)
+            i += 1
+        }
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        let txt = kb.keyboard.text_of(k)
+        let n = kb.text.char_count(txt)
+        if n > 0 {
+            actuals.push(kb.text.char_slice(txt, 0, n - 1))
+        } else {
+            actuals.push("")
+        }
+        ci += 1
+    }
+    score_cases(cases, actuals)
+}

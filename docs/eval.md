@@ -24,6 +24,7 @@ touch or swipe corpus is copied into the repository.
 | `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthesized swipe traces from the layouts and dictionary words, with top-1, top-3, rank-miss and beam-miss counts. |
 | `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch noise at 0, 0.13, 0.22, 0.31 and 0.60 key spacing. Measures autocorrect accuracy, protected-input preservation, false corrections and candidate prefix presence. |
 | `tap_bias_eval.blood` | Deterministic per-user tap-bias experiment: authored training words with a rotating 0.13 noise pattern and fixed `(0.25, 0.0)` bias train the bounded aggregate; tap sweeps at 0.31/0.55/0.60 compare raw (bias-inactive) and calibrated (bias-subtracted) spatial gate decisions on curated and `data/public` held-out cases. |
+| `tap_geometry_eval.blood` | Deterministic opt-in per-key-label tap geometry experiment: authored training words with row-derived per-label bias and rotating 0.13 noise train the bounded per-key bias/scatter model; paired sweeps at 0.31/0.55/0.60 compare cold geometry (legacy aggregate bias fallback) against adapted per-key geometry on curated and `data/public` held-out cases without raw device data. |
 | `nextword_eval.blood` | Learned next-word ranking over authored RU/EN pairs. |
 | `production_nextword_eval.blood` | Production next-word pipeline evaluation through `kb.keyboard.refresh_candidates` (legacy candidates, Q6 union, fused ranking, display restoration): top-1/top-3 accuracy, wider coverage, MRR, non-empty rate, OOV-context rate, generic fallback rate, odd-low-frequency top-1 rate, user-top rate, source mix, and authored personalization replay before/after adaptation and rollback. The odd-low metric counts model-only rare/fallback top-1 without explicit user, learned or n-gram evidence. Output uses stable `prod_nextword_eval` and `prod_personalization_eval key=value` lines. |
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
@@ -71,11 +72,19 @@ only from a built CLI with an intentional command and review the diff:
 
 `eval report` loads the active data directory and prints RU/EN rows for
 autocorrect, swipe, spatial-gate noise levels, tap-bias raw/calibrated
-sweeps, candidate prefixes and learned next-word ranking. The tap-bias rows
+sweeps, opt-in tap-geometry cold/adapted sweeps, candidate prefixes and learned
+next-word ranking. The tap-bias rows
 form `tap_bias_raw_<label>` and `tap_bias_cal_<label>` pairs at labels
 `0.31`, `0.55` and `0.60`, using fresh non-incognito keyboards trained by
-`train_tap_bias_eval` and frozen during evaluation. `eval report --json`
-prints the same rows as JSON.
+`train_tap_bias_eval` and frozen during evaluation. The paired
+`tap_geometry_cold_<label>` and `tap_geometry_adapted_<label>` rows use
+`train_tap_geometry_eval` with row-derived per-label bias and compare cold
+opt-in geometry (legacy aggregate-bias fallback) against trained per-key
+geometry on identical biased taps; adaptation stays opt-in
+(`tap_geometry_enabled=false` by default) and cold output reproduces legacy
+decisions. `eval report --json`
+prints the same rows as JSON. CI appends the paired report rows to the job
+summary (`tap-geometry-eval.log`) as a report-only check.
 
 `eval q6` loads one BKLM v1, v2 or v3 model and prints stable `q6_eval key=value` lines.
 Without `--corpus`, it evaluates the authored RU/EN probes through the model

@@ -4,10 +4,11 @@ namespace kb.keyboard
 //
 // The estimator stores only an aggregate sum and count of normalized tap
 // offsets relative to the key centers that produced the letters. It never
-// stores typed words, tap coordinates or per-key identity. Evidence is
-// bounded by sample count and magnitude and is ignored in incognito or
-// non-learning fields. The gate threshold itself stays unchanged: bias
-// calibration only removes a stable per-user offset before measuring tap
+// stores typed words, tap coordinates or per-key identity here; per-letter
+// label aggregates live separately in the bounded `tap_geometry` opt-in
+// model. Evidence is bounded by sample count and magnitude and is ignored in
+// incognito or non-learning fields. The gate threshold itself stays unchanged:
+// bias calibration only removes a stable per-user offset before measuring tap
 // scatter, so unbiased taps keep the exact old decision.
 
 pub const TAP_BIAS_MIN_SAMPLES: u64 = 24
@@ -79,19 +80,19 @@ pub fn tap_bias_offsets(s: TapBiasState) -> (f64, f64) {
 }
 
 pub fn clear_tap_bias(mut k: Keyboard, reason: str) {
-    if k.tap_bias.samples == 0 {
-        return
-    }
     let samples_before = k.tap_bias.samples
-    k.tap_bias = new_tap_bias()
-    kb.logging.Metrics.increment(mut k.log.metrics, "tap_bias.clear")
-    if kb.logging.Log.wants(k.log, .Debug) {
-        log_event(mut k, .Debug, "state", "tap_bias.clear", [
-            kb.logging.text("reason", reason),
-            kb.logging.uint("samples_before", samples_before),
-            kb.logging.uint("samples", k.tap_bias.samples),
-        ])
+    if k.tap_bias.samples != 0 {
+        k.tap_bias = new_tap_bias()
+        kb.logging.Metrics.increment(mut k.log.metrics, "tap_bias.clear")
+        if kb.logging.Log.wants(k.log, .Debug) {
+            log_event(mut k, .Debug, "state", "tap_bias.clear", [
+                kb.logging.text("reason", reason),
+                kb.logging.uint("samples_before", samples_before),
+                kb.logging.uint("samples", k.tap_bias.samples),
+            ])
+        }
     }
+    clear_tap_geometry(mut k, reason)
 }
 
 /// Observe the current word's letter tap offsets at a word boundary. Only
@@ -105,6 +106,7 @@ pub fn observe_word_tap_bias(mut k: Keyboard, word: str) -> u64 {
     if n == 0 || k.word_tap_x.len() != n || k.word_tap_y.len() != n {
         return 0
     }
+    let _ = observe_word_tap_geometry(mut k, word)
     let id = spatial_gate_layout_id(k)
     let accepted: u64 = 0
     let i: u64 = 0

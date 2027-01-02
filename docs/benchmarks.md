@@ -109,8 +109,15 @@ CLI предоставляет:
 ```
 
 `eval report` агрегирует автокоррекцию, свайп, spatial gate на 0.13/0.22/0.31/
-0.60 key spacing, наличие префиксов кандидатов и learned next-word top-1/top-3
-для RU и EN. `eval timing` измеряет `kb.keyboard.load` и
+0.60 key spacing, пары `tap_bias_raw`/`tap_bias_cal` и opt-in пары
+`tap_geometry_cold`/`tap_geometry_adapted` (обученная per-key геометрия против
+холодного legacy-фолбэка на одинаковых смещённых касаниях), наличие префиксов
+кандидатов и learned next-word top-1/top-3 для RU и EN. Модель per-key
+геометрии хранит только агрегаты по меткам клавиш (не более 64 меток,
+окно 256 сэмплов на метку с половинным сжатием) и не хранит слова, сырые
+координаты или последовательности касаний; включение остаётся opt-in
+(`tap_geometry_enabled=false` по умолчанию), холодный путь байт-в-байт
+совпадает с legacy. `eval timing` измеряет `kb.keyboard.load` и
 `kb.keyboard.load_lazy` в одном процессе. Это приближение загрузки, а не
 задержка показа клавиатуры; для Android используйте `android-bench.yml`.
 Golden fixtures проверяются read-only в `blood test` и CI; обновляйте их только
