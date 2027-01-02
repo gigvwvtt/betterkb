@@ -631,8 +631,8 @@ def self_test():
                 outcome="wrong",
                 has_winner=True,
                 winner="other",
-                gate="accepted",
-                gate_family="accepted",
+                gate="unified_below_margin",
+                gate_family="threshold",
                 stage="unified",
                 source="tier1",
             )
