@@ -171,8 +171,30 @@ test "external typo eval is deterministic and reports bootstrap fields without t
         assert lines.contains("bootstrap_replicates=1000 bootstrap_seed=20270102")
         assert lines.contains("group=kind:spelling")
         assert lines.contains("group=domain:mini")
+        assert lines.contains("ext_typo_gate_eval lang=ru group=all outcome=kept gate=known_common count=1")
+        assert lines.contains("ext_typo_gate_eval lang=ru group=kind:spelling outcome=kept gate=known_common count=1")
         assert !lines.contains("превет") && !lines.contains("привет") && !lines.contains("приветик")
         assert !lines.contains("typed=") && !lines.contains("expected=")
+    }
+}
+
+test "external typo gate attribution is counts-only and reports kept stages" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "фывапролдж", expected: "фывапролджа" })
+        let fixture = ext_test_typo_fixture(cases)
+        let report = evaluate_ext_typo(mut k, fixture)
+        assert report.results.len() == 1 && report.results[0].kept == 1
+        assert report.gate_counts.len() > 0 && report.stage_counts.len() > 0
+        let lines = ext_typo_report_lines("inline.tsv", report)
+        assert lines.contains("ext_typo_gate_eval lang=ru group=all outcome=kept gate=")
+        assert lines.contains("ext_typo_gate_eval lang=ru group=kind:spelling outcome=kept gate=")
+        assert lines.contains("ext_typo_stage_eval lang=ru group=all outcome=kept stage=tier1")
+        assert !lines.contains("фывапролдж") && !lines.contains("фывапролджа")
+        assert !lines.contains("typed=") && !lines.contains("cand=") && !lines.contains("expected=")
     }
 }
 

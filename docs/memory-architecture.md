@@ -255,7 +255,7 @@ The dictionary code stays split by responsibility under
 | `storage.blood` | Arena accessors, frequency lookup/override, code accessors, derived masks |
 | `indexes.blood` | Flat CSR grid access, user overlays, CSR builder |
 | `memory.blood` | `DictMemory` component estimates |
-| `word_index.blood` | Open-addressed exact hash index |
+| `word_index.blood` | Open-addressed exact hash index (compact 32-bit slots) |
 | `parse.blood` | Frequency line parsing and public-weight formulas |
 | `load_store.blood` | Input scan, weight LUT, entry append and user-grid hooks |
 | `load_lines.blood` | Fast RU/EN script lines and generic single-line loader |
@@ -285,10 +285,18 @@ the 262,144-slot index gives this retained breakdown from CI bench run
 | Total dictionary | 19.11 MB | 11.93 MB |
 | Previous PR #114 total | 29.44 MB | 20.41 MB |
 
-The active text-load path still retains the pre-existing public Q6 model and
-~2 MB exact hash index. A versioned binary dictionary pack and Android asset
-switch remain the next storage stage; they were deliberately excluded from
-this runtime-only PR.
+The public runtime loads BKD2 packs: each 262,144-slot pack hash table is
+1,572,864 B (2-byte tag + 4-byte id per slot) inside the pack buffer. The
+text-fallback `WordIndex` now stores 32-bit slots (26-bit `entry_id + 1` plus a
+6-bit hash tag), 1,048,576 B for both RU and EN at the same 262,144-slot
+capacity instead of 2,097,152 B. CI bench run `53270271123` (`suite=engine`,
+`repeats=7`, `warmup=1`, `compare_ref=a73c374`) measured `dict_index_bytes`
+2,097,152 -> 1,048,576 and `dict_total_bytes` RU 19,111,197 -> 18,062,621,
+EN 11,930,260 -> 10,881,684 in the explicit text-load scenarios; lookup
+latency stayed inside runner noise (`trend.json status=ok`, 0 failures, see
+[benchmarks.md](benchmarks.md#compact-32-bit-word-index-slots-engine-bench)).
+Public packs and their hash sections are unchanged; shrinking the pack hash
+sections needs a pack format change and regenerated public packs.
 
 ## Retained-memory report and logs
 
@@ -346,10 +354,13 @@ a 246-347M token full corpus.
    assets/`EngineData` to staged packs with text fallback. Add parity tests over
    the arena/CSR layout and update public manifest/hash verification in that PR.
 3. **Later:** consider a minimal perfect hash or trie/FST lookup and removing
-   the separate `eligible_order`/mask computation if CI benches show a win. For
-   Q6, keep the existing BKLM binary sections and consider loading immutable CSR
-   sections directly from the file mapping in a later format version; exact
-   reserves avoid geometric slack meanwhile.
+   the separate `eligible_order`/mask computation if CI benches show a win.
+   The compact 32-bit text `WordIndex` experiment (CI bench run `53270271123`)
+   halved text-fallback index memory to 1,048,576 B; shrinking the 1,572,864 B
+   pack hash sections requires a pack-format version and regenerated public
+   packs. For Q6, keep the existing BKLM binary sections and consider loading
+   immutable CSR sections directly from the file mapping in a later format
+   version; exact reserves avoid geometric slack meanwhile.
 
 ### Corpus generator memory audit
 

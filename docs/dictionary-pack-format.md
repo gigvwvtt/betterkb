@@ -211,7 +211,12 @@ are marked rare (`weight == 0`) rather than dropped.
 
 - Base entry ids, load order, raw word bytes, metadata, frequencies, masks,
   codes, hash slots and CSR buckets come from the pack and are read through
-  bounds-checked direct views. `entry_bytes` returns a borrowed byte slice
+  bounds-checked direct views. Pack hash sections keep the original 16-bit tag
+  plus 32-bit `entry_id + 1` layout (6 bytes per slot, 1,572,864 B for 262,144
+  slots). The unpacked text-fallback `WordIndex` uses 32-bit runtime slots
+  (26-bit id plus 6-bit tag, 4 bytes per slot, 1,048,576 B at the same
+  capacity); its bytes appear as `index_bytes` in memory reports and the
+  `dict.load` debug event. `entry_bytes` returns a borrowed byte slice
   from the pack buffer or user overlay without decoding. `entry_text` checks
   UTF-8 and returns an owned copied `str`, not a pack-buffer slice. Both
   require `id < entries_len()`. BKD2 decodes one 128-id block at

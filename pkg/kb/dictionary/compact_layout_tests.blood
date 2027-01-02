@@ -134,3 +134,79 @@ test "yo alias and display table uses a single folded map and restores display" 
     assert display.word == "ещё" && display.rule == YO_DISPLAY_RESTORED
     assert restore_yo_display(d, "все").rule == YO_DISPLAY_AMBIGUOUS
 }
+
+fn ref_first_lookup(d: Dict, key: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < d.entries_len() {
+        if d.entry_text(i) == key {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+test "compact word index uses 32-bit slots" {
+    let d = load_text(.En, "hello\t100\nworld\t90\n")
+    assert d.memory_bytes().index_bytes == 16u64 * 4u64
+}
+
+test "compact word index lookup parity covers missing empty unicode and corrupt input" {
+    let d = load_text(.Ru, "привет\t100\nмир 50\nпривет 70\nчто-то 40\nзашёл 30\nЧто--то 9\n-то 5\nплохо 18446744073709551616\n")
+    let queries: [str; 10] = ["привет", "мир", "что-то", "зашёл", "плохо", "", "неттакого", "😀", "日本語", "ПРИВЕТ"]
+    for q in queries {
+        assert d.lookup(q) == ref_first_lookup(d, q)
+    }
+    assert d.lookup("зашел") == d.lookup("зашёл")
+
+    let wildcard = load_text_with_alphabet(.En, "*", "hello 100\n日本語 50\n한국어 40\n")
+    let wide_queries: [str; 8] = ["hello", "日本語", "한국어", "", "日本", "😀", "no_such", "한국"]
+    for q in wide_queries {
+        assert wildcard.lookup(q) == ref_first_lookup(wildcard, q)
+    }
+
+    let overlay = load_text(.En, "hello\t100\nworld\t90\n")
+    let ids: Vec<u64> = []
+    let i: u64 = 0
+    while i < 80u64 {
+        let w = if i % 2u64 == 0u64 { "evenword${i}" } else { "oddword${i}" }
+        let id = overlay.add_user_word(w, USER_MANUAL_WEIGHT, .None)
+        assert overlay.lookup(w) == .Some(id)
+        ids.push(id)
+        i += 1
+    }
+    let shadow = overlay.add_user_word("hello", USER_MANUAL_WEIGHT, .None)
+    assert shadow != 0u64 && overlay.lookup("hello") == .Some(shadow)
+    i = 0
+    while i < 80u64 {
+        let w = if i % 2u64 == 0u64 { "evenword${i}" } else { "oddword${i}" }
+        if i % 2u64 == 0u64 {
+            overlay.remove_user_word(ids[i], w, .None)
+            assert overlay.lookup(w) is .None
+        } else {
+            assert overlay.lookup(w) == .Some(ids[i])
+        }
+        i += 1
+    }
+    overlay.remove_user_word(shadow, "hello", .None)
+    assert overlay.lookup("hello") == .Some(0)
+
+    provide { std.sys.MemFs } {
+        let text = "привет\t100\nмир\t90\nчто-то\t40\n"
+        std.sys.write_text("/compact_ru_frequency.txt", text)?
+        let good = generate_pack_bytes(.Ru, text)?
+        let ref_d = load_text(.Ru, text)
+        let packed = load_pack_bytes(good.clone(), .Ru)?
+        for q in ["привет", "мир", "что-то", "", "неттакого", "😀"] {
+            assert packed.lookup(q) == ref_d.lookup(q)
+        }
+        let bad = good.clone()
+        bad[0] = 0u8
+        std.sys.Fs.write("/compact_ru_frequency.bkdict", bad)?
+        let fallback = load_file("/compact_ru_frequency.txt", .Ru)?
+        assert !fallback.is_packed()
+        for q in ["привет", "мир", "что-то", "", "неттакого", "😀"] {
+            assert fallback.lookup(q) == ref_first_lookup(fallback, q)
+        }
+    }
+}

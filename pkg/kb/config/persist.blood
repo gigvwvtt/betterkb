@@ -232,6 +232,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
     k.ngrams = kb.nextword.ngram_store()
     k.ngram_pending = kb.nextword.pending_ngram_writes()
     kb.keyboard.history_clear(mut k)
+    kb.keyboard.clear_tap_bias(mut k, "state_load")
     let blocked_changed = false
     for line in text.lines() {
         if line.is_empty() || line.starts_with("#") {
