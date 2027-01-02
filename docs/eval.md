@@ -385,14 +385,12 @@ delta `> 0`) bypass the guard. Rejections keep the typed word with
 Iteration 6 adds four report-only promotion combos on `raw_s035`
 (raw log probability, `ctx_weight=0.22`, normalized spatial weight `0.35`,
 margins `0.05`/`0.08`) with the recall-neutral `evshort2` short-OOV guard:
-`combo_raw035_ev2` adds only the guard; `combo_raw035_clip_ev2` adds the
-`-0.90` candidate negative context clamp; `combo_raw035_aux_pos08_ev2` adds
-auxiliary-channel neutralization and a `0.08` acceptance-threshold relief
-applied only when context is active and the candidate context term exceeds the
-typed no-error term; `combo_raw035_clip_pos08_ev2` combines the coarse clamp
-with the positive-context threshold relief. The positive-context relief is
-never applied when context is inactive or the context delta is zero or
-negative, and the threshold still floors at `0.05`. All combo values remain
+`combo_raw035_ev2` adds only the guard; `combo_raw040_ctxrel10_ev2`,
+`combo_raw040_ctxrel15_ev2` and `combo_raw045_ctxrel15_ev2` raise normalized
+spatial weight to `0.40`/`0.40`/`0.45` and add an acceptance-threshold relief
+of `0.10`/`0.15`/`0.15` applied only when context terms are active
+(`context_terms=true`). The relief is never applied to no-context isolated
+typo scoring and the threshold still floors at `0.05`. All combo values remain
 report-only; defaults stay at thresholds `0.28`/`0.50` and dictionary prior
 weights `1.15`/`0.85`. No variant changes the production `Legacy` default.
 
@@ -412,8 +410,8 @@ partition plus `ext_autocorrect_scoring_split_eval` lines for the `dev` and
 variant and records it on the `autocorrect_scoring_config` line; unified runs
 also print `autocorrect_scoring_variant_params` with the resolved context mode,
 context weight, floor, negative clamp `ctx_neg_floor`, auxiliary neutralization
-`ctx_aux_neutral`, positive-context threshold relief
-`ctx_pos_threshold_relief`, evidence-guard limits `short_oov_keep_len`,
+`ctx_aux_neutral`, context-active threshold relief
+`ctx_active_threshold_relief`, evidence-guard limits `short_oov_keep_len`,
 `noctx_cost_min`, `noctx_len_max`, spatial mode, spatial weight, margins and
 thresholds.
 The context-bearing `ext_context_typo_eval` and `ext_context_typo_family` lines
