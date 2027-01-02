@@ -208,12 +208,12 @@ enabled, structured events flow through `kb.logging`:
   Emitted at debug level only, and only when something transient was present.
 - `src=autocorrect ev=scoring` (debug only, release-silent, unified mode) —
   one line per scored candidate with `mode`, `variant_mode`, `spatial_mode`,
-  `q6_model`, `q6_flag`, `context_empty`, `context_terms`, `typed`, `cand`,
-  `typed_ctx_logp`, `cand_ctx_logp`, `typed_ctx_prob`, `cand_ctx_prob`,
-  `typed_ctx_lift`, `cand_ctx_lift`, `typed_ctx_term`, `cand_ctx_term`,
-  `typed_ctx_known`, `cand_ctx_known`, `typed_ctx_floor`, `cand_ctx_floor`,
-  `spatial`, `word_prior`, `class_prior`, `personal`,
-  `typed_no_error_score`, `candidate_score`, `margin`, `threshold`,
+  `ctx_weight`, `spatial_weight`, `q6_model`, `q6_flag`, `context_empty`,
+  `context_terms`, `typed`, `cand`, `typed_ctx_logp`, `cand_ctx_logp`,
+  `typed_ctx_prob`, `cand_ctx_prob`, `typed_ctx_lift`, `cand_ctx_lift`,
+  `typed_ctx_term`, `cand_ctx_term`, `typed_ctx_known`, `cand_ctx_known`,
+  `typed_ctx_floor`, `cand_ctx_floor`, `spatial`, `word_prior`, `class_prior`,
+  `personal`, `typed_no_error_score`, `candidate_score`, `margin`, `threshold`,
   `rival_margin`, `correction_class`, `edits`, `accepted` and `gate`. The
   per-word `src=autocorrect ev=scoring_decision` summary repeats the fields
   for the selected or top candidate plus `source`, `runner`, `runner_score`,
@@ -348,9 +348,16 @@ enabled, structured events flow through `kb.logging`:
   for kept target-present spelling rows. `ext_context_typo_eval` and
   `ext_context_typo_family` report the evaluation-only Tatoeba held-out
   context fixture derived in Blood; `ext_context_v2_eval`,
-  `ext_context_v2_family` and `ext_context_v2_split` report the expanded
-  committed context v2 fixture (typo families plus `untouched`, `injected`
-  and `distractor` negatives) with dev/val/test split counts.
+  `ext_context_v2_family`, `ext_context_v2_split` and
+  `ext_context_v2_tuning` report the expanded committed context v2 fixture
+  (typo families plus `untouched`, `injected` and `distractor` negatives) with
+  dev/val/test split counts; the tuning line aggregates typo and negative
+  counters for `dev` and `val` only. `ext_autocorrect_scoring_split_eval`
+  reports isolated typo counters for `dev` and `val`, and
+  `autocorrect_scoring_variant_params` records the resolved unified variant
+  parameters (context mode/weight/floor, spatial mode/weight, margins,
+  thresholds) for report-only runs. CI extracts only dev/val tuning lines and
+  excludes `test` from the variant summary.
   `ext_negative_eval` and `ext_negative_summary` report the expanded
   protected-negative fixture with Wilson and rule-of-three bounds;
   `ext_hard_negative_eval` and `ext_hard_negative_summary` report the expanded

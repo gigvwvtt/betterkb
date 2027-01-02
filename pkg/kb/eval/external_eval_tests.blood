@@ -1120,6 +1120,11 @@ test "external context v2 evaluator and hard negative report emit counts only" {
         assert lines.contains("ext_context_v2_family lang=ru family=single_key split=all cases=1")
         assert lines.contains("ext_context_v2_family lang=ru family=injected split=all cases=1")
         assert lines.contains("ext_context_v2_split lang=ru split=${sp} cases=4")
+        assert lines.contains("ext_context_v2_tuning lang=ru split=dev typo_cases=")
+        assert lines.contains("ext_context_v2_tuning lang=ru split=val typo_cases=")
+        assert lines.contains("typo_folded_correct=")
+        assert lines.contains("negative_changed=")
+        assert !lines.contains("ext_context_v2_tuning lang=ru split=test")
         assert !lines.contains("превет") && !lines.contains("слово") && !lines.contains("привет")
 
         let neg_cases: Vec<ExtNegativeCase> = []
