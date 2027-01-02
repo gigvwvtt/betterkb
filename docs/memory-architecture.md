@@ -315,12 +315,14 @@ Debug logs add stable bounded events without release output:
 
 | Event | Fields |
 |---|---|
-| `src=dictionary ev=dict.load` | `lang`, `gate=load`, `result=loaded`, `freq_mode=weight_u8_lut|raw_counts`, `code_mode=u8|u16|none`, entries, entry/word/code/mask/index/bucket/eligible/map/freq/other/total bytes, `allocs_delta`, `heap_bytes_delta`, `elapsed_us` |
+| `src=dictionary ev=dict.load` | `lang`, `gate=load`, `result=loaded`, `freq_mode=weight_u8_lut|raw_counts`, `code_mode=u8|u16|none`, `pack_version`, `pack_ids_encoding`, `pack_codes_encoding`, `pack_ids_bytes`, `pack_codes_bytes`, entries, entry/word/code/mask/index/bucket/eligible/map/freq/other/total bytes, `packed`, `pack_bytes`, `mapped_bytes`, `heap_bytes`, `allocs_delta`, `heap_bytes_delta`, `elapsed_us` |
+| `src=dictionary ev=dict.pack.load` | `lang`, `path`, `gate=pack`, `result=loaded`, `version`, `ids_encoding`, `codes_encoding`, `words`, `meta_record_bytes`, `bytes`, `ids_bytes`, `codes_bytes`, `mapped`, `checksum_ok`, `elapsed_us`, `read_us`, `validate_us`, `crc_us` |
+| `src=dictionary ev=dict.pack.fallback` | `lang`, `path`, `gate=pack`, `reason`, `result` |
 | `src=loading ev=resource.load_failed` | `resource`, `lang`, `reason=io|malformed` |
 | `src=context_lm ev=q6.load` | existing fields plus `retained_bytes`, `source_bytes`, component bytes including `class_bytes`/`table_bytes`, `id_width`, `cost_width`, `vocab_restarts` |
 | `src=memory ev=language.unload` | `gate=switch|trim`, `lang`, loaded flags, `dict_bytes`, `q6_bytes` |
 | `src=memory ev=memory.trim` | `gate=trim`, `emoji_released` when the index was loaded |
-| `src=memory ev=engine.memory` | `gate=cli`, active language, loaded flags, model bytes, RSS and heap counters |
+| `src=memory ev=engine.memory` | `gate=cli|switch|trim`, active language, loaded flags, `dict_bytes`, `dict_heap_bytes`, `dict_mapped_bytes`, `dict_pack_bytes`, `dict_pack_ids_bytes`, `dict_pack_codes_bytes`, `q6_bytes`, `model_bytes`, `rss_bytes`, `heap_allocs`, `heap_bytes` |
 
 Metric keys: `dictionary.retained_bytes`, `dictionary.load_ns`,
 `context_lm.model_bytes`, `context_lm.retained_bytes`,
@@ -593,10 +595,18 @@ documented in `docs/dictionary-pack-format.md`.
   `Dict.codes`, `Dict.mask_pack` and the base bucket vectors stay empty in pack
   mode; base eligible entries come from the pack header/section while user
   words, overrides and spellings live in small heap overlays.
-- `Dict.memory_bytes()` reports `packed`, `pack_bytes` and `mapped_bytes`
-  separately from heap `total_bytes`. `Keyboard.memory_report()` adds
-  `dict_mapped_bytes`, and the debug `src=memory ev=engine.memory` event logs
-  it next to `dict_bytes` and `rss_bytes`.
+- `Dict.memory_bytes()` reports `packed`, `pack_bytes`, `mapped_bytes`,
+  `pack_version`, `pack_ids_bytes`, `pack_codes_bytes`, `pack_ids_delta`,
+  `pack_codes_6bit`, `pack_ids_encoding` and `pack_codes_encoding` separately
+  from heap `total_bytes`. `Keyboard.memory_report()` adds `dict_mapped_bytes`,
+  per-language `*_pack_version`, `*_pack_ids_bytes`, `*_pack_codes_bytes`,
+  `*_pack_ids_encoding` and `*_pack_codes_encoding`, and the debug
+  `src=memory ev=engine.memory` event logs `dict_bytes`, `dict_heap_bytes`,
+  `dict_mapped_bytes`, `dict_pack_bytes`, `dict_pack_ids_bytes` and
+  `dict_pack_codes_bytes` next to `rss_bytes`. The `betterkb bench` memory
+  suffix also reports numeric `dict_pack_version`, `dict_pack_ids_bytes`,
+  `dict_pack_codes_bytes`, `dict_pack_ids_delta` and `dict_pack_codes_6bit`
+  fields.
 - In pinned Blood v0.0.30, `std.rt.ReadView` is a copyable, generation-checked,
   closable non-linear mapping handle with pin/unpin per read, but `std.rt` is
   internal and hidden from `std.sig`. `std.MmapTableBacking` is non-linear and

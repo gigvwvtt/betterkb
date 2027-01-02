@@ -214,7 +214,7 @@ pub fn Dict.pack_prefix2_off(d: Dict, bucket: u64) -> u32 {
     pack_sec_u32(d, PK_PREFIX2_OFF, bucket * 4u64)
 }
 
-fn pack_id_column_at(d: Dict, sec: u64, idx: u64) -> u32 {
+fn pack_sec_id_at(d: Dict, sec: u64, idx: u64) -> u32 {
     if !d.packed {
         return 0u32
     }
@@ -230,7 +230,7 @@ fn pack_id_column_at(d: Dict, sec: u64, idx: u64) -> u32 {
 }
 
 pub fn Dict.pack_prefix2_id_at(d: Dict, idx: u64) -> u32 {
-    pack_id_column_at(d, PK_PREFIX2_IDS, idx)
+    pack_sec_id_at(d, PK_PREFIX2_IDS, idx)
 }
 
 pub fn Dict.pack_spatial_off(d: Dict, bucket: u64) -> u32 {
@@ -238,7 +238,7 @@ pub fn Dict.pack_spatial_off(d: Dict, bucket: u64) -> u32 {
 }
 
 pub fn Dict.pack_spatial_id_at(d: Dict, idx: u64) -> u32 {
-    pack_id_column_at(d, PK_SPATIAL_IDS, idx)
+    pack_sec_id_at(d, PK_SPATIAL_IDS, idx)
 }
 
 pub fn Dict.pack_by_first_off(d: Dict, bucket: u64) -> u32 {
@@ -246,7 +246,7 @@ pub fn Dict.pack_by_first_off(d: Dict, bucket: u64) -> u32 {
 }
 
 pub fn Dict.pack_by_first_id_at(d: Dict, idx: u64) -> u32 {
-    pack_id_column_at(d, PK_BY_FIRST_IDS, idx)
+    pack_sec_id_at(d, PK_BY_FIRST_IDS, idx)
 }
 
 pub fn Dict.pack_by_len_off(d: Dict, bucket: u64) -> u32 {
@@ -254,7 +254,7 @@ pub fn Dict.pack_by_len_off(d: Dict, bucket: u64) -> u32 {
 }
 
 pub fn Dict.pack_by_len_id_at(d: Dict, idx: u64) -> u32 {
-    pack_id_column_at(d, PK_BY_LEN_IDS, idx)
+    pack_sec_id_at(d, PK_BY_LEN_IDS, idx)
 }
 
 pub fn Dict.pack_codes_len(d: Dict) -> u64 {
