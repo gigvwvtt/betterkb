@@ -192,7 +192,7 @@ fn after_bucket_remove_ctx(mut l: Learned, ctx: str, key: str) {
                 .None => false,
             }
             if empty {
-                let _old = l.after_buckets.remove(ctx.clone())
+                let _old = l.after_buckets.remove(ctx)
             }
         }
         .None => {}
@@ -215,7 +215,7 @@ pub fn Learned.rebuild_after_index(mut l: Learned) {
     l.after_buckets.clear()
     let keys = l.pairs.keys()
     for k in keys {
-        after_bucket_add(mut l, k.clone())
+        after_bucket_add(mut l, k)
     }
 }
 
