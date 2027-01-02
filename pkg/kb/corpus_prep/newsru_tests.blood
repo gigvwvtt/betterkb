@@ -74,6 +74,33 @@ test "newsru article URL filter and sitemap selection are deterministic" {
     assert picks_a[0].url.starts_with("https://www.newsru.com/")
 }
 
+test "newsru sitemap selection supports disjoint deterministic batches" {
+    let xml = "<?xml version=\"1.0\"?><urlset>\n"
+    xml.push("<url><loc>https://www.newsru.com/russia/19May2000/one.html</loc></url>\n")
+    xml.push("<url><loc>https://www.newsru.com/world/20May2000/two.html</loc></url>\n")
+    xml.push("<url><loc>https://www.newsru.com/russia/21May2000/three.html</loc></url>\n")
+    xml.push("<url><loc>https://www.newsru.com/world/22May2000/four.html</loc></url>\n")
+    xml.push("<url><loc>https://www.newsru.com/russia/23May2000/five.html</loc></url>\n")
+    xml.push("</urlset>\n")
+    let all = kb.corpus_prep.sitemap_picks(xml.clone(), "2000", 10u64, "salt-batch")
+    let batch0 = kb.corpus_prep.sitemap_picks_batch(xml.clone(), "2000", 0u64, 2u64, "salt-batch")
+    let batch1 = kb.corpus_prep.sitemap_picks_batch(xml.clone(), "2000", 2u64, 2u64, "salt-batch")
+    let batch2 = kb.corpus_prep.sitemap_picks_batch(xml.clone(), "2000", 4u64, 2u64, "salt-batch")
+    let past = kb.corpus_prep.sitemap_picks_batch(xml.clone(), "2000", 5u64, 2u64, "salt-batch")
+    assert all.len() == 5u64
+    assert batch0.len() == 2u64
+    assert batch1.len() == 2u64
+    assert batch2.len() == 1u64
+    assert past.len() == 0u64
+    assert batch0[0].url == all[0].url
+    assert batch0[1].url == all[1].url
+    assert batch1[0].url == all[2].url
+    assert batch1[1].url == all[3].url
+    assert batch2[0].url == all[4].url
+    assert batch0[0].url != batch1[0].url
+    assert batch1[0].url != batch2[0].url
+}
+
 test "newsru prepare writes train, heldout, attribution and meta with article-level split" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/newsru/pages")?

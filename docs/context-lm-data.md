@@ -281,6 +281,7 @@ gh workflow run q6-data.yml --ref <branch> \
   -f experiment=newsru-slice \
   -f slice_years=2000,2005,2010,2015,2021 \
   -f slice_per_year=200 \
+  -f slice_skip_per_year=0 \
   -f slice_sleep=1.0 \
   -f slice_holdout_mod=5 \
   -f experiment_sample_mod=1
@@ -290,7 +291,12 @@ gh workflow run q6-data.yml --ref <branch> \
 `https://www.newsru.com/sitemap/sitemapYYYY.xml`, runs `betterkb select-newsru`
 to pick a deterministic salted-hash slice, and fetches each page once with a
 polite delay while writing `manifest.tsv` (URL, HTTP status, bytes, SHA-256,
-local path), `sitemaps.tsv`, and `urls.tsv`. `betterkb prep-newsru` requires the
+local path), `sitemaps.tsv`, and `urls.tsv`. `select-newsru --skip-per-year N`
+skips the first N hash-ordered URLs per year, so repeated runs with the same
+salt and offset `N * per_year` select disjoint bounded batches; it logs
+`ev=newsru.select` and `ev=newsru.fetch_done` lines with `skip_per_year`,
+`per_year`, `picked` and counts, and exits with `gate=empty_batch` when an
+offset exhausts the available URLs. `betterkb prep-newsru` requires the
 article title, canonical URL, publication timestamp, `.article-text` body, and
 CC BY license footer; it splits whole articles into train and held-out sets by
 salted URL hash, and writes `train.txt`, `heldout.txt`, `attribution.tsv`,

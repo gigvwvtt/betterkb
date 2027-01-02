@@ -404,8 +404,10 @@ Only reports, metadata, URLs, attribution, timing files, and
 extracted sentences, and the generated model are not uploaded or committed.
 The model is trained on the train split only, then evaluated on the held-out
 split against the committed `data/public/q6/q6_ru.bin` baseline. Dispatch
-inputs `slice_years`, `slice_per_year`, `slice_sleep`, and `slice_holdout_mod`
-control the sample;
+inputs `slice_years`, `slice_per_year`, `slice_skip_per_year`, `slice_sleep`, and
+`slice_holdout_mod` control the sample; `slice_skip_per_year` is the per-year
+hash-order offset for disjoint bounded batches (use `batch_index *
+slice_per_year` with the same salt);
 `experiment_sample_mod` and `experiment_limit` control evaluation. Expected
 runtime is dominated by the polite fetch delay, so scale `slice_per_year`
 within the workflow timeout.
@@ -439,3 +441,20 @@ full archive in one CI job is not viable. Growing the corpus requires an owner
 decision on a bulk source/scope or staying with a bounded year slice. The
 slice stays a feasibility probe: no corpus, raw pages, artifacts, or slice
 model are committed, and the default `data/public/q6/` pack is unchanged.
+
+### Source licensing checks
+
+CNews.ru was evaluated as a second Russian news source and rejected for corpus
+ingestion. Its `robots.txt` (`https://www.cnews.ru/robots.txt`) disallows
+automated paths such as `/search` and `/redirect.php`; the site copyright page
+(`https://www.cnews.ru/copyright`) requires written permission from
+ООО «Синьюс» for any use beyond quoting at most 1,000 characters with a link;
+the user agreement (`https://www.cnews.ru/content/oferta`, revision 10.09.2026)
+limits content use to personal reading/viewing (6.2) and prohibits copying,
+reproduction, distribution, derivative use and automated scraping without
+written permission (6.3, 7.2.3); and `https://www.cnews.ru/ai.txt` states the
+content is copyrighted and full article copying is prohibited. Those terms are
+incompatible with CC BY or any permissive corpus redistribution, so no CNews
+pages, feeds or derived text may be committed or fetched into this pipeline.
+NEWSru.com remains the approved source, advanced only in bounded disjoint
+batches via `slice_skip_per_year`.

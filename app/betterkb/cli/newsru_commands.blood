@@ -6,9 +6,13 @@ namespace betterkb
 
 fn select_newsru_usage() -> str {
     let s = ""
-    s.push("usage: betterkb select-newsru --sitemap-dir DIR --years Y1,Y2,... --per-year N --salt S --out FILE\n\n")
+    s.push("usage: betterkb select-newsru --sitemap-dir DIR --years Y1,Y2,... --per-year N --salt S --out FILE\n")
+    s.push("       [--skip-per-year N]\n\n")
     s.push("Selects a deterministic per-year NEWSru.com article slice by salted\n")
     s.push("FNV-1a/mix64 hash order from downloaded yearly sitemap XML files.\n")
+    s.push("--skip-per-year N skips the first N hash-ordered URLs in each year so\n")
+    s.push("repeated runs with the same salt and offset N*batch_size select disjoint\n")
+    s.push("bounded batches.\n")
     s
 }
 
@@ -43,6 +47,7 @@ pub fn cmd_select_newsru(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio
     let sitemap_dir = ""
     let years = ""
     let per_year: u64 = 0u64
+    let skip_per_year: u64 = 0u64
     let salt = "betterkb-q6-newsru-v1"
     let out_path = ""
     let i = mut_i + 1
@@ -64,6 +69,9 @@ pub fn cmd_select_newsru(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio
             i += 2
         } else if flag == "--per-year" {
             per_year = match newsru_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
+            i += 2
+        } else if flag == "--skip-per-year" {
+            skip_per_year = match newsru_parse_u64(args[i + 1].clone(), flag.clone()) { .Some(v) => v, .None => { return 2 } }
             i += 2
         } else if flag == "--salt" {
             salt = args[i + 1].clone()
@@ -99,7 +107,7 @@ pub fn cmd_select_newsru(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio
             },
         }
         let sha = kb.corpus_prep.sha256_text(xml.clone())
-        let picks = kb.corpus_prep.sitemap_picks(xml.clone(), year.clone(), per_year, salt.clone())
+        let picks = kb.corpus_prep.sitemap_picks_batch(xml.clone(), year.clone(), skip_per_year, per_year, salt.clone())
         let j: u64 = 0u64
         while j < picks.len() {
             let p = picks[j]
@@ -107,10 +115,14 @@ pub fn cmd_select_newsru(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio
             j += 1u64
         }
         total += picks.len()
-        out("ev=newsru.select year=${year} sitemap_url=https://www.newsru.com/sitemap/sitemap${year}.xml sitemap_bytes=${xml.len()} sitemap_sha256=${sha} picked=${picks.len()} per_year=${per_year}\n")?
+        out("ev=newsru.select year=${year} sitemap_url=https://www.newsru.com/sitemap/sitemap${year}.xml sitemap_bytes=${xml.len()} sitemap_sha256=${sha} skip_per_year=${skip_per_year} picked=${picks.len()} per_year=${per_year}\n")?
+    }
+    if total == 0u64 {
+        std.sys.Stdio.eprintln("select-newsru: no URLs selected gate=empty_batch years=${years} skip_per_year=${skip_per_year} per_year=${per_year}")
+        return 1
     }
     std.sys.Fs.write(out_path.clone(), std.bytes.of_str(output))?
-    out("ev=newsru.select_done total=${total} per_year=${per_year} salt=${salt} out=${out_path}\n")?
+    out("ev=newsru.select_done gate=selected total=${total} skip_per_year=${skip_per_year} per_year=${per_year} salt=${salt} out=${out_path}\n")?
     0
 }
 
