@@ -909,11 +909,11 @@ fn match_rules_in(rules: [Rule], p: Pack, lang: kb.lang.Lang, word: str, d: kb.d
             let via = lookup.1
             let rule_class = r.class.clone()
             let decision = if r.class == "verb_guard" {
-                .VerbGuardHit
+                Decision.VerbGuardHit
             } else if r.reason == .Inflection {
-                .InflectionRuleHit
+                Decision.InflectionRuleHit
             } else {
-                .RuleHit
+                Decision.RuleHit
             }
             let g = if r.class == "verb_guard" {
                 protected_feature_guard(r.reason, stem, r.suffix, rule_class, decision, via)
@@ -937,13 +937,13 @@ fn match_rules_in(rules: [Rule], p: Pack, lang: kb.lang.Lang, word: str, d: kb.d
         mut_stem_unknown += 1
     }
     let decision = if mut_verb_disabled {
-        .VerbGuardDisabled
+        Decision.VerbGuardDisabled
     } else if mut_stem_unknown > 0 {
-        .StemUnknown
+        Decision.StemUnknown
     } else if total > 0 {
-        .RuleMiss
+        Decision.RuleMiss
     } else {
-        .NoRuleMatch
+        Decision.NoRuleMatch
     }
     let g = blank_guard(decision)
     let tr = empty_trace()
@@ -1135,8 +1135,16 @@ fn attach_pack_trace(p: Pack, lang: kb.lang.Lang, g: Guard) -> Guard {
         .En => !p.has_rules(.En) && p.lexicon_len(.En) == 0
     }
     tr.pack_errors = p.rule_errors + p.lex_errors
-    g.trace = tr
-    g
+    Guard {
+        protected: g.protected
+        reason: g.reason
+        stem: g.stem.clone()
+        suffix: g.suffix.clone()
+        feature: g.feature.clone()
+        rule_class: g.rule_class.clone()
+        decision: g.decision
+        trace: tr
+    }
 }
 
 /// Lowercase `word` is expected. Returns whether the form is morphologically
