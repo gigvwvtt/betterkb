@@ -275,7 +275,9 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             let sp_raw = unesc(p[3])
             let sp: Option<str> = if sp_raw.is_empty() { .None } else { .Some(sp_raw) }
             let _ = k.ru_dict.add_user_word(w, cnt, sp)
-            let _ = k.user_words.insert(w)
+            if cnt >= kb.dictionary.USER_MANUAL_WEIGHT {
+                let _ = k.user_words.insert(w)
+            }
         } else if kind == "en_user" && p.len() >= 4 {
             let w = unesc(p[1])
             let cnt = try { std.text.parse_u64(p[2])? } catch {
@@ -284,7 +286,9 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
             let sp_raw = unesc(p[3])
             let sp: Option<str> = if sp_raw.is_empty() { .None } else { .Some(sp_raw) }
             let _ = k.en_dict.add_user_word(w, cnt, sp)
-            let _ = k.user_words.insert(w)
+            if cnt >= kb.dictionary.USER_MANUAL_WEIGHT {
+                let _ = k.user_words.insert(w)
+            }
         } else if kind == "user_word" && p.len() >= 2 {
             let _ = k.user_words.insert(unesc(p[1]))
         } else if kind == "learned_word" && p.len() >= 2 {
@@ -488,6 +492,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
         }
     }
     if blocked_changed {
+        kb.keyboard.purge_blocked_user_words(mut k)
         kb.keyboard.after_blocked_words_changed(mut k)
     }
     let refresh_items = kb.nextword.pending_len(k.ngram_pending)

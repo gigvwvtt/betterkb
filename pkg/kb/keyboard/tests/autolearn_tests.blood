@@ -29,6 +29,21 @@ fn al_word(i: u64) -> str {
     "zz${a}${b}"
 }
 
+fn al_promote_commit(mut k: Keyboard) {
+    assert kb.keyboard.record_autolearn_evidence(mut k, "zxq", "seed") == .Buffered
+    assert kb.keyboard.record_autolearn_evidence(mut k, "zxq", "seed") == .Buffered
+    k.settings.autocorrect = false
+    al_type(mut k, "zxq")
+    al_space(mut k)
+    k.settings.autocorrect = true
+    al_type(mut k, "helllo")
+    al_space(mut k)
+    assert kb.keyboard.text_of(k) == "zxq hello "
+    assert k.learned_words.contains_str("zxq")
+    assert kb.keyboard.autolearn_lookup(k, "zxq") is .None
+    assert kb.keyboard.current_receipt(k) is .Some(_)
+}
+
 test "auto-learn store defaults off and keeps legacy learning unchanged" {
     provide { std.sys.Host } {
         let st = al_settings()
@@ -473,5 +488,284 @@ test "auto-learn store setting persists roundtrip and legacy default stays off" 
         assert kb.persist.apply(mut k3, legacy)
         assert !k3.settings.autolearn_store
         assert k3.settings.auto_learn
+    }
+}
+
+test "auto-learn store state roundtrip keeps manual and learned words distinct" {
+    provide { std.sys.Host } {
+        let st = al_settings()
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k, true)
+        kb.keyboard.add_user_word(mut k, "manualzx")
+        assert kb.keyboard.record_autolearn_evidence(mut k, "zxq", "unit") == .Buffered
+        assert kb.keyboard.record_autolearn_acceptance(mut k, "zxq", "unit") == .Promoted
+        assert k.learned_words.contains_str("zxq")
+        assert !k.user_words.contains_str("zxq")
+        assert kb.keyboard.record_autolearn_evidence(mut k, "qwf", "unit") == .Buffered
+        let state = kb.persist.serialize(k)
+        assert state.contains("learned_word\tzxq")
+        assert state.contains("en_user\tzxq\t8000")
+        assert state.contains("user_word\tmanualzx")
+        assert !state.contains("user_word\tzxq")
+        assert !state.contains("qwf")
+        assert state.contains("setting\tautolearn_store\t1")
+
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        assert kb.persist.apply(mut k2, state)
+        assert k2.settings.autolearn_store
+        assert k2.learned_words.contains_str("zxq")
+        assert !k2.user_words.contains_str("zxq")
+        assert k2.user_words.contains_str("manualzx")
+        assert k2.en_dict.lookup("zxq") is .Some
+        match k2.en_dict.lookup("zxq") {
+            .Some(id) => assert k2.en_dict.entry_count(id) == kb.dictionary.USER_LEARNED_WEIGHT,
+            .None => assert false,
+        }
+        match k2.en_dict.lookup("manualzx") {
+            .Some(id) => assert k2.en_dict.entry_count(id) == kb.dictionary.USER_MANUAL_WEIGHT,
+            .None => assert false,
+        }
+        assert kb.keyboard.autolearn_lookup(k2, "qwf") is .None
+        let state2 = kb.persist.serialize(k2)
+        assert !state2.contains("user_word\tzxq")
+        assert state2.contains("learned_word\tzxq")
+    }
+}
+
+test "auto-learn store repeated undo redo restores exact promotion state" {
+    provide { std.sys.Host } {
+        let st = al_settings()
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k, true)
+        al_promote_commit(mut k)
+        assert k.autolearn.promotions == 1
+
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "zxq helllo"
+        assert !k.learned_words.contains_str("zxq")
+        assert k.en_dict.lookup("zxq") is .None
+        assert k.autolearn.promotions == 0
+        match kb.keyboard.autolearn_lookup(k, "zxq") {
+            .Some(v) => {
+                assert v.count == 2
+                assert v.accepts == 0
+            }
+            .None => assert false,
+        }
+
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "zxq hello "
+        assert k.learned_words.contains_str("zxq")
+        assert k.en_dict.lookup("zxq") is .Some
+        assert k.autolearn.promotions == 1
+        assert kb.keyboard.autolearn_lookup(k, "zxq") is .None
+
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "zxq helllo"
+        assert !k.learned_words.contains_str("zxq")
+        assert k.en_dict.lookup("zxq") is .None
+        assert k.autolearn.promotions == 0
+        assert kb.keyboard.autolearn_lookup(k, "zxq") is .Some(_)
+
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "zxq hello "
+        assert k.learned_words.contains_str("zxq")
+        assert k.autolearn.promotions == 1
+    }
+}
+
+test "auto-learn store block forget clear and manual add never resurrect evidence through history" {
+    provide { std.sys.Host } {
+        let st = al_settings()
+
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k, true)
+        al_promote_commit(mut k)
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.autolearn_lookup(k, "zxq") is .Some(_)
+        kb.keyboard.block_word(mut k, "zxq")
+        assert k.autolearn.entries.len() == 0
+        assert kb.keyboard.unblock_word(mut k, "zxq")
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "zxq hello "
+        assert !k.learned_words.contains_str("zxq")
+        assert k.en_dict.lookup("zxq") is .None
+        assert kb.keyboard.autolearn_lookup(k, "zxq") is .None
+
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k2, true)
+        al_promote_commit(mut k2)
+        assert kb.keyboard.undo(mut k2)
+        assert kb.keyboard.autolearn_lookup(k2, "zxq") is .Some(_)
+        let _ = kb.keyboard.clear_learned_words(mut k2)
+        assert k2.autolearn.entries.len() == 0
+        assert kb.keyboard.redo(mut k2)
+        assert kb.keyboard.text_of(k2) == "zxq hello "
+        assert !k2.learned_words.contains_str("zxq")
+        assert k2.en_dict.lookup("zxq") is .None
+        assert kb.keyboard.autolearn_lookup(k2, "zxq") is .None
+        assert kb.keyboard.undo(mut k2)
+        assert kb.keyboard.text_of(k2) == "zxq helllo"
+        assert k2.autolearn.entries.len() == 0
+
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k3, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k3, true)
+        al_promote_commit(mut k3)
+        assert kb.keyboard.undo(mut k3)
+        let _ = kb.keyboard.remove_learned_word(mut k3, "zxq")
+        assert k3.autolearn.entries.len() == 0
+        assert kb.keyboard.redo(mut k3)
+        assert kb.keyboard.text_of(k3) == "zxq hello "
+        assert !k3.learned_words.contains_str("zxq")
+        assert k3.en_dict.lookup("zxq") is .None
+
+        let k4 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k4, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k4, true)
+        al_promote_commit(mut k4)
+        kb.keyboard.add_user_word(mut k4, "zxq")
+        assert k4.user_words.contains_str("zxq")
+        assert !k4.learned_words.contains_str("zxq")
+        match k4.en_dict.lookup("zxq") {
+            .Some(id) => assert k4.en_dict.entry_count(id) == kb.dictionary.USER_MANUAL_WEIGHT,
+            .None => assert false,
+        }
+        assert kb.keyboard.undo(mut k4)
+        assert kb.keyboard.text_of(k4) == "zxq helllo"
+        assert k4.user_words.contains_str("zxq")
+        assert !k4.learned_words.contains_str("zxq")
+        match k4.en_dict.lookup("zxq") {
+            .Some(id) => assert k4.en_dict.entry_count(id) == kb.dictionary.USER_MANUAL_WEIGHT,
+            .None => assert false,
+        }
+        assert k4.autolearn.entries.len() == 0
+    }
+}
+
+test "auto-learn store import clears evidence and state load purges blocked dictionary words" {
+    provide { std.sys.Host } {
+        let st = al_settings()
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k, true)
+        assert kb.keyboard.record_autolearn_evidence(mut k, "zxq", "unit") == .Buffered
+        assert kb.transfer.import_text(mut k, "zxq\n") == 1
+        assert kb.keyboard.autolearn_lookup(k, "zxq") is .None
+        assert k.user_words.contains_str("zxq")
+        assert k.en_dict.lookup("zxq") is .Some
+
+        assert kb.keyboard.record_autolearn_evidence(mut k, "qwf", "unit") == .Buffered
+        let fmt = kb.transfer.FORMAT
+        let auto = "{\"format\":\"${fmt}\",\"version\":1,\"manual\":[],\"automatic\":[\"qwf\"]}"
+        assert kb.transfer.import_text(mut k, auto) == 1
+        assert kb.keyboard.autolearn_lookup(k, "qwf") is .None
+        assert k.learned_words.contains_str("qwf")
+        assert k.en_dict.lookup("qwf") is .Some
+
+        assert kb.keyboard.record_autolearn_evidence(mut k, "zzq", "unit") == .Buffered
+        let state = "betterkb-state\t1\nblocked\tzzq\nlearned_word\tzzq\nen_user\tzzq\t8000\t\nuser_word\tzzq\n"
+        assert kb.persist.apply(mut k, state)
+        assert k.blocked.is_blocked("zzq")
+        assert !k.learned_words.contains_str("zzq")
+        assert !k.user_words.contains_str("zzq")
+        assert k.en_dict.lookup("zzq") is .None
+        assert k.autolearn.entries.len() == 0
+        assert kb.keyboard.unblock_word(mut k, "zzq")
+        assert !k.learned_words.contains_str("zzq")
+        assert !k.user_words.contains_str("zzq")
+        assert k.en_dict.lookup("zzq") is .None
+    }
+}
+
+test "auto-learn store no-learning and disabled settings keep history rollback silent" {
+    provide { std.sys.Host } {
+        let st = al_settings()
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k, true)
+        al_promote_commit(mut k)
+        kb.keyboard.set_input(mut k, 1, 0, 16777216)
+        assert !k.allows_learning
+        assert k.autolearn.entries.len() == 0
+        assert kb.keyboard.undo(mut k)
+        assert kb.keyboard.text_of(k) == "zxq helllo"
+        assert k.autolearn.entries.len() == 0
+        assert kb.keyboard.autolearn_lookup(k, "zxq") is .None
+        assert k.learned_words.contains_str("zxq")
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "zxq hello "
+        assert k.autolearn.entries.len() == 0
+        assert kb.keyboard.autolearn_lookup(k, "zxq") is .None
+        assert k.learned_words.contains_str("zxq")
+
+        let k2 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k2, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k2, true)
+        al_promote_commit(mut k2)
+        assert kb.keyboard.set_setting(mut k2, "auto_learn", false)
+        assert kb.keyboard.undo(mut k2)
+        assert kb.keyboard.text_of(k2) == "zxq helllo"
+        assert k2.autolearn.entries.len() == 0
+        assert kb.keyboard.redo(mut k2)
+        assert kb.keyboard.text_of(k2) == "zxq hello "
+        assert k2.autolearn.entries.len() == 0
+        assert kb.keyboard.autolearn_lookup(k2, "zxq") is .None
+        assert k2.learned_words.contains_str("zxq")
+
+        let k3 = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k3, .En)
+        kb.keyboard.set_autolearn_store_enabled(mut k3, true)
+        al_promote_commit(mut k3)
+        kb.keyboard.set_autolearn_store_enabled(mut k3, false)
+        assert !kb.keyboard.autolearn_store_on(k3)
+        assert kb.keyboard.undo(mut k3)
+        assert kb.keyboard.text_of(k3) == "zxq helllo"
+        assert k3.autolearn.entries.len() == 0
+        assert kb.keyboard.redo(mut k3)
+        assert kb.keyboard.text_of(k3) == "zxq hello "
+        assert k3.autolearn.entries.len() == 0
+        assert kb.keyboard.autolearn_lookup(k3, "zxq") is .None
+        assert k3.learned_words.contains_str("zxq")
+    }
+}
+
+test "auto-learn store stale evidence expires at max decay shift" {
+    provide { std.sys.Host } {
+        let st = al_settings()
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.enable_log(mut k, .Debug, 8192)
+        kb.keyboard.set_autolearn_store_enabled(mut k, true)
+        assert kb.keyboard.record_autolearn_acceptance(mut k, "zxq", "unit") == .Buffered
+        let last_tick: u64 = 0
+        match kb.keyboard.autolearn_lookup(k, "zxq") {
+            .Some(v) => {
+                assert v.count == 2
+                assert v.accepts == 1
+                last_tick = v.last_tick
+            }
+            .None => assert false,
+        }
+        k.autolearn.tick = last_tick + 64u64
+        let _ = k.log.drain_text()
+        assert kb.keyboard.record_autolearn_evidence(mut k, "zxq", "unit") == .Buffered
+        match kb.keyboard.autolearn_lookup(k, "zxq") {
+            .Some(v) => {
+                assert v.count == 1
+                assert v.accepts == 0
+            }
+            .None => assert false,
+        }
+        assert !k.learned_words.contains_str("zxq")
+        let log = k.log.drain_text()
+        assert log.contains("action=\"decay\"")
+        assert log.contains("reason=\"stale_evidence\"")
+        assert k.log.metrics_snapshot().contains("metric name=autolearn.decay count=1")
     }
 }

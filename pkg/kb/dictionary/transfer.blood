@@ -190,6 +190,7 @@ pub fn import_text(mut k: kb.keyboard.Keyboard, text: str) -> u64 {
         if lc.is_empty() {
             continue
         }
+        kb.keyboard.observe_autolearn_manual_learn(mut k, lc.clone(), "dictionary_import")
         let exists = match k.lang {
             .Ru => k.ru_dict.contains(lc),
             .En => k.en_dict.contains(lc),
@@ -213,6 +214,7 @@ pub fn import_text(mut k: kb.keyboard.Keyboard, text: str) -> u64 {
         if lc.is_empty() {
             continue
         }
+        kb.keyboard.forget_autolearn_word(mut k, lc.clone(), "import", "dictionary_import")
         let exists = match k.lang {
             .Ru => k.ru_dict.contains(lc),
             .En => k.en_dict.contains(lc),
