@@ -63,7 +63,7 @@ priv fn canonical_single_token(lang: str, word: str) -> bool {
 /// Multi-token or empty input returns None.
 pub fn canonical_candidate(lang: str, word: str) -> Option<str> {
     if canonical_single_token(lang, word) {
-        return .Some(word)
+        return .Some(word.clone())
     }
     let segs = tokenize_line_tokens(word)
     let found = false
