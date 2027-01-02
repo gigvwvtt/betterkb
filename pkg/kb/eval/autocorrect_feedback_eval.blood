@@ -242,7 +242,7 @@ fn feedback_replay_accept(mut k: kb.keyboard.Keyboard, c: FeedbackReplayCase, mo
             neighbor: false
             split: false
         }
-        let sc = kb.keyboard.unified_score_candidate(k, empty_unified_score_context(), typed, cand)
+        let sc = kb.keyboard.unified_score_candidate(k, kb.keyboard.empty_unified_score_context(), typed, cand)
         if sc.feedback_term <= 0.0 {
             return false
         }
