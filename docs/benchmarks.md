@@ -45,7 +45,7 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `tap_typing_eager_candidates` | ввод `привет` с обновлением после каждого тапа | 100 |
 | `candidate_refresh` | обновление кандидатов для `прив` | 30 |
 | `autocorrect_veerom` | `commit_current_word` для `веером` | 50 |
-| `autocorrect_pool_veerom` | `commit_current_word` для `веером` с opt-in bounded candidate pool (`Keyboard.autocorrect_pool=true`); отчёт `allocs`, `heap_bytes` и `rss_bytes` для сравнения с `autocorrect_veerom` | 20 |
+| `autocorrect_pool_deep_scan` | `commit_current_word` для `можегь` с opt-in bounded candidate pool (`Keyboard.autocorrect_pool=true`); отчёт `allocs`, `heap_bytes` и `rss_bytes` для сравнения с `autocorrect_deep_scan` | 20 |
 | `swipe_rabota`, `swipe_privet`, `swipe_mama`, `swipe_papa` | идеальная траектория, декодирование и ранжирование | по 10 |
 | `swipe_match_rabota` | только matcher на идеальной траектории `работа` | 10 |
 | `next_word_prediction` | обновление next-word кандидатов после `я ` | 30 |
@@ -71,7 +71,7 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 `eval external --autocorrect-scoring legacy|unified --autocorrect-pool legacy|pool`
 пишут `autocorrect_pool_timing ... eval_external_ms=`, `ext_candidate_pool_eval`
 и `ext_candidate_audit` counts в `autocorrect-pool-eval.log` и job summary.
-`betterkb bench` даёт `autocorrect_veerom` против `autocorrect_pool_veerom`
+`betterkb bench` даёт `autocorrect_deep_scan` против `autocorrect_pool_deep_scan`
 для latency/allocs; значения являются report-only снимком текущего CI run,
 а не постоянным порогом. Default path остаётся legacy, пока paired CI не
 показывает recall gain без роста wrong exposure или latency.
