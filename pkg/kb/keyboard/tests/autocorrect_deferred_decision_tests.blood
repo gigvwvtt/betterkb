@@ -193,5 +193,57 @@ test "deferred post-candidate morphology rejection logs actual winner stage" {
         let metrics = k.log.metrics_snapshot()
         assert metrics.contains("metric name=autocorrect.gate.deferred.winner_split")
         assert !metrics.contains("metric name=autocorrect.gate.deferred.winner_tier1")
+        assert metrics.contains("metric name=autocorrect.morph.call.early count=1")
+        assert !metrics.contains("metric name=autocorrect.morph.call.deferred")
+    }
+}
+
+test "deferred deep trigger follows shallow edit threshold on tier1 candidates" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", dd_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        k.ru_dict = kb.dictionary.load_text(.Ru, "котт 100000\nкот 1000\n")
+        k.autocorrect_deferred_decision = true
+        kb.keyboard.enable_log(mut k, .Debug, 32768)
+        k.editor.set_text("коттт")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=availability")
+        assert log.contains("deep_attempted=false")
+        assert log.contains("deep_skip=\"not_needed\"")
+        assert !log.contains("ev=deep_search")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.gate.deep.skipped_not_needed count=1")
+
+        let k2 = kb.keyboard.load("fixtures/mini", dd_settings())?
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.set_incognito(mut k2, true)
+        k2.ru_dict = kb.dictionary.load_text(.Ru, "кот 100000\n")
+        k2.autocorrect_deferred_decision = true
+        kb.keyboard.enable_log(mut k2, .Debug, 32768)
+        k2.editor.set_text("коттт")
+        let _ = kb.keyboard.commit_current_word(mut k2)
+        let log2 = k2.log.drain_text()
+        assert log2.contains("src=autocorrect ev=availability")
+        assert log2.contains("deep_attempted=true")
+        assert log2.contains("deep_skip=\"attempted\"")
+        assert log2.contains("src=autocorrect ev=deep_search")
+        assert log2.contains("trigger=\"multi_edit_deep_scan\"")
+        assert log2.contains("enabled=true")
+        assert k2.log.metrics_snapshot().contains("metric name=autocorrect.feature.deep_scan.enabled")
+
+        let near = dd_cand("котт", "котт", 6, 0.9, 0.9, 1000)
+        let far = dd_cand("кот", "кот", 12, 0.9, 0.9, 1000)
+        assert deferred_min_edits("коттт", [near.clone()]) == 1
+        assert deferred_min_edits("коттт", [far.clone()]) == 2
+        assert deferred_min_edits("коттт", [near.clone(), far.clone()]) == 1
+        assert deep_trigger_name(k, true, 1) == ""
+        assert deep_trigger_name(k, true, 2) == "multi_edit_deep_scan"
+        assert deep_trigger_name(k, false, 0) == ""
+        k.experiment.deep_scan_trigger = true
+        assert deep_trigger_name(k, false, 0) == "no_shallow_candidate"
+        assert deep_trigger_name(k, true, 1) == ""
+        assert deep_trigger_name(k, true, 2) == "multi_edit_deep_scan"
     }
 }

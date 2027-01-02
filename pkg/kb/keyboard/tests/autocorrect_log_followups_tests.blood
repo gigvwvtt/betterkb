@@ -57,6 +57,39 @@ fn lf_install_context_model(mut k: Keyboard) {
     }
 }
 
+fn lf_context_filler_word(i: u64) -> str {
+    let parts: Vec<str> = []
+    let mut_n = i
+    let p: u64 = 0
+    while p < 8 {
+        let d = mut_n % 4
+        mut_n = mut_n / 4
+        if d == 0 {
+            parts.push("а")
+        } else if d == 1 {
+            parts.push("б")
+        } else if d == 2 {
+            parts.push("в")
+        } else {
+            parts.push("г")
+        }
+        p += 1
+    }
+    std.text.join(parts, "")
+}
+
+fn lf_context_dict_text() -> str {
+    let lines: Vec<str> = []
+    lines.push("мы 1000000")
+    lines.push("ты 100000")
+    let i: u64 = 0
+    while i < 18 {
+        lines.push("${lf_context_filler_word(i)} 50")
+        i += 1
+    }
+    std.text.join(lines, "\n")
+}
+
 test "short length edit guard keeps multi-edit short OOV tokens" {
     assert short_length_edit_guard("блять", "быть", false) == .ShortLengthEdit
     assert keep_reason_name(.ShortLengthEdit) == "short_length_edit"
@@ -193,6 +226,32 @@ test "logged follow-up иы uses next-word context only when supported" {
         assert !log2.contains("ev=context_resolution")
         assert log2.contains("accepted=false")
         assert log2.contains("gate=\"rival_margin\"")
+    }
+}
+
+test "legacy final context swap attributes accepted decision" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", lf_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        lf_install_context_model(mut k)
+        k.ru_dict = kb.dictionary.load_text(.Ru, lf_context_dict_text())
+        kb.keyboard.enable_log(mut k, .Debug, 16384)
+        k.editor.set_text("я иы")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "я ты"
+        let log = k.log.drain_text()
+        assert log.contains("src=row_rules ev=decision")
+        assert log.contains("rule=\"context-choice\"")
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("accepted=true")
+        assert log.contains("gate=\"context_resolved\"")
+        assert log.contains("pipeline=\"ranking\"")
+        assert log.contains("stage=\"context_resolved\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.gate.final.context_resolved count=1")
+        assert !metrics.contains("metric name=autocorrect.gate.final.fuzzy count=1")
     }
 }
 

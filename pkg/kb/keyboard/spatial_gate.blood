@@ -252,7 +252,7 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
     let habits_enabled = k.settings.noise_habits
     if !k.spatial_gate_enabled || !k.experiment.guard_spatial || k.word_tap_x.is_empty() || k.word_tap_y.is_empty() {
         return SpatialGateEval {
-            active: active
+            active: false
             samples: samples
             bias_x: off.0
             bias_y: off.1

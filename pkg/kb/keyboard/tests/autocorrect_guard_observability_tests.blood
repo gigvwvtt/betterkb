@@ -334,6 +334,47 @@ test "autocorrect spatial gate block emits bounded rule attribution" {
     }
 }
 
+test "autocorrect spatial gate inactive branches report active false" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", go_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        let bias = new_tap_bias()
+        let i: u64 = 0
+        while i < TAP_BIAS_MIN_SAMPLES {
+            let _ = tap_bias_observe(mut bias, 0.25, 0.0)
+            i += 1
+        }
+        assert tap_bias_active(bias)
+        k.tap_bias = bias
+        go_type_offsets(mut k, "helllo", 0.60, 0.0)
+
+        k.spatial_gate_enabled = false
+        let off = spatial_gate_eval(k, "helllo")
+        assert !off.active
+        assert off.samples == TAP_BIAS_MIN_SAMPLES
+        assert off.raw_dist2 == -1.0 && off.dist2 == -1.0
+        assert off.raw_allowed && off.allowed
+        assert spatial_gate_allows(k, "helllo")
+
+        k.spatial_gate_enabled = true
+        let on = spatial_gate_eval(k, "helllo")
+        assert on.active
+        assert on.samples == TAP_BIAS_MIN_SAMPLES
+        assert on.raw_dist2 >= 0.0 && on.dist2 >= 0.0
+        assert on.bias_x > 0.0
+
+        k.word_tap_x.clear()
+        k.word_tap_y.clear()
+        let empty = spatial_gate_eval(k, "helllo")
+        assert !empty.active
+        assert empty.samples == TAP_BIAS_MIN_SAMPLES
+        assert empty.raw_dist2 == -1.0 && empty.dist2 == -1.0
+        assert empty.raw_allowed && empty.allowed
+        assert spatial_gate_allows(k, "helllo")
+    }
+}
+
 test "autocorrect gate observability stays silent when debug logging is off" {
     provide { std.sys.Host } {
         let off = kb.keyboard.load("fixtures/mini", go_settings())?

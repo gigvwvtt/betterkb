@@ -100,6 +100,9 @@ test "deep scan flag toggles multi-edit recall and logs feature state" {
         assert on_log.contains("feature=\"deep_scan\"")
         assert on_log.contains("enabled=true")
         assert on_log.contains("gate=\"multi_edit_deep_scan\"")
+        assert on_log.contains("src=autocorrect ev=availability")
+        assert on_log.contains("deep_attempted=true")
+        assert on_log.contains("deep_skip=\"attempted\"")
         assert k.log.metrics_snapshot().contains("metric name=autocorrect.feature.deep_scan.enabled")
 
         let k2 = kb.keyboard.load("data/public", feature_test_settings())?
@@ -115,7 +118,13 @@ test "deep scan flag toggles multi-edit recall and logs feature state" {
         assert off_log.contains("feature=\"deep_scan\"")
         assert off_log.contains("enabled=false")
         assert off_log.contains("gate=\"feature_disabled\"")
-        assert k2.log.metrics_snapshot().contains("metric name=autocorrect.feature.deep_scan.disabled")
+        assert off_log.contains("src=autocorrect ev=availability")
+        assert off_log.contains("deep_attempted=false")
+        assert off_log.contains("deep_skip=\"feature_disabled\"")
+        assert !off_log.contains("deep_attempted=true")
+        let off_metrics = k2.log.metrics_snapshot()
+        assert off_metrics.contains("metric name=autocorrect.feature.deep_scan.disabled")
+        assert off_metrics.contains("metric name=autocorrect.gate.deep.skipped_feature_disabled count=1")
     }
 }
 

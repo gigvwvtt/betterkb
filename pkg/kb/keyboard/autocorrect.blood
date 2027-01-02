@@ -863,6 +863,19 @@ fn log_commit_scan_cap(mut k: Keyboard) {
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "commit_scan", fields);
 }
 
+fn deep_trigger_name(k: Keyboard, has_shallow: bool, shallow_edits: u64) -> str {
+    if k.experiment.deep_scan_trigger && !has_shallow {
+        return "no_shallow_candidate"
+    }
+    if shallow_edits >= 2 {
+        return "multi_edit_deep_scan"
+    }
+    ""
+}
+
+// Shared with the deferred path: staged passes whether the tier-1 pick
+// accepted a winner; deferred has not picked yet and passes whether tier-1
+// generated any candidate plus the minimum shallow edit count across them.
 fn deep_on_empty_skip_reason(k: Keyboard, pool_used: bool, tier1_hits: u64, wlen: u64, deep_attempted: bool) -> str {
     if !k.autocorrect_deep_on_empty {
         return "off"
@@ -878,6 +891,9 @@ fn deep_on_empty_skip_reason(k: Keyboard, pool_used: bool, tier1_hits: u64, wlen
     }
     if wlen < AUTOCORRECT_DEEP_ON_EMPTY_MIN_LEN {
         return "len_below_min"
+    }
+    if !autocorrect_feature_enabled(k.tuning.features, .DeepScan) {
+        return "feature_disabled"
     }
     "eligible"
 }
@@ -1277,7 +1293,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let typed = typed_word(k, lc)
     let pool_used = k.autocorrect_pool
     if k.autocorrect_deferred_decision && !pool_used {
-        return commit_unknown_word_deferred(mut k, start, end, word, lc, wlen, context_before, uctx)
+        return commit_unknown_word_deferred(mut k, start, end, word, lc, wlen, context_before, uctx, morph)
     }
     let mut_pool_size: u64 = 0
     let mut_pool_cap_hit = false
@@ -1347,14 +1363,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         .None => 0,
     }
     let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
-    let trigger_empty = k.experiment.deep_scan_trigger && mut_best is .None
-    let deep_trigger = if trigger_empty {
-        "no_shallow_candidate"
-    } else if shallow_edits >= 2 {
-        "multi_edit_deep_scan"
-    } else {
-        ""
-    }
+    let deep_trigger = deep_trigger_name(k, mut_best is .Some(_), shallow_edits)
     if pool_used {
         deep_skip = "pool"
     } else if deep_trigger == "" {
@@ -1368,8 +1377,8 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         gate_record_metric(mut k, "deep", "skipped_${deep_skip}")
     }
     if !pool_used && deep_trigger != "" {
-        deep_attempted = true
         if deep_enabled {
+            deep_attempted = true
             let deep = autocorrect_tier1_deep(mut k, lc)
             deep_hits = deep.len()
             let pd = pick_correction(mut k, typed, lc, deep, false, log_on, context_before, .Proximity, "deep", uctx)
@@ -1719,6 +1728,9 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
                             }
                             j += 1
                         }
+                        if mut_chosen.lc != best.lc {
+                            mut_context_resolved = true
+                        }
                     }
                 }
             }
@@ -1928,11 +1940,10 @@ fn log_deferred_decision(mut k: Keyboard, typed: str, scoring: str, tier1_hits: 
     kb.logging.Log.metrics_observe(mut k.log, "autocorrect.deferred_merged_candidates", merged_candidates)
 }
 
-fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, wlen: u64, context_before: str, uctx: UnifiedScoreContext) -> bool {
+fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, wlen: u64, context_before: str, uctx: UnifiedScoreContext, morph: kb.morphology.Guard) -> bool {
     let maxd1 = autocorrect_max_dist(wlen)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
     let typed = typed_word(k, lc)
-    let morph = morphology_guard_logged(mut k, lc, "deferred")
     let tier1: Vec<CorrectCandidate> = []
     if k.experiment.commit_scan_cap {
         tier1 = autocorrect_tier1_commit(mut k, lc)
@@ -1942,12 +1953,12 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
     }
     let tier1_hits = tier1.len()
     let shallow_edits = deferred_min_edits(typed.lc, tier1.clone())
-    let deep_trigger_empty = k.experiment.deep_scan_trigger && tier1_hits == 0
+    let deep_trigger = deep_trigger_name(k, tier1_hits > 0, shallow_edits)
     let deep_attempted = false
-    let deep_skip = if !autocorrect_feature_enabled(k.tuning.features, .DeepScan) {
-        "feature_disabled"
-    } else if !deep_trigger_empty && shallow_edits < 2 {
+    let deep_skip = if deep_trigger.is_empty() {
         "not_needed"
+    } else if !autocorrect_feature_enabled(k.tuning.features, .DeepScan) {
+        "feature_disabled"
     } else {
         "attempted"
     }
