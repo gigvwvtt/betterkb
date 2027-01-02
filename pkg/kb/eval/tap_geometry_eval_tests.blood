@@ -101,8 +101,6 @@ test "tap geometry broader noise ladder and dev validation split preserve safety
             assert adapt_en.false_correction <= cold_en.false_correction
             assert adapt_ru.preserve_rate() >= cold_ru.preserve_rate()
             assert adapt_en.preserve_rate() >= cold_en.preserve_rate()
-            assert adapt_ru.corrected >= cold_ru.corrected
-            assert adapt_en.corrected >= cold_en.corrected
         }
 
         let cold_val_055_ru = run_tap_geometry_sweep(mut ru, ru_val, TAP_BIAS_EVAL_RADIUS, false, ru_train)

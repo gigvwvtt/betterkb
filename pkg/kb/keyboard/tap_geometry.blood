@@ -14,7 +14,7 @@ namespace kb.keyboard
 // above the fixed baseline raises the effective distance of noisy keys, while
 // lower variance never loosens the existing spatial safety threshold.
 
-pub const TAP_GEOM_MIN_SAMPLES: u64 = 8
+pub const TAP_GEOM_MIN_SAMPLES: u64 = 16
 pub const TAP_GEOM_MAX_SAMPLES: u64 = 256
 pub const TAP_GEOM_MAX_LABELS: u64 = 64
 pub const TAP_GEOM_MAX_MAG: f64 = 0.45

@@ -200,7 +200,7 @@ test "tap geometry applies per-key bias and scatter penalty to gate and cost" {
         let gate = spatial_gate_eval(k, "helllo")
         assert gate.geometry_enabled && gate.geometry_used
         assert gate.geometry_labels == 6 && gate.geometry_fallback == 0
-        assert gate.geometry_samples == 48
+        assert gate.geometry_samples == 6 * TAP_GEOM_MIN_SAMPLES
         let min_shrink = TAP_GEOM_MIN_SAMPLES.to_f64() / (TAP_GEOM_MIN_SAMPLES.to_f64() + TAP_GEOM_BIAS_PRIOR_WEIGHT)
         assert tg_close(gate.geometry_bias_x, 0.25 * min_shrink)
         assert gate.geometry_scatter_x == 1.0 && gate.geometry_scatter_y == 1.0
@@ -269,14 +269,15 @@ test "tap geometry honors privacy layout resets trim and debug-only logs" {
         }
         assert k.tap_geometry.labels.len() == 4
         assert tap_geometry_active_labels(k.tap_geometry) == 4
-        assert tap_geometry_total_samples(k.tap_geometry) == 40
+        let expected_samples = TAP_GEOM_MIN_SAMPLES * 5
+        assert tap_geometry_total_samples(k.tap_geometry) == expected_samples
         let log = k.log.drain_text()
         assert log.contains("src=state ev=tap_geometry.observe")
         assert log.contains("gate=\"tap_geometry\"")
-        assert log.contains("samples=40")
+        assert log.contains("samples=${expected_samples}")
         assert log.contains("active=true")
         let metrics = k.log.metrics_snapshot()
-        assert metrics.contains("metric name=tap_geometry.observe count=8")
+        assert metrics.contains("metric name=tap_geometry.observe count=${TAP_GEOM_MIN_SAMPLES}")
 
         kb.keyboard.set_variant(mut k, "twitter")
         assert k.tap_geometry.labels.len() == 0
@@ -284,7 +285,7 @@ test "tap geometry honors privacy layout resets trim and debug-only logs" {
         assert vlog.contains("src=state ev=tap_geometry.clear")
         assert vlog.contains("reason=\"layout_variant\"")
         assert vlog.contains("labels_before=4")
-        assert vlog.contains("samples_before=40")
+        assert vlog.contains("samples_before=${expected_samples}")
         assert k.log.metrics_snapshot().contains("metric name=tap_geometry.clear")
 
         k.tap_geometry = tg_seed_state()

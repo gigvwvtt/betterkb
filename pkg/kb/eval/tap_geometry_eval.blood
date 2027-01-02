@@ -183,6 +183,7 @@ pub fn tap_geometry_mode_specs() -> Vec<TapGeometryModeSpec> {
 pub fn train_tap_geometry_eval_mode(mut k: kb.keyboard.Keyboard, lang: str, train_radius: f64, bias_mode: u64) -> TapGeometryTraining {
     k.tap_bias = kb.keyboard.new_tap_bias()
     k.tap_geometry_enabled = false
+    k.allows_learning = true
     let fresh = kb.keyboard.new_tap_geometry()
     k.tap_geometry = fresh
     k.spatial_cache = .None
