@@ -728,6 +728,8 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
         kb.logging.Log.metrics_observe(mut k.log, "context_lm.model_bytes", bytes)
         kb.logging.Log.metrics_observe(mut k.log, "context_lm.retained_bytes", mem.total_bytes)
         kb.logging.Log.metrics_observe(mut k.log, "context_lm.source_bytes", mem.source_bytes)
+        kb.logging.Log.metrics_observe(mut k.log, "context_lm.class_bytes", mem.class_bytes)
+        kb.logging.Log.metrics_observe(mut k.log, "context_lm.table_bytes", mem.table_bytes)
     }
     if want_debug {
         let retained = if loaded { mem.total_bytes } else { 0u64 }

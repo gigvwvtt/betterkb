@@ -1092,7 +1092,7 @@ priv fn rt_prepared_parity(m: BkLmModel, version: u64) -> bool {
         let wi: u64 = SPECIAL_COUNT
         while wi < full.words.len() {
             let key = full.words[wi].clone()
-            let cid = .Some(wi.to_u32())
+            let cid: Option<u32> = .Some(wi.to_u32())
             let by_key = rm.score_canonical(p2, p1, key.clone())
             let by_prep = score_prepared(rm.model, prep, rm.lang, key.clone(), cid)
             let via_model = rm.score_prepared_context(prep, key.clone(), cid)
