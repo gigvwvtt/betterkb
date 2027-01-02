@@ -772,13 +772,13 @@ test "bkd2 rejects corrupted truncated and malformed columns" {
     let bad_flags = bytes.clone()
     let flags_lo = bad_flags[6]
     bad_flags[6] = flags_lo | 32u8
-    let bad_flags = pack_reseal_bytes(mut bad_flags)
+    let bad_flags = pack_reseal_bytes(bad_flags)
     assert load_pack_bytes_checked(move bad_flags, .Ru).status == "unsupported_flags"
 
     let no_delta = bytes.clone()
     let flags_lo2 = no_delta[6]
     no_delta[6] = flags_lo2 - 8u8
-    let no_delta = pack_reseal_bytes(mut no_delta)
+    let no_delta = pack_reseal_bytes(no_delta)
     assert load_pack_bytes_checked(move no_delta, .Ru).status == "unsupported_flags"
 
     let bad_crc = bytes.clone()
@@ -794,13 +794,13 @@ test "bkd2 rejects corrupted truncated and malformed columns" {
     let bad_ids = bytes.clone()
     let bounds = pack_section_bounds(bad_ids.clone(), PK_SPATIAL_IDS)
     bad_ids.put_u32_le(bounds.0 + 4u64, 99u32)
-    let bad_ids = pack_reseal_bytes(mut bad_ids)
+    let bad_ids = pack_reseal_bytes(bad_ids)
     assert load_pack_bytes_checked(move bad_ids, .Ru).status == "malformed"
 
     let bad_codes = bytes.clone()
     let cb = pack_section_bounds(bad_codes.clone(), PK_CODES)
     let count = std.bytes.load_u32_le(bad_codes.view_of(), cb.0).to_u64()
     bad_codes.put_u32_le(cb.0, (count + 1u64).to_u32())
-    let bad_codes = pack_reseal_bytes(mut bad_codes)
+    let bad_codes = pack_reseal_bytes(bad_codes)
     assert load_pack_bytes_checked(move bad_codes, .Ru).status == "malformed"
 }
