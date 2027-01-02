@@ -3968,7 +3968,7 @@ pub fn ext_scoring_variant_params_line(mode: str, variant: str) -> str {
     let out = "autocorrect_scoring_variant_params mode=${mode} variant=${variant}"
     out.push(" context_mode=${kb.keyboard.unified_context_mode_name(p.context_mode)}")
     out.push(" ctx_weight=${kb.log_analysis.fmt_fixed(p.ctx_weight, 4)}")
-    out.push(" ctx_prob_floor=${kb.log_analysis.fmt_fixed(p.ctx_prob_floor, 6)}")
+    out.push(" ctx_prob_floor=${kb.log_analysis.fmt_fixed(p.ctx_prob_floor, 9)}")
     out.push(" spatial_mode=${kb.keyboard.unified_spatial_mode_name(p.spatial_mode)}")
     out.push(" spatial_weight=${kb.log_analysis.fmt_fixed(p.spatial_weight, 4)}")
     out.push(" rival_margin_base=${kb.log_analysis.fmt_fixed(p.rival_margin_base, 4)}")

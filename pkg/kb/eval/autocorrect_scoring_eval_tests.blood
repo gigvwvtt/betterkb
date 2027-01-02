@@ -81,6 +81,7 @@ test "unified scoring typo eval emits counts-only attribution and legacy stays s
         let lift_mid_line = ext_scoring_variant_params_line("unified", "lift_s050")
         assert lift_mid_line.contains("context_mode=lift")
         assert lift_mid_line.contains("spatial_weight=0.5000")
+        assert lift_mid_line.contains("ctx_prob_floor=0.000000001")
         let unified_lines = ext_typo_report_lines("inline.tsv", unified)
         assert unified_lines.contains("ext_scoring_diag scope=isolated")
         assert unified_lines.contains("lang=ru family=spelling")
