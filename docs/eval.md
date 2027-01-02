@@ -31,7 +31,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
 | `autocorrect_feedback_eval.blood` | Report-only deterministic replay for opt-in correction feedback: revert suppresses a repeat, accepted evidence boosts the next use, incognito and no-learning fields write nothing, decay/LRU bounds, and empty-feedback legacy/unified parity. Reads `pkg/kb/eval/fixtures/feedback_replay.tsv` and prints stable `autocorrect_feedback_eval key=value` lines. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences and clean-room protected negatives: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences, clean-room protected negatives and expanded context/hard-negative fixtures: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval plus committed v2 context typo fixture parser/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`, `ext_context_v2_split`, `ext_negative_eval`, `ext_negative_summary`, `ext_hard_negative_eval`, `ext_hard_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -47,6 +47,14 @@ Fixtures live in `pkg/kb/eval/fixtures/`:
 - `external/ru_spelling.tsv` (442 RuSpellGold derived word pairs)
 - `external/tatoeba_ru_heldout.tsv`, `external/tatoeba_en_heldout.tsv`
   (500 held-out sentences per language with per-row author attribution)
+- `external/protected_negatives_ru.tsv`, `external/protected_negatives_en.tsv`
+  (425/417 clean-room protected negatives; original files unchanged)
+- `external/context_typo_ru_v2.tsv`, `external/context_typo_en_v2.tsv`
+  (3,760/3,901 expanded deterministic context typo and negative rows with
+  per-row author and dev/val/test split metadata)
+- `external/hard_negatives_ru.tsv`, `external/hard_negatives_en.tsv`
+  (940/940 expanded clean-room hard negatives including `distractor` and
+  `injected` categories, with dev/val/test split metadata)
 - `external/NOTICE.md`, `external/manifest.json`,
   `external/licenses/Apache-2.0.txt`,
   `external/licenses/Tatoeba-CC-BY-2.0-FR.txt`
@@ -128,11 +136,16 @@ The source table is:
 | `ru_spelling.tsv` | RuSpellGold (`2023-05-26`, HF revision `8b6694e45ac9222bc705ee4af9d6367ac083ff5c`) | Apache-2.0 | 442 | Single-token lowercase Cyrillic edits from 1,711 sentence pairs across five domains; deduplicated; `kind=yo` for `е`/`ё`-only pairs (122) and `kind=spelling` otherwise (320); no sentences committed. The dataset card notes source-text copyright remains with original authors/publishers; the caveat is recorded in `NOTICE.md`. |
 | `tatoeba_ru_heldout.tsv` | Tatoeba detailed export snapshot `2026-12-26` | CC BY 2.0 FR | 500 | Rows matching `sentence_hash(text, "betterkb-q6-v1") % 20 == 0`, 4 to 12 tokens, unique text, first 500 in ID order; per-row author preserved. 48 authors. |
 | `tatoeba_en_heldout.tsv` | Tatoeba detailed export snapshot `2026-12-26` | CC BY 2.0 FR | 500 | Same selection rules as RU; 77 authors. |
+| `context_typo_ru_v2.tsv` | Tatoeba held-out snapshot `2026-12-26` | CC BY 2.0 FR | 3,760 | Deterministic `betterkb-context-typo-v2` derivation from 235 eligible held-out sentences: 940 typo rows (`single_key`, `omission`, `transposition`, `two_edit`) and 2,820 negative rows (940 each `untouched`, `injected`, `distractor`); per-row author and split metadata (`dev`/`val`/`test` = 2,144/784/832). |
+| `context_typo_en_v2.tsv` | Tatoeba held-out snapshot `2026-12-26` | CC BY 2.0 FR | 3,901 | Same derivation from 245 eligible sentences: 961 typo rows (226 `transposition` due to deterministic no-change skips) and 2,940 negatives (980 each); splits `dev`/`val`/`test` = 2,456/795/650. |
+| `hard_negatives_ru.tsv` | betterkb clean-room + public AOSP-derived frequency wordlists (`data/public/ru_frequency.txt`, Apache-2.0) | Apache-2.0 | 940 | Expansion of protected negatives: 200 `valid_words`, 120 `inflections`, 40 `names`, 40 `slang`, 40 `abbreviations`, 100 `oov`, 200 `distractor` (valid one-edit neighbors of higher-frequency public words) and 200 `injected` (synthetic one-edit tokens absent from the frequency list). Splits `dev`/`val`/`test` = 567/196/177. |
+| `hard_negatives_en.tsv` | Same public AOSP-derived EN frequency wordlist | Apache-2.0 | 940 | Same categories/counts as RU; splits `dev`/`val`/`test` = 573/174/193. |
 
-Added fixture and license bytes total 132,580 including `NOTICE.md` and
-`manifest.json`; the manifest lists each file's bytes and SHA-256. The tests
-verify manifest hashes/allowlist, parse skip counters and that every Tatoeba
-row belongs to the held-out hash split.
+Added fixture and license bytes total 1,152,753 including `NOTICE.md` and
+`manifest.json`-listed files; the manifest lists each file's bytes and SHA-256.
+The tests verify manifest hashes/allowlist, parse skip counters, every Tatoeba
+row belongs to the held-out hash split, and every expanded context/hard-negative
+row matches its deterministic split metadata.
 
 The command prints deterministic `ext_typo_eval` and `ext_nextword_eval`
 `key=value` lines. No timing or raw input text is printed. Every aggregate
@@ -267,14 +280,27 @@ eligible sentences per language, four typo families `single_key`, `omission`,
 `transposition`, `two_edit` plus four untouched token negatives per sentence),
 by language and family with counts only, deterministic fixture `sha256` and
 `untouched_changed`. It never enters production data, dictionaries, Q6
-training or `data/public/`. Protected negatives in
-`protected_negatives_ru.tsv` and `protected_negatives_en.tsv` (clean-room
-authored categories plus deterministic samples of the public AOSP-derived
-frequency wordlists; 425 RU and 417 EN fixture rows, combined with the existing
-local negatives) emit `ext_negative_eval` per `group`/`split`/`category` with
-`rows`, `kept`, `false_corrections`, Wilson `ci_low`/`ci_high` and
-`rule_of_three_upper`, plus an `ext_negative_summary`. No raw word text appears
-in these lines.
+training or `data/public/`. `ext_context_v2_eval`, `ext_context_v2_family` and
+`ext_context_v2_split` lines report the committed expanded fixture
+(`betterkb-context-typo-v2`, `context_typo_ru_v2.tsv` / `context_typo_en_v2.tsv`):
+same four typo families plus `untouched`, `injected` and `distractor`
+negatives, per-family and per-split counts only, deterministic fixture
+`sha256`, and `negative_changed`. Every row carries deterministic split
+metadata `sentence_hash(lang<TAB>sent_id, "betterkb-eval-split-v1") % 100`
+with `<60` dev, `<80` val, else test; all cases from one sentence share a split
+and `test` must never be used for tuning. `dev` and `val` are the analysis
+splits. Protected negatives in `protected_negatives_ru.tsv` and
+`protected_negatives_en.tsv` (clean-room authored categories plus deterministic
+samples of the public AOSP-derived frequency wordlists; 425 RU and 417 EN
+fixture rows, combined with the existing local negatives) emit
+`ext_negative_eval` per `group`/`split`/`category` with `rows`, `kept`,
+`false_corrections`, Wilson `ci_low`/`ci_high` and `rule_of_three_upper`, plus
+an `ext_negative_summary`. The expanded hard-negative fixtures
+`hard_negatives_ru.tsv` and `hard_negatives_en.tsv` (940 rows each, eight
+categories including `distractor` and `injected`, every row with deterministic
+split metadata) emit `ext_hard_negative_eval` with the same fields and
+`ext_hard_negative_summary`. No raw word or sentence text appears in these
+lines, and the original protected-negative files and hashes are unchanged.
 
 The suite is report-only: tests assert runner success, determinism, parser
 counts and metric bounds, not a quality floor.
@@ -989,14 +1015,16 @@ third-party corpus data for normal PR checks.
   `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`,
   `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`,
   `ext_typo_absent_source_eval`, `ext_context_typo_eval`,
-  `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary`,
+  `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`,
+  `ext_context_v2_split`, `ext_negative_eval`, `ext_negative_summary`,
+  `ext_hard_negative_eval`, `ext_hard_negative_summary`,
   `ext_candidate_audit`, `ext_candidate_pool_eval`,
   `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total`,
   `ext_autocorrect_scoring_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
   metric counts/rates, bootstrap CI fields, deterministic split groups and
   counts-only kept-row gate, stage, candidate-probe, winner-trace,
   morphology-guard, no-candidate target-coverage, absent-target public-source,
-  context-typo and protected-negative attribution; CI writes them to the job
+  context-typo, protected-negative and expanded hard-negative attribution; CI writes them to the job
   summary and `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.

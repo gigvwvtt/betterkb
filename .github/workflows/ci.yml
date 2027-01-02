@@ -157,7 +157,9 @@ jobs:
               ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" > "autocorrect-scoring-${mode}.log"
               end=$(date +%s%N)
               echo "autocorrect_scoring_timing mode=${mode} eval_external_ms=$(((end - start) / 1000000))"
-              grep -E '^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary)' "autocorrect-scoring-${mode}.log" || true
+              grep -E '^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|context_v2_eval|context_v2_family|context_v2_split|negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary|hard_negative_summary)' "autocorrect-scoring-${mode}.log" || true
+              grep -E '^ext_hard_negative_eval lang=(ru|en) group=(all|combined) split=(all|dev|val|test) category=all' "autocorrect-scoring-${mode}.log" || true
+              grep -E '^ext_hard_negative_eval lang=(ru|en) group=category:(valid_words|inflections|names|slang|abbreviations|oov|distractor|injected) split=(all|dev|val) category=(valid_words|inflections|names|slang|abbreviations|oov|distractor|injected)' "autocorrect-scoring-${mode}.log" || true
               for marker in ext_typo_candidate_probe ext_typo_winner_trace; do
                 if grep -q "^${marker}" "autocorrect-scoring-${mode}.log"; then
                   echo "ext_attribution_present mode=${mode} marker=${marker} present=true"
@@ -194,7 +196,9 @@ jobs:
                 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$scoring" --autocorrect-pool "$pool" > "autocorrect-pool-${scoring}-${pool}.log"
                 end=$(date +%s%N)
                 echo "autocorrect_pool_timing scoring=${scoring} pool=${pool} eval_external_ms=$(((end - start) / 1000000))"
-                grep -E '^ext_(autocorrect_scoring_eval|candidate_pool_eval|typo_partition_eval lang=ru group=all|context_typo_eval lang=(ru|en)|context_typo_family lang=(ru|en) family=(single_key|omission|transposition|two_edit) |negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary)' "autocorrect-pool-${scoring}-${pool}.log" || true
+                grep -E '^ext_(autocorrect_scoring_eval|candidate_pool_eval|typo_partition_eval lang=ru group=all|context_typo_eval lang=(ru|en)|context_typo_family lang=(ru|en) family=(single_key|omission|transposition|two_edit) |context_v2_eval|context_v2_family|context_v2_split|negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary|hard_negative_summary)' "autocorrect-pool-${scoring}-${pool}.log" || true
+                grep -E '^ext_hard_negative_eval lang=(ru|en) group=(all|combined) split=(all|dev|val|test) category=all' "autocorrect-pool-${scoring}-${pool}.log" || true
+                grep -E '^ext_hard_negative_eval lang=(ru|en) group=category:(valid_words|inflections|names|slang|abbreviations|oov|distractor|injected) split=(all|dev|val) category=(valid_words|inflections|names|slang|abbreviations|oov|distractor|injected)' "autocorrect-pool-${scoring}-${pool}.log" || true
                 grep -E '^ext_candidate_audit .* probe=(production_union|pool|target_decision) ' "autocorrect-pool-${scoring}-${pool}.log" || true
               done
             done

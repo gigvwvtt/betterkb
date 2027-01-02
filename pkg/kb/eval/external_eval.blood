@@ -13,11 +13,16 @@ pub const EXT_TATOEBA_RU_FIXTURE: str = "pkg/kb/eval/fixtures/external/tatoeba_r
 pub const EXT_TATOEBA_EN_FIXTURE: str = "pkg/kb/eval/fixtures/external/tatoeba_en_heldout.tsv"
 pub const EXT_NEG_RU_FIXTURE: str = "pkg/kb/eval/fixtures/external/protected_negatives_ru.tsv"
 pub const EXT_NEG_EN_FIXTURE: str = "pkg/kb/eval/fixtures/external/protected_negatives_en.tsv"
+pub const EXT_CONTEXT_V2_RU_FIXTURE: str = "pkg/kb/eval/fixtures/external/context_typo_ru_v2.tsv"
+pub const EXT_CONTEXT_V2_EN_FIXTURE: str = "pkg/kb/eval/fixtures/external/context_typo_en_v2.tsv"
+pub const EXT_HARD_NEG_RU_FIXTURE: str = "pkg/kb/eval/fixtures/external/hard_negatives_ru.tsv"
+pub const EXT_HARD_NEG_EN_FIXTURE: str = "pkg/kb/eval/fixtures/external/hard_negatives_en.tsv"
 pub const EXT_SPLIT_SALT: str = "betterkb-eval-split-v1"
 pub const EXT_SPLIT_DEV_MAX: u64 = 60
 pub const EXT_SPLIT_VAL_MAX: u64 = 80
 pub const EXT_CONTEXT_MAX_SENTENCES: u64 = 40
 pub const EXT_CONTEXT_GENERATOR_VERSION: str = "betterkb-context-typo-v1"
+pub const EXT_CONTEXT_V2_GENERATOR_VERSION: str = "betterkb-context-typo-v2"
 pub const EXT_BOOTSTRAP_SEED: u64 = 20270102
 pub const EXT_BOOTSTRAP_REPLICATES: u64 = 1000
 pub const EXT_DEFAULT_LIMIT: u64 = 10
@@ -278,6 +283,67 @@ pub struct ExtContextReport {
     pub scoring_mode: str
     pub pool_mode: str
     pub funnel_counts: Vec<ExtRowFunnelCount>
+}
+
+pub struct ExtContextV2Case {
+    pub id: str
+    pub sent_id: str
+    pub lang: str
+    pub split: str
+    pub family: str
+    pub negative: bool
+    pub source: str
+    pub author: str
+    pub prefix: str
+    pub typed_token: str
+    pub expected_token: str
+}
+
+pub struct ExtContextV2Fixture {
+    pub cases: Vec<ExtContextV2Case>
+    pub stats: ExtParseStats
+    pub bytes: u64
+    pub sha256: str
+    pub sentences: u64
+    pub typo_cases: u64
+    pub negative_cases: u64
+}
+
+pub struct ExtContextV2Result {
+    pub lang: str
+    pub family: str
+    pub split: str
+    pub negative: bool
+    pub folded_correct: u64
+    pub exact: u64
+    pub kept: u64
+    pub wrong: u64
+    pub negative_changed: u64
+}
+
+pub struct ExtContextV2Count {
+    pub lang: str
+    pub family: str
+    pub split: str
+    pub cases: u64
+    pub exact: u64
+    pub folded_correct: u64
+    pub kept: u64
+    pub wrong: u64
+    pub negative_changed: u64
+}
+
+pub struct ExtContextV2Report {
+    pub rows: Vec<ExtContextV2Count>
+    pub total_cases: u64
+    pub typo_cases: u64
+    pub negative_cases: u64
+    pub untouched_cases: u64
+    pub injected_cases: u64
+    pub distractor_cases: u64
+    pub negative_changed: u64
+    pub sentences: u64
+    pub sha256: str
 }
 
 pub struct ExtKeptAttr {
@@ -668,6 +734,30 @@ pub fn ext_context_split(lang: str, sent_id: str, family: str, typed: str) -> st
     }
 }
 
+pub fn ext_context_v2_split(lang: str, sent_id: str) -> str {
+    let key = "${lang}\t${sent_id}"
+    let bucket = kb.context_lm.sentence_hash(key, EXT_SPLIT_SALT) % 100u64
+    if bucket < EXT_SPLIT_DEV_MAX {
+        "dev"
+    } else if bucket < EXT_SPLIT_VAL_MAX {
+        "val"
+    } else {
+        "test"
+    }
+}
+
+fn ext_is_alpha_word(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for c in s.chars() {
+        let cp: u32 = c
+        if !kb.text.is_letter_cp(cp) {
+            return false
+        }
+    }
+    true
+}
 pub fn parse_ext_typo_text(text: str) -> (Vec<ExtTypoCase>, ExtParseStats) {
     let out: Vec<ExtTypoCase> = []
     let seen: Set<str> = Set.new()
@@ -4675,5 +4765,333 @@ pub fn ext_context_report_lines(lang: str, report: ExtContextReport) -> str {
     }
     out.push(ext_candidate_pool_eval_line(lang.clone(), "context", audit_target_present, audit_generated_production, audit_generated_pool, audit_generated_extended, audit_pool_cases, audit_pool_elapsed_total, audit_pool_elapsed_max))
     out.push(ext_row_funnel_lines(funnel_counts))
+    out
+}
+
+pub fn parse_ext_context_v2_text(text: str) -> (Vec<ExtContextV2Case>, ExtParseStats) {
+    let out: Vec<ExtContextV2Case> = []
+    let seen: Map<str, str> = Map.new()
+    let lines: u64 = 0
+    let comments: u64 = 0
+    let blank: u64 = 0
+    let malformed: u64 = 0
+    let duplicates: u64 = 0
+    let conflicts: u64 = 0
+    let missing_author: u64 = 0
+    for raw in text.lines() {
+        lines += 1
+        let line = raw.trim()
+        if line.is_empty() {
+            blank += 1
+            continue
+        }
+        if line.starts_with("#") {
+            comments += 1
+            continue
+        }
+        let p = line.split("\t")
+        if p.len() != 11u64 {
+            malformed += 1
+            continue
+        }
+        let id = p[0].trim()
+        let sent_id = p[1].trim()
+        let lang = p[2].trim()
+        let split = p[3].trim()
+        let family = p[4].trim()
+        let negative_raw = p[5].trim()
+        let source = p[6].trim()
+        let author = p[7].trim()
+        let prefix = p[8].trim()
+        let typed = p[9].trim()
+        let expected = p[10].trim()
+        let ok_neg_text = negative_raw == "true" || negative_raw == "false"
+        let negative = negative_raw == "true"
+        let ok_lang = lang == "ru" || lang == "en"
+        let ok_split = split == "dev" || split == "val" || split == "test"
+        let ok_family = family == "single_key" || family == "omission" || family == "transposition" || family == "two_edit" || family == "untouched" || family == "injected" || family == "distractor"
+        let expect_negative = family == "untouched" || family == "injected" || family == "distractor"
+        let mut_ok_prefix = !prefix.is_empty() && !ext_has_control(prefix.clone())
+        if mut_ok_prefix {
+            for tok in prefix.split(" ") {
+                if !ext_is_alpha_word(tok) {
+                    mut_ok_prefix = false
+                    break
+                }
+            }
+        }
+        let mut_ok = !id.is_empty() && ext_is_id_digits(sent_id.clone()) && ok_lang && ok_split && ok_family && ok_neg_text && !source.is_empty() && !ext_has_control(source.clone()) && mut_ok_prefix && ext_is_alpha_word(typed.clone()) && ext_is_alpha_word(expected.clone()) && !ext_has_control(typed.clone()) && !ext_has_control(expected.clone())
+        if mut_ok {
+            if negative != expect_negative {
+                mut_ok = false
+            } else if negative && typed != expected {
+                mut_ok = false
+            } else if !negative && typed == expected {
+                mut_ok = false
+            }
+        }
+        if mut_ok {
+            let split_expected = ext_context_v2_split(lang.clone(), sent_id.clone())
+            if split != split_expected {
+                conflicts += 1
+                continue
+            }
+        }
+        if !mut_ok {
+            malformed += 1
+            continue
+        }
+        if author.is_empty() || author == "\\N" {
+            missing_author += 1
+            continue
+        }
+        if ext_has_control(author.clone()) {
+            malformed += 1
+            continue
+        }
+        let sig = "${sent_id}\t${lang}\t${split}\t${family}\t${negative_raw}\t${source}\t${author}\t${prefix}\t${typed}\t${expected}"
+        match seen.lookup_str(id.clone()) {
+            .Some(prev) => {
+                if prev != sig {
+                    conflicts += 1
+                } else {
+                    duplicates += 1
+                }
+                continue
+            },
+            .None => {}
+        }
+        let _ = seen.insert(id.clone(), sig.clone())
+        out.push(ExtContextV2Case {
+            id: id.clone()
+            sent_id: sent_id.clone()
+            lang: lang.clone()
+            split: split.clone()
+            family: family.clone()
+            negative: negative
+            source: source.clone()
+            author: author.clone()
+            prefix: prefix.clone()
+            typed_token: typed.clone()
+            expected_token: expected.clone()
+        })
+    }
+    (out, ExtParseStats {
+        lines: lines
+        comments: comments
+        blank: blank
+        malformed: malformed
+        duplicates: duplicates
+        conflicts: conflicts
+        missing_author: missing_author
+        rows: out.len()
+    })
+}
+
+pub fn load_ext_context_v2_fixture(path: str) -> ExtContextV2Fixture needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(path)?
+    let parsed = parse_ext_context_v2_text(text.clone())
+    let mut_typo: u64 = 0
+    let mut_negative: u64 = 0
+    let seen_sent: Set<str> = Set.new()
+    for c in parsed.0.clone() {
+        if c.negative {
+            mut_negative += 1
+        } else {
+            mut_typo += 1
+        }
+        let _ = seen_sent.insert("${c.lang}\t${c.sent_id}")
+    }
+    ExtContextV2Fixture {
+        cases: parsed.0
+        stats: parsed.1
+        bytes: text.len()
+        sha256: ext_sha256_text(text.clone())
+        sentences: seen_sent.len()
+        typo_cases: mut_typo
+        negative_cases: mut_negative
+    }
+}
+
+pub fn ext_context_v2_fixture_sha256(cases: Vec<ExtContextV2Case>) -> str {
+    let payload = ""
+    for c in cases {
+        payload.push("${c.id}\t${c.sent_id}\t${c.lang}\t${c.split}\t${c.family}\t${ext_bool_text(c.negative)}\t${c.source}\t${c.author}\t${c.prefix}\t${c.typed_token}\t${c.expected_token}\n")
+    }
+    ext_sha256_text(payload)
+}
+
+pub fn evaluate_ext_context_v2(mut k: kb.keyboard.Keyboard, lang: str, fixture: ExtContextV2Fixture) -> ExtContextV2Report {
+    let results: Vec<ExtContextV2Result> = []
+    let total_cases = fixture.cases.len()
+    let typo_cases = fixture.typo_cases
+    let negative_cases = fixture.negative_cases
+    let sentences = fixture.sentences
+    let sha = fixture.sha256.clone()
+    let mut_mut_untouched: u64 = 0
+    let mut_mut_injected: u64 = 0
+    let mut_mut_distractor: u64 = 0
+    let mut_negative_changed: u64 = 0
+    for c in fixture.cases.clone() {
+        reset_for_sweep(mut k)
+        let text = "${c.prefix} ${c.typed_token}"
+        k.editor.set_text(text)
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let target_bounds = kb.keyboard.current_word_bounds(k)
+        let actual = if target_bounds.0 < target_bounds.1 {
+            kb.text.lower(kb.text.char_slice(k.editor.text, target_bounds.0, target_bounds.1))
+        } else {
+            c.typed_token.clone()
+        }
+        let expected_lc = kb.text.lower(c.expected_token.clone())
+        let exact = if actual == expected_lc { 1u64 } else { 0u64 }
+        let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(expected_lc) { 1u64 } else { 0u64 }
+        let kept_flag = if actual == c.typed_token { 1u64 } else { 0u64 }
+        let wrong_flag = if folded == 0u64 && actual != c.typed_token { 1u64 } else { 0u64 }
+        let neg_change = if c.negative && actual != c.typed_token { 1u64 } else { 0u64 }
+        if c.family == "untouched" {
+            mut_mut_untouched += 1
+        } else if c.family == "injected" {
+            mut_mut_injected += 1
+        } else if c.family == "distractor" {
+            mut_mut_distractor += 1
+        }
+        if c.negative {
+            mut_negative_changed += neg_change
+        }
+        results.push(ExtContextV2Result {
+            lang: c.lang.clone()
+            family: c.family.clone()
+            split: c.split.clone()
+            negative: c.negative
+            folded_correct: folded
+            exact: exact
+            kept: kept_flag
+            wrong: wrong_flag
+            negative_changed: neg_change
+        })
+    }
+    let families: Vec<str> = ["single_key", "omission", "transposition", "two_edit", "untouched", "injected", "distractor"]
+    let splits: Vec<str> = ["dev", "val", "test"]
+    let rows: Vec<ExtContextV2Count> = []
+    for family in families.clone() {
+        let cases: u64 = 0
+        let exact: u64 = 0
+        let folded: u64 = 0
+        let kept: u64 = 0
+        let wrong: u64 = 0
+        let neg_changed: u64 = 0
+        for r in results.clone() {
+            if r.family == family {
+                cases += 1
+                exact += r.exact
+                folded += r.folded_correct
+                kept += r.kept
+                wrong += r.wrong
+                neg_changed += r.negative_changed
+            }
+        }
+        rows.push(ExtContextV2Count {
+            lang: lang.clone()
+            family: family.clone()
+            split: "all"
+            cases: cases
+            exact: exact
+            folded_correct: folded
+            kept: kept
+            wrong: wrong
+            negative_changed: neg_changed
+        })
+        for split in splits.clone() {
+            let scases: u64 = 0
+            let sexact: u64 = 0
+            let sfolded: u64 = 0
+            let skept: u64 = 0
+            let swrong: u64 = 0
+            let sneq: u64 = 0
+            for r in results.clone() {
+                if r.family == family && r.split == split {
+                    scases += 1
+                    sexact += r.exact
+                    sfolded += r.folded_correct
+                    skept += r.kept
+                    swrong += r.wrong
+                    sneq += r.negative_changed
+                }
+            }
+            rows.push(ExtContextV2Count {
+                lang: lang.clone()
+                family: family.clone()
+                split: split.clone()
+                cases: scases
+                exact: sexact
+                folded_correct: sfolded
+                kept: skept
+                wrong: swrong
+                negative_changed: sneq
+            })
+        }
+    }
+    for split in splits.clone() {
+        let scases: u64 = 0
+        let sexact: u64 = 0
+        let sfolded: u64 = 0
+        let skept: u64 = 0
+        let swrong: u64 = 0
+        let sneq: u64 = 0
+        for r in results.clone() {
+            if r.split == split {
+                scases += 1
+                sexact += r.exact
+                sfolded += r.folded_correct
+                skept += r.kept
+                swrong += r.wrong
+                sneq += r.negative_changed
+            }
+        }
+        rows.push(ExtContextV2Count {
+            lang: lang.clone()
+            family: "all"
+            split: split.clone()
+            cases: scases
+            exact: sexact
+            folded_correct: sfolded
+            kept: skept
+            wrong: swrong
+            negative_changed: sneq
+        })
+    }
+    ExtContextV2Report {
+        rows: rows
+        total_cases: total_cases
+        typo_cases: typo_cases
+        negative_cases: negative_cases
+        untouched_cases: mut_mut_untouched
+        injected_cases: mut_mut_injected
+        distractor_cases: mut_mut_distractor
+        negative_changed: mut_negative_changed
+        sentences: sentences
+        sha256: sha
+    }
+}
+
+pub fn ext_context_v2_report_lines(lang: str, report: ExtContextV2Report) -> str {
+    let out = "ext_context_v2_eval lang=${lang} fixture_sha256=${report.sha256} generator=${EXT_CONTEXT_V2_GENERATOR_VERSION} sentences=${report.sentences} cases=${report.total_cases} typo_cases=${report.typo_cases} negative_cases=${report.negative_cases} untouched_cases=${report.untouched_cases} injected_cases=${report.injected_cases} distractor_cases=${report.distractor_cases} negative_changed=${report.negative_changed}\n"
+    for row in report.rows.clone() {
+        if row.family == "all" {
+            out.push("ext_context_v2_split lang=${row.lang} split=${row.split} cases=${row.cases} exact=${row.exact} folded_correct=${row.folded_correct} kept=${row.kept} wrong=${row.wrong} negative_changed=${row.negative_changed}\n")
+        } else {
+            out.push("ext_context_v2_family lang=${row.lang} family=${row.family} split=${row.split} cases=${row.cases} exact=${row.exact} folded_correct=${row.folded_correct} kept=${row.kept} wrong=${row.wrong} negative_changed=${row.negative_changed}\n")
+        }
+    }
+    out
+}
+
+pub fn ext_hard_negative_report_lines(lang: str, report: ExtNegativeReport, sha256: str, bytes: u64) -> str {
+    let out = ""
+    for row in report.rows.clone() {
+        out.push("ext_hard_negative_eval lang=${row.lang} group=${row.group} split=${row.split} category=${row.category} rows=${row.rows} kept=${row.kept} false_corrections=${row.false_corrections} rate=${ext_fixed(row.rate)} ci_low=${ext_fixed(row.ci_low)} ci_high=${ext_fixed(row.ci_high)} rule_of_three_upper=${ext_fixed(row.rule_of_three_upper)}\n")
+    }
+    out.push("ext_hard_negative_summary lang=${lang} fixture_sha256=${sha256} bytes=${bytes} rows=${report.total_rows} kept=${report.kept} false_corrections=${report.false_corrections}\n")
     out
 }

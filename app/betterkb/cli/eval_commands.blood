@@ -455,6 +455,10 @@ fn eval_external_usage() -> str {
     s.push("  --en-fixture PATH        Tatoeba English held-out sample fixture\n")
     s.push("  --neg-ru-fixture PATH    protected Russian negatives fixture\n")
     s.push("  --neg-en-fixture PATH    protected English negatives fixture\n")
+    s.push("  --context-v2-ru-fixture PATH  expanded context typo Russian fixture\n")
+    s.push("  --context-v2-en-fixture PATH  expanded context typo English fixture\n")
+    s.push("  --hard-neg-ru-fixture PATH    expanded hard-negative Russian fixture\n")
+    s.push("  --hard-neg-en-fixture PATH    expanded hard-negative English fixture\n")
     s.push("  --model-ru PATH          RU BKLM model (default <data-dir>/q6/q6_ru.bin)\n")
     s.push("  --model-en PATH          EN BKLM model (default <data-dir>/q6/q6_en.bin)\n")
     s.push("  --limit N                suggestion/rank limit (default ${kb.eval.EXT_DEFAULT_LIMIT})\n")
@@ -482,6 +486,10 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let en_fixture_path = kb.eval.EXT_TATOEBA_EN_FIXTURE
     let neg_ru_path = kb.eval.EXT_NEG_RU_FIXTURE
     let neg_en_path = kb.eval.EXT_NEG_EN_FIXTURE
+    let ctx_v2_ru_path = kb.eval.EXT_CONTEXT_V2_RU_FIXTURE
+    let ctx_v2_en_path = kb.eval.EXT_CONTEXT_V2_EN_FIXTURE
+    let hard_neg_ru_path = kb.eval.EXT_HARD_NEG_RU_FIXTURE
+    let hard_neg_en_path = kb.eval.EXT_HARD_NEG_EN_FIXTURE
     let model_ru = ""
     let model_en = ""
     let limit = kb.eval.EXT_DEFAULT_LIMIT
@@ -517,6 +525,18 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
             i += 2
         } else if flag == "--neg-en-fixture" {
             neg_en_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--context-v2-ru-fixture" {
+            ctx_v2_ru_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--context-v2-en-fixture" {
+            ctx_v2_en_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--hard-neg-ru-fixture" {
+            hard_neg_ru_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--hard-neg-en-fixture" {
+            hard_neg_en_path = args[i + 1].clone()
             i += 2
         } else if flag == "--model-ru" {
             model_ru = args[i + 1].clone()
@@ -678,6 +698,22 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         let ctx_report = kb.eval.evaluate_ext_context(mut pk, lang.clone(), ctx_fixture)
         out(kb.eval.ext_context_report_lines(lang.clone(), ctx_report))?
 
+        let ctx_v2_path = if lang == "ru" { ctx_v2_ru_path.clone() } else { ctx_v2_en_path.clone() }
+        let ctx_v2_fixture = try {
+            kb.eval.load_ext_context_v2_fixture(ctx_v2_path.clone())?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("eval external: cannot read context v2 fixture lang=${lang} path=${ctx_v2_path}")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("eval external: malformed context v2 fixture lang=${lang} path=${ctx_v2_path}")
+                return 1
+            }
+        }
+        let ctx_v2_report = kb.eval.evaluate_ext_context_v2(mut pk, lang.clone(), ctx_v2_fixture)
+        out(kb.eval.ext_context_v2_report_lines(lang.clone(), ctx_v2_report))?
+
         let neg_path = if lang == "ru" { neg_ru_path.clone() } else { neg_en_path.clone() }
         let neg_loaded = try {
             kb.eval.load_ext_negative_fixture(neg_path.clone())?
@@ -710,6 +746,23 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         let neg_report = kb.eval.evaluate_ext_negatives(mut pk, lang.clone(), neg_loaded.0, existing_negatives)
         let existing_rows = neg_report.existing_rows
         out(kb.eval.ext_negative_report_lines(lang.clone(), neg_report, neg_loaded.3, neg_loaded.2, existing_rows))?
+
+        let hard_path = if lang == "ru" { hard_neg_ru_path.clone() } else { hard_neg_en_path.clone() }
+        let hard_loaded = try {
+            kb.eval.load_ext_negative_fixture(hard_path.clone())?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("eval external: cannot read hard negatives fixture lang=${lang} path=${hard_path}")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("eval external: malformed hard negatives fixture lang=${lang} path=${hard_path}")
+                return 1
+            }
+        }
+        let no_existing: Vec<kb.eval.EvalCase> = []
+        let hard_report = kb.eval.evaluate_ext_negatives(mut pk, lang.clone(), hard_loaded.0, no_existing)
+        out(kb.eval.ext_hard_negative_report_lines(lang.clone(), hard_report, hard_loaded.3, hard_loaded.2))?
     }
     0
 }

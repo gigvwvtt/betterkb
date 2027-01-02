@@ -82,6 +82,60 @@ input hashes and transformations are recorded in `manifest.json`.
   token negatives per sentence, no network or production data writes. It is
   evaluation-only and never enters dictionaries, Q6 training or `data/public/`.
 
+## Expanded context typo fixture v2 (`context_typo_ru_v2.tsv`, `context_typo_en_v2.tsv`)
+
+- Source: the same pinned Tatoeba held-out sentences (snapshot `2026-12-26`)
+  with the per-row `author` column preserved. No network access at generation
+  or evaluation time. License: CC BY 2.0 FR, text in
+  `licenses/Tatoeba-CC-BY-2.0-FR.txt`. Attribution: Tatoeba
+  <https://tatoeba.org>, CC BY 2.0 FR, per-row author, modifications described
+  below.
+- Transformation (`betterkb-context-typo-v2`): deterministic from the
+  committed Tatoeba fixture in sentence ID order per language. Tokenize to
+  lowercase letter tokens; keep sentences with at least four non-leading
+  tokens of length >=4. For each sentence choose four target positions using
+  `sentence_hash(text, "betterkb-context-typo-v2")` and emit one row per typo
+  family `single_key`, `omission`, `transposition`, `two_edit` (same
+  deterministic mutations as v1) plus three negative families for each
+  selected target. `untouched`: the valid target with its original preceding
+  context. `injected`: the valid target preceded by a deterministic one-edit
+  synthetic distractor token derived from the target. `distractor`: the valid
+  target preceded by a different valid token from the same sentence chosen
+  deterministically. Typo rows have `typed != expected`; negative rows have
+  `typed == expected` and must stay untouched.
+- Coverage: RU 3,760 rows across 235 sentences (940 typo, 2,820 negatives:
+  940 each of untouched/injected/distractor); EN 3,901 rows across 245
+  sentences (961 typo, 2,940 negatives: 980 each). Split totals RU
+  dev/val/test = 2,144/784/832; EN = 2,456/795/650. Deterministic split
+  `sentence_hash(lang<TAB>sent_id, "betterkb-eval-split-v1") % 100` with `<60`
+  dev, `<80` val, else test; every row carries its split metadata, all cases
+  from one sentence share a split, and `test` is never used for tuning.
+- Stored columns: `id`, `sent_id`, `lang`, `split`, `family`, `negative`,
+  `source`, `author`, `prefix`, `typed`, `expected`. Rows are evaluation-only
+  and never enter dictionaries, Q6 training or `data/public/`.
+
+## Expanded hard negatives (`hard_negatives_ru.tsv`, `hard_negatives_en.tsv`)
+
+- Source: betterkb-authored clean-room lists (names, slang, abbreviations)
+  plus deterministic samples and derived tokens from the repository's public
+  AOSP LatinIME-derived frequency wordlists
+  (`data/public/ru_frequency.txt`, `data/public/en_frequency.txt`,
+  Apache-2.0, see `data/public/NOTICE.txt`). No owner raw logs, no third-party
+  product data and no network access.
+- License: Apache-2.0 for sampled/derived rows; evaluation-only and not staged
+  into the APK or `data/public/`. Existing `protected_negatives_ru.tsv` and
+  `protected_negatives_en.tsv` files and hashes are unchanged.
+- Categories per language (940 rows each): `valid_words` 200, `inflections`
+  120, `names` 40, `slang` 40, `abbreviations` 40, `oov` 100, `distractor`
+  200 and `injected` 200. `distractor` rows are valid lowercase words from the
+  public frequency list at one edit from a higher-frequency public word.
+  `injected` rows are deterministic one-edit synthetic tokens derived from
+  top-frequency public words and verified absent from the frequency list.
+  Every row must stay untouched; zero false corrections is the target.
+- Split metadata: `sentence_hash(lang<TAB>category<TAB>word, "betterkb-eval-split-v1") % 100`
+  with `<60` dev, `<80` val, else test; every row is covered. RU dev/val/test
+  = 567/196/177; EN = 573/174/193; never tune on `test`.
+
 ## License texts and policy
 
 The fixture directory is evaluation data only. It is not staged into the APK

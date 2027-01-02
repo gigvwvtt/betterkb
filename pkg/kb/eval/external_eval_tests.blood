@@ -114,7 +114,7 @@ test "external eval fixtures parse with provenance manifest and heldout split" {
             .Some(v) => v,
             .None => { assert false; return }
         }
-        assert sources.len() == 3
+        assert sources.len() == 4
         for source in sources {
             let license = kb.public_pack.json_str(source.clone(), "license") ?? ""
             assert kb.public_pack.is_allowed_license(license)
@@ -141,10 +141,20 @@ test "external eval fixtures parse with provenance manifest and heldout split" {
         assert kb.public_pack.json_str(derived[0].clone(), "id") == .Some("context_typo")
         assert kb.public_pack.json_str(derived[0].clone(), "version") == .Some(EXT_CONTEXT_GENERATOR_VERSION)
         assert kb.public_pack.json_bool(derived[0].clone(), "evaluation_only") == .Some(true)
+        let ctx_v2 = match kb.public_pack.json_get(root.clone(), "context_typo_v2") {
+            .Some(v) => v
+            .None => { assert false; return }
+        }
+        assert kb.public_pack.json_str(ctx_v2.clone(), "generator") == .Some(EXT_CONTEXT_V2_GENERATOR_VERSION)
+        assert kb.public_pack.json_bool(ctx_v2, "evaluation_only") == .Some(true)
         let neg_ru = load_ext_negative_fixture(EXT_NEG_RU_FIXTURE)?
         let neg_en = load_ext_negative_fixture(EXT_NEG_EN_FIXTURE)?
         assert neg_ru.0.len() == 425 && neg_ru.1.malformed == 0 && neg_ru.1.duplicates == 0 && neg_ru.1.conflicts == 0
         assert neg_en.0.len() == 417 && neg_en.1.malformed == 0 && neg_en.1.duplicates == 0 && neg_en.1.conflicts == 0
+        let hard_ru = load_ext_negative_fixture(EXT_HARD_NEG_RU_FIXTURE)?
+        let hard_en = load_ext_negative_fixture(EXT_HARD_NEG_EN_FIXTURE)?
+        assert hard_ru.0.len() == 940 && hard_ru.1.malformed == 0 && hard_ru.1.duplicates == 0 && hard_ru.1.conflicts == 0
+        assert hard_en.0.len() == 940 && hard_en.1.malformed == 0 && hard_en.1.duplicates == 0 && hard_en.1.conflicts == 0
     }
 }
 
@@ -162,6 +172,22 @@ test "external fixture parsers count skip reasons deterministically" {
     assert parsed_nw.1.lines == 8 && parsed_nw.1.comments == 1 && parsed_nw.1.blank == 1
     assert parsed_nw.1.duplicates == 2 && parsed_nw.1.missing_author == 1 && parsed_nw.1.malformed == 2
     assert parsed_nw.0[0].id == "1" && parsed_nw.0[0].author == "alice"
+
+    let sp = ext_context_v2_split("ru", "42")
+    let sp_wrong = if sp == "dev" { "val" } else { "dev" }
+    let ctx_text = "# comment\n\n"
+    ctx_text.push("ru-42-2-single_key\t42\tru\t${sp}\tsingle_key\tfalse\ttatoeba\talice\tпривет слово\tпревет\tпривет\n")
+    ctx_text.push("ru-42-2-single_key\t42\tru\t${sp}\tsingle_key\tfalse\ttatoeba\talice\tпривет слово\tпревет\tпривет\n")
+    ctx_text.push("ru-42-3-untouched\t42\tru\t${sp}\tuntouched\ttrue\ttatoeba\talice\tпривет слово\tслово\tслово\n")
+    ctx_text.push("ru-42-4-injected\t42\tru\t${sp_wrong}\tinjected\ttrue\ttatoeba\talice\tпривет превет\tслово\tслово\n")
+    ctx_text.push("ru-42-5-injected\t42\tru\t${sp}\tinjected\ttrue\ttatoeba\t\\N\tпривет превет\tслово\tслово\n")
+    ctx_text.push("ru-42-6-single_key\tx\tru\t${sp}\tsingle_key\tfalse\ttatoeba\talice\tпривет\tпревет\tпривет\n")
+    let parsed_ctx = parse_ext_context_v2_text(ctx_text)
+    assert parsed_ctx.0.len() == 2
+    assert parsed_ctx.1.lines == 8 && parsed_ctx.1.comments == 1 && parsed_ctx.1.blank == 1
+    assert parsed_ctx.1.duplicates == 1 && parsed_ctx.1.conflicts == 1 && parsed_ctx.1.malformed == 1 && parsed_ctx.1.missing_author == 1
+    assert parsed_ctx.0[0].family == "single_key" && !parsed_ctx.0[0].negative && parsed_ctx.0[0].split == sp
+    assert parsed_ctx.0[1].family == "untouched" && parsed_ctx.0[1].negative
 }
 
 test "external typo eval is deterministic and reports bootstrap fields without text" {
@@ -864,6 +890,251 @@ test "external nextword production pipeline eval is deterministic and bounded" {
     }
 }
 
+test "external context v2 fixture coverage splits and determinism" {
+    provide { std.sys.Host } {
+        let ru = load_ext_context_v2_fixture(EXT_CONTEXT_V2_RU_FIXTURE)?
+        let en = load_ext_context_v2_fixture(EXT_CONTEXT_V2_EN_FIXTURE)?
+        assert ru.cases.len() == 3760 && ru.stats.rows == 3760
+        assert ru.stats.malformed == 0 && ru.stats.duplicates == 0 && ru.stats.conflicts == 0 && ru.stats.missing_author == 0
+        assert ru.sentences == 235 && ru.typo_cases == 940 && ru.negative_cases == 2820
+        assert en.cases.len() == 3901 && en.stats.rows == 3901
+        assert en.stats.malformed == 0 && en.stats.duplicates == 0 && en.stats.conflicts == 0 && en.stats.missing_author == 0
+        assert en.sentences == 245 && en.typo_cases == 961 && en.negative_cases == 2940
+        let ru2 = load_ext_context_v2_fixture(EXT_CONTEXT_V2_RU_FIXTURE)?
+        let en2 = load_ext_context_v2_fixture(EXT_CONTEXT_V2_EN_FIXTURE)?
+        assert ru2.sha256 == ru.sha256 && en2.sha256 == en.sha256
+        assert ext_context_v2_fixture_sha256(ru.cases.clone()) == ext_context_v2_fixture_sha256(ru2.cases.clone())
+        assert ext_context_v2_fixture_sha256(en.cases.clone()) == ext_context_v2_fixture_sha256(en2.cases.clone())
+        assert !ru.sha256.is_empty() && !en.sha256.is_empty()
+
+        let ru_fam: Map<str, u64> = Map.new()
+        let ru_split: Map<str, u64> = Map.new()
+        let ru_sent: Map<str, str> = Map.new()
+        for c in ru.cases.clone() {
+            assert c.lang == "ru"
+            assert c.split == ext_context_v2_split(c.lang.clone(), c.sent_id.clone())
+            assert !c.prefix.is_empty() && !c.author.is_empty() && c.author != "\\N"
+            if c.negative {
+                assert c.typed_token == c.expected_token
+            } else {
+                assert c.typed_token != c.expected_token
+            }
+            let fk = "${c.lang}\t${c.family}"
+            let fv: u64 = ru_fam.lookup(fk.clone()) ?? 0
+            ru_fam.insert(fk, fv + 1)
+            let sv: u64 = ru_split.lookup(c.split.clone()) ?? 0
+            ru_split.insert(c.split.clone(), sv + 1)
+            let sent_key = "${c.lang}\t${c.sent_id}"
+            match ru_sent.lookup_str(sent_key.clone()) {
+                .Some(prev) => {
+                    assert prev == c.split
+                },
+                .None => {
+                    let _ = ru_sent.insert(sent_key, c.split.clone())
+                },
+            }
+        }
+        assert (ru_fam.lookup("ru\tsingle_key") ?? 0) == 235
+        assert (ru_fam.lookup("ru\tomission") ?? 0) == 235
+        assert (ru_fam.lookup("ru\ttransposition") ?? 0) == 235
+        assert (ru_fam.lookup("ru\ttwo_edit") ?? 0) == 235
+        assert (ru_fam.lookup("ru\tuntouched") ?? 0) == 940
+        assert (ru_fam.lookup("ru\tinjected") ?? 0) == 940
+        assert (ru_fam.lookup("ru\tdistractor") ?? 0) == 940
+        assert (ru_split.lookup("dev") ?? 0) == 2144
+        assert (ru_split.lookup("val") ?? 0) == 784
+        assert (ru_split.lookup("test") ?? 0) == 832
+
+        let en_fam: Map<str, u64> = Map.new()
+        let en_split: Map<str, u64> = Map.new()
+        let en_sent: Map<str, str> = Map.new()
+        for c in en.cases.clone() {
+            assert c.lang == "en"
+            assert c.split == ext_context_v2_split(c.lang.clone(), c.sent_id.clone())
+            assert !c.prefix.is_empty() && !c.author.is_empty() && c.author != "\\N"
+            if c.negative {
+                assert c.typed_token == c.expected_token
+            } else {
+                assert c.typed_token != c.expected_token
+            }
+            let fk = "${c.lang}\t${c.family}"
+            let fv: u64 = en_fam.lookup(fk.clone()) ?? 0
+            en_fam.insert(fk, fv + 1)
+            let sv: u64 = en_split.lookup(c.split.clone()) ?? 0
+            en_split.insert(c.split.clone(), sv + 1)
+            let sent_key = "${c.lang}\t${c.sent_id}"
+            match en_sent.lookup_str(sent_key.clone()) {
+                .Some(prev) => {
+                    assert prev == c.split
+                },
+                .None => {
+                    let _ = en_sent.insert(sent_key, c.split.clone())
+                },
+            }
+        }
+        assert (en_fam.lookup("en\tsingle_key") ?? 0) == 245
+        assert (en_fam.lookup("en\tomission") ?? 0) == 245
+        assert (en_fam.lookup("en\ttransposition") ?? 0) == 226
+        assert (en_fam.lookup("en\ttwo_edit") ?? 0) == 245
+        assert (en_fam.lookup("en\tuntouched") ?? 0) == 980
+        assert (en_fam.lookup("en\tinjected") ?? 0) == 980
+        assert (en_fam.lookup("en\tdistractor") ?? 0) == 980
+        assert (en_split.lookup("dev") ?? 0) == 2456
+        assert (en_split.lookup("val") ?? 0) == 795
+        assert (en_split.lookup("test") ?? 0) == 650
+    }
+}
+
+test "external hard negative fixture coverage splits and determinism" {
+    provide { std.sys.Host } {
+        let ru = load_ext_negative_fixture(EXT_HARD_NEG_RU_FIXTURE)?
+        let en = load_ext_negative_fixture(EXT_HARD_NEG_EN_FIXTURE)?
+        assert ru.0.len() == 940 && ru.1.rows == 940 && ru.1.malformed == 0 && ru.1.duplicates == 0 && ru.1.conflicts == 0
+        assert en.0.len() == 940 && en.1.rows == 940 && en.1.malformed == 0 && en.1.duplicates == 0 && en.1.conflicts == 0
+        assert ru.3 != en.3 && ru.2 > 0 && en.2 > 0
+        let ru_cat: Map<str, u64> = Map.new()
+        let ru_split: Map<str, u64> = Map.new()
+        for c in ru.0.clone() {
+            assert c.lang == "ru" && ext_is_alpha_word(c.word.clone())
+            let ck = "${c.lang}\t${c.category}"
+            let cv: u64 = ru_cat.lookup(ck.clone()) ?? 0
+            ru_cat.insert(ck, cv + 1)
+            let sp = ext_word_split(c.lang.clone(), c.category.clone(), c.word.clone())
+            let sv: u64 = ru_split.lookup(sp.clone()) ?? 0
+            ru_split.insert(sp, sv + 1)
+        }
+        assert (ru_cat.lookup("ru\tvalid_words") ?? 0) == 200
+        assert (ru_cat.lookup("ru\tinflections") ?? 0) == 120
+        assert (ru_cat.lookup("ru\tnames") ?? 0) == 40
+        assert (ru_cat.lookup("ru\tslang") ?? 0) == 40
+        assert (ru_cat.lookup("ru\tabbreviations") ?? 0) == 40
+        assert (ru_cat.lookup("ru\toov") ?? 0) == 100
+        assert (ru_cat.lookup("ru\tdistractor") ?? 0) == 200
+        assert (ru_cat.lookup("ru\tinjected") ?? 0) == 200
+        assert (ru_split.lookup("dev") ?? 0) == 567
+        assert (ru_split.lookup("val") ?? 0) == 196
+        assert (ru_split.lookup("test") ?? 0) == 177
+
+        let en_cat: Map<str, u64> = Map.new()
+        let en_split: Map<str, u64> = Map.new()
+        for c in en.0.clone() {
+            assert c.lang == "en" && ext_is_alpha_word(c.word.clone())
+            let ck = "${c.lang}\t${c.category}"
+            let cv: u64 = en_cat.lookup(ck.clone()) ?? 0
+            en_cat.insert(ck, cv + 1)
+            let sp = ext_word_split(c.lang.clone(), c.category.clone(), c.word.clone())
+            let sv: u64 = en_split.lookup(sp.clone()) ?? 0
+            en_split.insert(sp, sv + 1)
+        }
+        assert (en_cat.lookup("en\tvalid_words") ?? 0) == 200
+        assert (en_cat.lookup("en\tinflections") ?? 0) == 120
+        assert (en_cat.lookup("en\tnames") ?? 0) == 40
+        assert (en_cat.lookup("en\tslang") ?? 0) == 40
+        assert (en_cat.lookup("en\tabbreviations") ?? 0) == 40
+        assert (en_cat.lookup("en\toov") ?? 0) == 100
+        assert (en_cat.lookup("en\tdistractor") ?? 0) == 200
+        assert (en_cat.lookup("en\tinjected") ?? 0) == 200
+        assert (en_split.lookup("dev") ?? 0) == 573
+        assert (en_split.lookup("val") ?? 0) == 174
+        assert (en_split.lookup("test") ?? 0) == 193
+    }
+}
+
+test "external context v2 evaluator and hard negative report emit counts only" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let sp = ext_context_v2_split("ru", "1")
+        let cases: Vec<ExtContextV2Case> = []
+        cases.push(ExtContextV2Case {
+            id: "ru-1-1-single_key"
+            sent_id: "1"
+            lang: "ru"
+            split: sp.clone()
+            family: "single_key"
+            negative: false
+            source: "tatoeba"
+            author: "alice"
+            prefix: "привет слово"
+            typed_token: "превет"
+            expected_token: "привет"
+        })
+        cases.push(ExtContextV2Case {
+            id: "ru-1-1-untouched"
+            sent_id: "1"
+            lang: "ru"
+            split: sp.clone()
+            family: "untouched"
+            negative: true
+            source: "tatoeba"
+            author: "alice"
+            prefix: "привет слово"
+            typed_token: "слово"
+            expected_token: "слово"
+        })
+        cases.push(ExtContextV2Case {
+            id: "ru-1-1-injected"
+            sent_id: "1"
+            lang: "ru"
+            split: sp.clone()
+            family: "injected"
+            negative: true
+            source: "tatoeba"
+            author: "alice"
+            prefix: "привет превет"
+            typed_token: "слово"
+            expected_token: "слово"
+        })
+        cases.push(ExtContextV2Case {
+            id: "ru-1-1-distractor"
+            sent_id: "1"
+            lang: "ru"
+            split: sp.clone()
+            family: "distractor"
+            negative: true
+            source: "tatoeba"
+            author: "alice"
+            prefix: "привет превет"
+            typed_token: "слово"
+            expected_token: "слово"
+        })
+        let stats = ext_test_stats()
+        stats.rows = cases.len()
+        let fixture = ExtContextV2Fixture {
+            cases: cases.clone()
+            stats: stats
+            bytes: 0
+            sha256: "ctxv2test"
+            sentences: 1
+            typo_cases: 1
+            negative_cases: 3
+        }
+        let report = evaluate_ext_context_v2(mut k, "ru", fixture)
+        assert report.total_cases == 4 && report.typo_cases == 1 && report.negative_cases == 3
+        assert report.untouched_cases == 1 && report.injected_cases == 1 && report.distractor_cases == 1
+        assert report.sentences == 1 && report.negative_changed <= 3
+        let lines = ext_context_v2_report_lines("ru", report)
+        assert lines.contains("ext_context_v2_eval lang=ru fixture_sha256=ctxv2test generator=${EXT_CONTEXT_V2_GENERATOR_VERSION}")
+        assert lines.contains("sentences=1 cases=4 typo_cases=1 negative_cases=3 untouched_cases=1 injected_cases=1 distractor_cases=1")
+        assert lines.contains("ext_context_v2_family lang=ru family=single_key split=all cases=1")
+        assert lines.contains("ext_context_v2_family lang=ru family=injected split=all cases=1")
+        assert lines.contains("ext_context_v2_split lang=ru split=${sp} cases=4")
+        assert !lines.contains("превет") && !lines.contains("слово") && !lines.contains("привет")
+
+        let neg_cases: Vec<ExtNegativeCase> = []
+        neg_cases.push(ExtNegativeCase { lang: "ru", category: "distractor", word: "слово" })
+        neg_cases.push(ExtNegativeCase { lang: "ru", category: "injected", word: "щъябаььь" })
+        let no_existing: Vec<kb.eval.EvalCase> = []
+        let neg_report = evaluate_ext_negatives(mut k, "ru", neg_cases, no_existing)
+        let hlines = ext_hard_negative_report_lines("ru", neg_report, "abc", 4)
+        assert hlines.contains("ext_hard_negative_eval lang=ru group=all split=")
+        assert hlines.contains("ext_hard_negative_eval lang=ru group=category:distractor")
+        assert hlines.contains("ext_hard_negative_eval lang=ru group=category:injected")
+        assert hlines.contains("ext_hard_negative_summary lang=ru fixture_sha256=abc bytes=4 rows=2")
+        assert !hlines.contains("слово") && !hlines.contains("щъябаььь")
+    }
+}
 fn ext_test_funnel_signals(outcome: str) -> ExtRowFunnelSignals {
     ExtRowFunnelSignals {
         target_in_dict: true
