@@ -2062,7 +2062,8 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
                     log_morph_feature(mut k, morph)
                     log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), lc.clone(), best.lc.clone(), true, kb.morphology.correction_decision_name(check.decision), .Some(check.cand_guard))
                     log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
-                    log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, "tier1", best.word.clone(), false, "morphology_guard", deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
+                    let rejected_stage = deferred_candidate_stage(best.lc.clone(), tier1.clone(), deep.clone(), split.clone(), neighbor.clone(), tier2.clone())
+                    log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, rejected_stage.clone(), best.word.clone(), false, "morphology_guard", deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
                     log_deep_on_empty(mut k, deep_on_empty_attempted, deep_on_empty_found, false, deep_on_empty_mode, deep_hits)
                     return false
                 }

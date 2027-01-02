@@ -1,0 +1,22 @@
+namespace kb.keyboard
+
+// Blocked source-word filtering must follow the same experiment guard toggle
+// as candidate word filtering while default behavior stays locked.
+
+fn bst_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+test "blocked_guard toggle disables source word filtering consistently" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", bst_settings())?
+        kb.keyboard.block_word(mut k, "слово")
+        assert !source_word_allowed(k, "слово")
+        assert !word_allowed(k, "слово")
+        k.experiment.guard_blocked = false
+        assert source_word_allowed(k, "слово")
+        assert word_allowed(k, "слово")
+    }
+}

@@ -50,6 +50,9 @@ fn word_allowed(k: Keyboard, word: str) -> bool {
 }
 
 fn source_word_allowed(k: Keyboard, word: str) -> bool {
+    if !k.experiment.guard_blocked {
+        return true
+    }
     if k.blocked.set.is_empty() {
         return true
     }

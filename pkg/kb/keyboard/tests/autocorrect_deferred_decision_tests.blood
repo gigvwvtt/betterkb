@@ -61,6 +61,43 @@ fn dd_dict_text() -> str {
 "
 }
 
+fn dd_morph_letter(d: u64) -> str {
+    if d == 0 {
+        "а"
+    } else if d == 1 {
+        "б"
+    } else if d == 2 {
+        "в"
+    } else {
+        "г"
+    }
+}
+
+fn dd_morph_filler(i: u64) -> str {
+    let parts: Vec<str> = []
+    let mut_n = i
+    let p: u64 = 0
+    while p < 8 {
+        let d = mut_n % 4
+        mut_n = mut_n / 4
+        parts.push(dd_morph_letter(d))
+        p += 1
+    }
+    std.text.join(parts, "")
+}
+
+fn dd_morph_dict_text() -> str {
+    let lines: Vec<str> = []
+    lines.push("пере 100000")
+    lines.push("смотреть 95000")
+    let i: u64 = 0
+    while i < 60 {
+        lines.push("${dd_morph_filler(i)} 100")
+        i += 1
+    }
+    std.text.join(lines, "\n")
+}
+
 test "deferred decision merge dedups lowercase words keeping cheaper candidate" {
     let cheap = dd_cand("вечером", "вечером", 6, 0.2, 0.2, 10)
     let costly = dd_cand("вечером", "вечером", 10, 0.9, 0.9, 1000)
@@ -131,5 +168,30 @@ test "deferred decision stays silent when debug logging is off" {
         assert kb.keyboard.commit_current_word(mut k)
         assert k.editor.text == "кот кот"
         assert k.log.pending() == 0
+    }
+}
+
+test "deferred post-candidate morphology rejection logs actual winner stage" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", dd_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        k.ru_dict = kb.dictionary.load_text(.Ru, dd_morph_dict_text())
+        k.morph = kb.morphology.parse_pack("", "перетсмотреть\n", "", "", "", "")
+        k.experiment.guard_morphology_early = false
+        k.autocorrect_deferred_decision = true
+        kb.keyboard.enable_log(mut k, .Debug, 16384)
+        k.editor.set_text("перетсмотреть")
+        assert !kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "перетсмотреть"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=deferred_decision")
+        assert log.contains("winner_stage=\"split\"")
+        assert !log.contains("winner_stage=\"tier1\"")
+        assert log.contains("gate=\"morphology_guard\"")
+        assert log.contains("accepted=false")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.gate.deferred.winner_split")
+        assert !metrics.contains("metric name=autocorrect.gate.deferred.winner_tier1")
     }
 }

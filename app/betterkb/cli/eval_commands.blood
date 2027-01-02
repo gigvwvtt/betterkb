@@ -755,7 +755,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     typo_k.autocorrect_deep_on_empty = deep_on_empty
     typo_k.autocorrect_guard = autocorrect_guard.clone()
     for spec in experiment_specs.clone() {
-        let applied = kb.keyboard.experiment_apply_state(mut typo_k, spec.clone())
+        let applied = kb.keyboard.experiment_apply_state_for(mut typo_k, spec.clone(), .Eval)
         if !applied.0 {
             std.sys.Stdio.eprintln("eval external: experiment state rejected spec=${spec} reason=${applied.1}")
             return 2
@@ -892,7 +892,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         pk.autocorrect_deep_on_empty = deep_on_empty
         pk.autocorrect_guard = autocorrect_guard.clone()
         for spec in experiment_specs.clone() {
-            let applied = kb.keyboard.experiment_apply_state(mut pk, spec.clone())
+            let applied = kb.keyboard.experiment_apply_state_for(mut pk, spec.clone(), .Eval)
             if !applied.0 {
                 std.sys.Stdio.eprintln("eval external: experiment state rejected spec=${spec} reason=${applied.1}")
                 return 2

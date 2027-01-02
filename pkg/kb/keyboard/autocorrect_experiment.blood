@@ -361,9 +361,43 @@ fn exp_apply_u64(mut p: UnifiedScoringParams, name: str, raw: str, lo: u64, hi: 
     (true, true, p, "ok")
 }
 
-/// Apply one validated knob assignment to the keyboard. Returns (ok, reason)
-/// with stable reason codes: ok, unknown_knob, invalid_value, out_of_range.
+@derive(Copy, Eq)
+pub enum ExperimentOverrideEntry {
+    Release
+    Eval
+    Debug
+}
+
+/// Production release paths keep experimental overrides locked. Only explicit
+/// eval or debug entry points may apply experiment knob assignments.
+pub fn experiment_release_locked() -> bool {
+    true
+}
+
+pub fn experiment_override_allowed(entry: ExperimentOverrideEntry) -> bool {
+    match entry {
+        .Release => !experiment_release_locked()
+        .Eval => true
+        .Debug => true
+    }
+}
+
+/// Apply one validated knob assignment from a release-locked entry point.
+/// Returns (ok, reason) with stable reason codes: ok, release_locked,
+/// unknown_knob, invalid_value, out_of_range.
 pub fn experiment_apply_knob(mut k: Keyboard, name_raw: str, value_raw: str) -> (bool, str) {
+    experiment_apply_knob_for(mut k, name_raw, value_raw, .Release)
+}
+
+/// Apply one knob assignment through an explicit eval/debug entry point.
+pub fn experiment_apply_knob_for(mut k: Keyboard, name_raw: str, value_raw: str, entry: ExperimentOverrideEntry) -> (bool, str) {
+    if !experiment_override_allowed(entry) {
+        return (false, "release_locked")
+    }
+    exp_apply_knob_unlocked(mut k, name_raw, value_raw)
+}
+
+fn exp_apply_knob_unlocked(mut k: Keyboard, name_raw: str, value_raw: str) -> (bool, str) {
     let mut_name = kb.text.lower(name_raw.trim())
     let mut_value = value_raw.trim()
     if mut_name == "guard" { mut_name = "guard_preset" }
@@ -588,51 +622,60 @@ pub fn experiment_apply_knob(mut k: Keyboard, name_raw: str, value_raw: str) -> 
     (true, "ok")
 }
 
-/// Apply a named experiment preset or comma-separated knob=value spec.
-/// Existing unified variant names remain aliases. Returns (ok, reason).
+/// Apply a named experiment preset or comma-separated knob=value spec from a
+/// release-locked entry point. Existing unified variant names remain aliases.
+/// Returns (ok, reason).
 pub fn experiment_apply_state(mut k: Keyboard, state_raw: str) -> (bool, str) {
+    experiment_apply_state_for(mut k, state_raw, .Release)
+}
+
+/// Apply an experiment state through an explicit eval/debug entry point.
+pub fn experiment_apply_state_for(mut k: Keyboard, state_raw: str, entry: ExperimentOverrideEntry) -> (bool, str) {
+    if !experiment_override_allowed(entry) {
+        return (false, "release_locked")
+    }
     let raw = state_raw.trim()
     if raw.is_empty() { return (false, "empty_state") }
     if !raw.contains("=") && !raw.contains(",") {
         let name = kb.text.lower(raw)
         if name == "legacy" || name == "production" || name == "baseline" {
-            let _ = experiment_apply_knob(mut k, "scoring_mode", "legacy")
+            let _ = exp_apply_knob_unlocked(mut k, "scoring_mode", "legacy")
             return (true, "ok")
         }
         if name == "unified" || name == "unified-default" || name == "default-unified" {
-            let _ = experiment_apply_knob(mut k, "scoring_mode", "unified")
-            let _ = experiment_apply_knob(mut k, "scoring_variant", "default")
+            let _ = exp_apply_knob_unlocked(mut k, "scoring_mode", "unified")
+            let _ = exp_apply_knob_unlocked(mut k, "scoring_variant", "default")
             return (true, "ok")
         }
         if name == "unified-base" {
-            let _ = experiment_apply_knob(mut k, "scoring_mode", "unified")
-            let _ = experiment_apply_knob(mut k, "scoring_variant", "base")
+            let _ = exp_apply_knob_unlocked(mut k, "scoring_mode", "unified")
+            let _ = exp_apply_knob_unlocked(mut k, "scoring_variant", "base")
             return (true, "ok")
         }
         if name == "feature-legacy" {
-            let _ = experiment_apply_knob(mut k, "deep_scan", "off")
-            let _ = experiment_apply_knob(mut k, "known_weak_kept", "off")
-            let _ = experiment_apply_knob(mut k, "verb_guard", "off")
-            let _ = experiment_apply_knob(mut k, "ru_yo_fold", "off")
+            let _ = exp_apply_knob_unlocked(mut k, "deep_scan", "off")
+            let _ = exp_apply_knob_unlocked(mut k, "known_weak_kept", "off")
+            let _ = exp_apply_knob_unlocked(mut k, "verb_guard", "off")
+            let _ = exp_apply_knob_unlocked(mut k, "ru_yo_fold", "off")
             return (true, "ok")
         }
         if name == "feature-safe" {
-            let _ = experiment_apply_knob(mut k, "deep_scan", "off")
-            let _ = experiment_apply_knob(mut k, "known_weak_kept", "on")
-            let _ = experiment_apply_knob(mut k, "verb_guard", "on")
-            let _ = experiment_apply_knob(mut k, "ru_yo_fold", "off")
+            let _ = exp_apply_knob_unlocked(mut k, "deep_scan", "off")
+            let _ = exp_apply_knob_unlocked(mut k, "known_weak_kept", "on")
+            let _ = exp_apply_knob_unlocked(mut k, "verb_guard", "on")
+            let _ = exp_apply_knob_unlocked(mut k, "ru_yo_fold", "off")
             return (true, "ok")
         }
         if name == "feature-balanced" {
-            let _ = experiment_apply_knob(mut k, "deep_scan", "on")
-            let _ = experiment_apply_knob(mut k, "known_weak_kept", "on")
-            let _ = experiment_apply_knob(mut k, "verb_guard", "on")
-            let _ = experiment_apply_knob(mut k, "ru_yo_fold", "on")
+            let _ = exp_apply_knob_unlocked(mut k, "deep_scan", "on")
+            let _ = exp_apply_knob_unlocked(mut k, "known_weak_kept", "on")
+            let _ = exp_apply_knob_unlocked(mut k, "verb_guard", "on")
+            let _ = exp_apply_knob_unlocked(mut k, "ru_yo_fold", "on")
             return (true, "ok")
         }
         if unified_variant_valid(name.clone()) {
-            let _ = experiment_apply_knob(mut k, "scoring_mode", "unified")
-            let _ = experiment_apply_knob(mut k, "scoring_variant", name)
+            let _ = exp_apply_knob_unlocked(mut k, "scoring_mode", "unified")
+            let _ = exp_apply_knob_unlocked(mut k, "scoring_variant", name)
             return (true, "ok")
         }
         return (false, "unknown_state")
@@ -644,7 +687,7 @@ pub fn experiment_apply_state(mut k: Keyboard, state_raw: str) -> (bool, str) {
         if parts.len() != 2 {
             return (false, "malformed_assignment")
         }
-        let r = experiment_apply_knob(mut k, parts[0].clone(), parts[1].clone())
+        let r = exp_apply_knob_unlocked(mut k, parts[0].clone(), parts[1].clone())
         if !r.0 {
             return r
         }
@@ -797,31 +840,51 @@ test "experiment registry declares scoring params and guard toggles" {
     assert json.contains("\"provenance\":\"RE-L 9ec578d")
 }
 
+test "experiment release lock blocks production overrides and allows eval debug entries" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", kb.eval.sweep_settings())?
+        assert experiment_release_locked()
+        assert !experiment_override_allowed(.Release)
+        assert experiment_override_allowed(.Eval)
+        assert experiment_override_allowed(.Debug)
+        let locked_knob = experiment_apply_knob(mut k, "ctx_weight", "0.35")
+        assert !locked_knob.0 && locked_knob.1 == "release_locked"
+        assert !k.experiment.params_override
+        let locked_state = experiment_apply_state(mut k, "shape_rank")
+        assert !locked_state.0 && locked_state.1 == "release_locked"
+        assert k.autocorrect_scoring == .Legacy && k.autocorrect_scoring_variant == "default"
+        let eval_knob = experiment_apply_knob_for(mut k, "ctx_weight", "0.35", .Eval)
+        assert eval_knob.0 && eval_knob.1 == "ok"
+        let debug_state = experiment_apply_state_for(mut k, "shape_rank", .Debug)
+        assert debug_state.0 && k.autocorrect_scoring == .Unified && k.autocorrect_scoring_variant == "shape_rank"
+    }
+}
+
 test "experiment state validation rejects unknown knobs and out of range values" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("fixtures/mini", kb.eval.sweep_settings())?
-        let bad = experiment_apply_knob(mut k, "ctx_weight", "9.5")
+        let bad = experiment_apply_knob_for(mut k, "ctx_weight", "9.5", .Eval)
         assert !bad.0 && bad.1 == "out_of_range"
-        let unknown = experiment_apply_knob(mut k, "nope_knob", "1")
+        let unknown = experiment_apply_knob_for(mut k, "nope_knob", "1", .Eval)
         assert !unknown.0 && unknown.1 == "unknown_knob"
-        let bad_enum = experiment_apply_knob(mut k, "scoring_mode", "nope")
+        let bad_enum = experiment_apply_knob_for(mut k, "scoring_mode", "nope", .Eval)
         assert !bad_enum.0 && bad_enum.1 == "invalid_value"
         assert k.autocorrect_scoring == .Legacy
-        let ok = experiment_apply_knob(mut k, "ctx_weight", "0.35")
+        let ok = experiment_apply_knob_for(mut k, "ctx_weight", "0.35", .Eval)
         assert ok.0 && ok.1 == "ok"
         assert k.experiment.params_override
         assert experiment_effective_params(k).ctx_weight > 0.349 && experiment_effective_params(k).ctx_weight < 0.351
-        let ok_guard = experiment_apply_knob(mut k, "phrase_guard", "off")
+        let ok_guard = experiment_apply_knob_for(mut k, "phrase_guard", "off", .Eval)
         assert ok_guard.0 && !k.experiment.guard_phrase
-        let ok_morph_variant = experiment_apply_knob(mut k, "morph_variant", "oov_strict")
+        let ok_morph_variant = experiment_apply_knob_for(mut k, "morph_variant", "oov_strict", .Eval)
         assert ok_morph_variant.0 && k.autocorrect_morph_variant == "oov_strict"
-        let ok_early = experiment_apply_knob(mut k, "guard_morphology_early", "off")
+        let ok_early = experiment_apply_knob_for(mut k, "guard_morphology_early", "off", .Eval)
         assert ok_early.0 && !k.experiment.guard_morphology_early
-        let ok_source = experiment_apply_knob(mut k, "context_source", "none")
+        let ok_source = experiment_apply_knob_for(mut k, "context_source", "none", .Eval)
         assert ok_source.0 && !k.experiment.context_source_q6
-        let state = experiment_apply_state(mut k, "legacy")
+        let state = experiment_apply_state_for(mut k, "legacy", .Eval)
         assert state.0 && k.autocorrect_scoring == .Legacy
-        let alias = experiment_apply_state(mut k, "shape_rank")
+        let alias = experiment_apply_state_for(mut k, "shape_rank", .Eval)
         assert alias.0 && k.autocorrect_scoring == .Unified && k.autocorrect_scoring_variant == "shape_rank"
         let line = experiment_state_line(k, "alias")
         assert line.contains("autocorrect_experiment_state state=alias")
