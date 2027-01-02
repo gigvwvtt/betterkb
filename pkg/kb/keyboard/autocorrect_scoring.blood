@@ -784,7 +784,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         log_unified_scoring_decision(mut k, ctx, typed, top_word, has_top, final_score, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason))
     }
     PickResult {
-        best: final_best
+        best: final_best.clone()
         last_reason: final_reason
         last_word: last_word
         last_count: last_count

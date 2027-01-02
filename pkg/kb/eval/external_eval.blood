@@ -3212,7 +3212,7 @@ pub fn ext_typo_scoring_summary_line(mode: str, report: ExtTypoReport) -> str {
 fn ext_find_scoring_partition(rows: Vec<ExtPartitionCount>) -> ExtPartitionCount {
     for r in rows {
         if r.lang == "ru" && r.group == "all" {
-            return r
+            return r.clone()
         }
     }
     ext_partition_zero("ru", "all")
