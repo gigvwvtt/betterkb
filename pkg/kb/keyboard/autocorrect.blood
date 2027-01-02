@@ -57,7 +57,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let prefix_blocked = false
     let accepted: Vec<CandidateWord> = []
     let guard_ctx = guard_context(k, typed_lc, typed.known)
-    let typed_morph = morphology_guard(k, typed_lc)
+    let typed_morph = morphology_guard_logged(mut k, typed_lc, "pick_typed")
     let cfg = k.tuning.calibration.clone()
     for raw in candidates {
         let raw_word = if log_on { raw.word.clone() } else { "" }
@@ -125,10 +125,12 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             }
             continue
         }
-        if known && known_morph_keep(k, typed_morph, cand.lc) {
+        let keep_morph = if known { known_morph_keep(mut k, typed_morph, cand.lc) } else { false }
+        if keep_morph {
             last_reason = .KnownMorphKept
+            record_morph_point_outcome(mut k, "known_candidate", true)
             if log_on {
-                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc.clone(), true)
+                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc.clone(), true, "none", .None)
                 if mut_trace_emitted < 16u64 {
                     log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0, "known_morph", "morph_known_keep", 0.0, 0.0)
                     mut_trace_emitted += 1
@@ -138,6 +140,9 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 last_cost = cand.cost
             }
             continue
+        }
+        if known {
+            record_morph_point_outcome(mut k, "known_candidate", false)
         }
         let dec = if known {
             evaluate_known_candidate_with_features(typed, cand, k.lang, cfg, k.tuning.features)
@@ -525,7 +530,113 @@ fn morph_field_suffix(s: str) -> str {
     if s.is_empty() { "-" } else { s.clone() }
 }
 
-fn log_morph_guard_block(mut k: Keyboard, morph: kb.morphology.Guard, point: str, gate: str, typed_len: u64, cand_lc: str, has_candidate: bool) {
+fn morph_rule_index(idx: Option<u64>) -> i64 {
+    match idx {
+        .Some(v) => v.to_i64(),
+        .None => -1
+    }
+}
+
+fn log_morph_guard_allow(mut k: Keyboard, morph: kb.morphology.Guard, point: str, gate: str, typed_len: u64, protected_flag: bool, action: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let tr = morph.trace
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("gate", gate),
+        kb.logging.text("point", point),
+        kb.logging.text("action", action),
+        kb.logging.text("decision", kb.morphology.decision_name(morph.decision)),
+        kb.logging.text("matched_set", kb.morphology.decision_matched_set(morph.decision)),
+        kb.logging.text("deny_branch", "none"),
+        kb.logging.text("reason", kb.morphology.reason_name(morph.reason)),
+        kb.logging.text("rule_class", morph_field_text(morph.rule_class)),
+        kb.logging.text("rule_suffix", morph_field_suffix(morph.suffix)),
+        kb.logging.text("feature", morph_field_text(morph.feature)),
+        kb.logging.flag("protected", protected_flag),
+        kb.logging.uint("typed_len", typed_len),
+        kb.logging.uint("stem_len", kb.text.char_count(morph.stem)),
+        kb.logging.text("stem_known_via", kb.morphology.stem_via_name(tr.stem_known_via)),
+        kb.logging.int("matched_rule_index", morph_rule_index(tr.matched_rule_index)),
+        kb.logging.uint("rules_seen", tr.rules_seen),
+        kb.logging.uint("rules_total", tr.rules_total),
+        kb.logging.uint("rules_skipped_min_len", tr.rules_skipped_min_len),
+        kb.logging.uint("rules_skipped_suffix", tr.rules_skipped_suffix),
+        kb.logging.uint("rules_skipped_too_short", tr.rules_skipped_too_short),
+        kb.logging.uint("rules_skipped_min_stem", tr.rules_skipped_min_stem),
+        kb.logging.uint("rules_skipped_stem_unknown", tr.rules_skipped_stem_unknown),
+        kb.logging.uint("rules_skipped_verb_guard", tr.rules_skipped_verb_guard),
+        kb.logging.flag("pack_empty", tr.pack_empty),
+        kb.logging.uint("pack_errors", tr.pack_errors),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "morph_guard_allow", fields);
+}
+
+fn log_morph_guard_correction(mut k: Keyboard, morph: kb.morphology.Guard, check: kb.morphology.CorrectionCheck, point: str, typed_len: u64) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let action = if check.allowed { "correction_allow" } else { "correction_deny" }
+    let cg = check.cand_guard
+    let cand_checked = check.decision != kb.morphology.CorrectionDecision.AllowNotProtected
+        && check.decision != kb.morphology.CorrectionDecision.DenyNonInflection
+    let cand_decision = if cand_checked { kb.morphology.decision_name(cg.decision) } else { "none" }
+    let cand_reason = if cand_checked { kb.morphology.reason_name(cg.reason) } else { "none" }
+    let cand_rule_class = if cand_checked { morph_field_text(cg.rule_class) } else { "none" }
+    let cand_rule_suffix = if cand_checked { morph_field_suffix(cg.suffix) } else { "-" }
+    let cand_via = if cand_checked { kb.morphology.stem_via_name(cg.trace.stem_known_via) } else { "none" }
+    let cand_rules_seen = if cand_checked { cg.trace.rules_seen } else { 0 }
+    let cand_rules_total = if cand_checked { cg.trace.rules_total } else { 0 }
+    let cand_rule_index = if cand_checked { morph_rule_index(cg.trace.matched_rule_index) } else { -1 }
+    let stem_match = cand_checked && !morph.stem.is_empty() && morph.stem == cg.stem
+    let suffix_match = cand_checked && !morph.suffix.is_empty() && morph.suffix == cg.suffix
+    let tr = morph.trace
+    let deny_branch = if check.allowed { "none" } else { kb.morphology.correction_decision_name(check.decision) }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("gate", "morphology_guard"),
+        kb.logging.text("point", point),
+        kb.logging.text("action", action),
+        kb.logging.text("decision", kb.morphology.decision_name(morph.decision)),
+        kb.logging.text("matched_set", kb.morphology.decision_matched_set(morph.decision)),
+        kb.logging.text("correction_decision", kb.morphology.correction_decision_name(check.decision)),
+        kb.logging.text("deny_branch", deny_branch),
+        kb.logging.text("reason", kb.morphology.reason_name(morph.reason)),
+        kb.logging.text("rule_class", morph_field_text(morph.rule_class)),
+        kb.logging.text("rule_suffix", morph_field_suffix(morph.suffix)),
+        kb.logging.text("feature", morph_field_text(morph.feature)),
+        kb.logging.flag("protected", morph.protected),
+        kb.logging.uint("typed_len", typed_len),
+        kb.logging.uint("stem_len", kb.text.char_count(morph.stem)),
+        kb.logging.text("stem_known_via", kb.morphology.stem_via_name(tr.stem_known_via)),
+        kb.logging.int("matched_rule_index", morph_rule_index(tr.matched_rule_index)),
+        kb.logging.uint("rules_seen", tr.rules_seen),
+        kb.logging.uint("rules_total", tr.rules_total),
+        kb.logging.uint("rules_skipped_min_len", tr.rules_skipped_min_len),
+        kb.logging.uint("rules_skipped_suffix", tr.rules_skipped_suffix),
+        kb.logging.uint("rules_skipped_too_short", tr.rules_skipped_too_short),
+        kb.logging.uint("rules_skipped_min_stem", tr.rules_skipped_min_stem),
+        kb.logging.uint("rules_skipped_stem_unknown", tr.rules_skipped_stem_unknown),
+        kb.logging.uint("rules_skipped_verb_guard", tr.rules_skipped_verb_guard),
+        kb.logging.flag("pack_empty", tr.pack_empty),
+        kb.logging.uint("pack_errors", tr.pack_errors),
+        kb.logging.text("cand_decision", cand_decision),
+        kb.logging.text("cand_matched_set", if cand_checked { kb.morphology.decision_matched_set(cg.decision) } else { "none" }),
+        kb.logging.text("cand_reason", cand_reason),
+        kb.logging.text("cand_rule_class", cand_rule_class),
+        kb.logging.text("cand_rule_suffix", cand_rule_suffix),
+        kb.logging.text("cand_stem_known_via", cand_via),
+        kb.logging.int("cand_matched_rule_index", cand_rule_index),
+        kb.logging.uint("cand_rules_seen", cand_rules_seen),
+        kb.logging.uint("cand_rules_total", cand_rules_total),
+        kb.logging.flag("stem_match", stem_match),
+        kb.logging.flag("suffix_match", suffix_match),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "morph_guard_allow", fields);
+}
+
+fn log_morph_guard_block(mut k: Keyboard, morph: kb.morphology.Guard, point: str, gate: str, typed_len: u64, cand_lc: str, has_candidate: bool, correction_decision: str, cand_override: Option<kb.morphology.Guard>) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -533,11 +644,26 @@ fn log_morph_guard_block(mut k: Keyboard, morph: kb.morphology.Guard, point: str
     let mut_cand_reason = "none"
     let mut_cand_rule_class = "none"
     let mut_cand_rule_suffix = "-"
+    let mut_cand_decision = "none"
+    let mut_cand_matched_set = "none"
+    let mut_cand_via = "none"
+    let mut_cand_rules_seen: u64 = 0
+    let mut_cand_rules_total: u64 = 0
+    let mut_cand_rule_index: i64 = -1
     let mut_stem_match = false
     let mut_suffix_match = false
     if has_candidate {
-        let cg = morphology_guard(k, cand_lc)
+        let cg = match cand_override {
+            .Some(g) => g
+            .None => morphology_guard(k, cand_lc)
+        }
         mut_cand_protected = cg.protected
+        mut_cand_matched_set = kb.morphology.decision_matched_set(cg.decision)
+        mut_cand_decision = kb.morphology.decision_name(cg.decision)
+        mut_cand_via = kb.morphology.stem_via_name(cg.trace.stem_known_via)
+        mut_cand_rules_seen = cg.trace.rules_seen
+        mut_cand_rules_total = cg.trace.rules_total
+        mut_cand_rule_index = morph_rule_index(cg.trace.matched_rule_index)
         if cg.protected {
             mut_cand_reason = kb.morphology.reason_name(cg.reason)
             mut_cand_rule_class = morph_field_text(cg.rule_class)
@@ -548,20 +674,45 @@ fn log_morph_guard_block(mut k: Keyboard, morph: kb.morphology.Guard, point: str
             mut_cand_reason = "unprotected"
         }
     }
+    let tr = morph.trace
     let fields = [
         kb.logging.text("lang", k.lang.code()),
         kb.logging.text("gate", gate),
         kb.logging.text("point", point),
+        kb.logging.text("action", "block"),
+        kb.logging.text("decision", kb.morphology.decision_name(morph.decision)),
+        kb.logging.text("matched_set", kb.morphology.decision_matched_set(morph.decision)),
+        kb.logging.text("correction_decision", correction_decision),
+        kb.logging.text("deny_branch", correction_decision),
         kb.logging.text("reason", kb.morphology.reason_name(morph.reason)),
         kb.logging.text("rule_class", morph_field_text(morph.rule_class)),
         kb.logging.text("rule_suffix", morph_field_suffix(morph.suffix)),
         kb.logging.text("feature", morph_field_text(morph.feature)),
+        kb.logging.flag("protected", morph.protected),
         kb.logging.uint("typed_len", typed_len),
         kb.logging.uint("stem_len", kb.text.char_count(morph.stem)),
+        kb.logging.text("stem_known_via", kb.morphology.stem_via_name(tr.stem_known_via)),
+        kb.logging.int("matched_rule_index", morph_rule_index(tr.matched_rule_index)),
+        kb.logging.uint("rules_seen", tr.rules_seen),
+        kb.logging.uint("rules_total", tr.rules_total),
+        kb.logging.uint("rules_skipped_min_len", tr.rules_skipped_min_len),
+        kb.logging.uint("rules_skipped_suffix", tr.rules_skipped_suffix),
+        kb.logging.uint("rules_skipped_too_short", tr.rules_skipped_too_short),
+        kb.logging.uint("rules_skipped_min_stem", tr.rules_skipped_min_stem),
+        kb.logging.uint("rules_skipped_stem_unknown", tr.rules_skipped_stem_unknown),
+        kb.logging.uint("rules_skipped_verb_guard", tr.rules_skipped_verb_guard),
+        kb.logging.flag("pack_empty", tr.pack_empty),
+        kb.logging.uint("pack_errors", tr.pack_errors),
         kb.logging.flag("cand_protected", mut_cand_protected),
+        kb.logging.text("cand_decision", mut_cand_decision),
+        kb.logging.text("cand_matched_set", mut_cand_matched_set),
         kb.logging.text("cand_reason", mut_cand_reason),
         kb.logging.text("cand_rule_class", mut_cand_rule_class),
         kb.logging.text("cand_rule_suffix", mut_cand_rule_suffix),
+        kb.logging.text("cand_stem_known_via", mut_cand_via),
+        kb.logging.int("cand_matched_rule_index", mut_cand_rule_index),
+        kb.logging.uint("cand_rules_seen", mut_cand_rules_seen),
+        kb.logging.uint("cand_rules_total", mut_cand_rules_total),
         kb.logging.flag("stem_match", mut_stem_match),
         kb.logging.flag("suffix_match", mut_suffix_match),
     ]
@@ -940,12 +1091,19 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         log_autocorrect(mut k, word, false, 0, maxd1, best, count, 0, true, "typed_choice", "commit", "learned_choice")
         return apply_correction(mut k, start, end, word, lc, best, true, context_before)
     }
-    let morph = morphology_guard(k, lc)
+    let morph = morphology_guard_logged(mut k, lc, "early")
     if morph.protected && morph.reason != .Inflection {
+        record_morph_point_outcome(mut k, "early", true)
         log_morph_feature(mut k, morph)
-        log_morph_guard_block(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), "", false)
+        log_morph_guard_block(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), "", false, "none", .None)
         log_autocorrect(mut k, word, false, 0, maxd1, "", 0, 0, false, "morphology_guard", "hard_guard", "morph_early")
         return false
+    }
+    record_morph_point_outcome(mut k, "early", false)
+    if morph.protected {
+        log_morph_guard_allow(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), true, "inflection_pending")
+    } else {
+        log_morph_guard_allow(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), false, "allow")
     }
     let typed = typed_word(k, lc)
     let pool_used = k.autocorrect_pool
@@ -1288,11 +1446,21 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     })
     match mut_best {
         .Some(best) => {
-            if morph.protected && !morphology_allows_correction(k, lc, best.lc, morph) {
-                log_morph_feature(mut k, morph)
-                log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true)
-                log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
-                return false
+            if morph.protected {
+                let check = morphology_correction_check(k, lc, best.lc, morph)
+                record_morph_correction_outcome(mut k, check.decision, check.allowed)
+                if !check.allowed {
+                    record_morph_point_outcome(mut k, "post_candidate", true)
+                    log_morph_feature(mut k, morph)
+                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true, kb.morphology.correction_decision_name(check.decision), .Some(check.cand_guard))
+                    log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
+                    return false
+                }
+                record_morph_point_outcome(mut k, "post_candidate", false)
+                log_morph_guard_correction(mut k, morph, check, "post_candidate", kb.text.char_count(lc))
+            } else {
+                record_morph_point_outcome(mut k, "post_candidate", false)
+                log_morph_guard_allow(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), false, "allow")
             }
             let mut_chosen = best.clone()
             let has_ctx_model = false
@@ -1352,8 +1520,12 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         .None => {
             if morph.protected {
+                record_morph_point_outcome(mut k, "no_candidate", true)
                 log_morph_feature(mut k, morph)
-                log_morph_guard_block(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), "", false)
+                log_morph_guard_block(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), "", false, "none", .None)
+            } else {
+                record_morph_point_outcome(mut k, "no_candidate", false)
+                log_morph_guard_allow(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), false, "allow")
             }
             let reason = if morph.protected { "morphology_guard" } else { keep_reason_name(mut_reason) }
             let keep_pipeline = if morph.protected {
@@ -1524,7 +1696,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
     let maxd1 = autocorrect_max_dist(wlen)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
     let typed = typed_word(k, lc)
-    let morph = morphology_guard(k, lc)
+    let morph = morphology_guard_logged(mut k, lc, "deferred")
     let tier1 = autocorrect_tier1(mut k, lc)
     let tier1_hits = tier1.len()
     let shallow_edits = deferred_min_edits(typed.lc, tier1.clone())
@@ -1619,12 +1791,22 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
     })
     match p.best {
         .Some(best) => {
-            if morph.protected && !morphology_allows_correction(k, lc, best.lc, morph) {
-                log_morph_feature(mut k, morph)
-                log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true)
-                log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
-                log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, "tier1", best.word.clone(), false, "morphology_guard", deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
-                return false
+            if morph.protected {
+                let check = morphology_correction_check(k, lc, best.lc, morph)
+                record_morph_correction_outcome(mut k, check.decision, check.allowed)
+                if !check.allowed {
+                    record_morph_point_outcome(mut k, "post_candidate", true)
+                    log_morph_feature(mut k, morph)
+                    log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true, kb.morphology.correction_decision_name(check.decision), .Some(check.cand_guard))
+                    log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard", "hard_guard", "morph_post_candidate")
+                    log_deferred_decision(mut k, word, kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring), tier1_hits, deep_attempted, deep_hits, split_attempted, split_hits, neighbor_attempted, neighbor_hits, tier2_attempted, tier2_hits, merged_candidates, "tier1", best.word.clone(), false, "morphology_guard", deep_skip.clone(), split_skip.clone(), neighbor_skip.clone(), tier2_skip.clone())
+                    return false
+                }
+                record_morph_point_outcome(mut k, "post_candidate", false)
+                log_morph_guard_correction(mut k, morph, check, "post_candidate", kb.text.char_count(lc))
+            } else {
+                record_morph_point_outcome(mut k, "post_candidate", false)
+                log_morph_guard_allow(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), false, "allow")
             }
             let mut_chosen = best.clone()
             let has_ctx_model = false
@@ -1669,8 +1851,12 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
         }
         .None => {
             if morph.protected {
+                record_morph_point_outcome(mut k, "no_candidate", true)
                 log_morph_feature(mut k, morph)
-                log_morph_guard_block(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), "", false)
+                log_morph_guard_block(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), "", false, "none", .None)
+            } else {
+                record_morph_point_outcome(mut k, "no_candidate", false)
+                log_morph_guard_allow(mut k, morph, "no_candidate", "morphology_guard", kb.text.char_count(lc), false, "allow")
             }
             let reason = if morph.protected { "morphology_guard" } else { final_gate.clone() }
             let keep_pipeline = if morph.protected {
@@ -1734,12 +1920,16 @@ fn commit_word(mut k: Keyboard, start: u64, end: u64, move word: str) -> bool {
     gate_record_metric(mut k, "shape", keep_reason_name(shape))
     if shape != .Acceptable {
         if shape == .NonLetter {
-            let morph = morphology_guard(k, lc)
+            let morph = morphology_guard_logged(mut k, lc, "shape")
             if morph.protected {
+                record_morph_point_outcome(mut k, "shape", true)
                 log_morph_feature(mut k, morph)
+                log_morph_guard_block(mut k, morph, "shape", "morphology_guard", kb.text.char_count(lc), "", false, "none", .None)
                 log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, kb.morphology.reason_name(morph.reason), "hard_guard", "shape_morph_guard")
                 return false
             }
+            record_morph_point_outcome(mut k, "shape", false)
+            log_morph_guard_allow(mut k, morph, "shape", "morphology_guard", kb.text.char_count(lc), false, "allow")
         }
         log_autocorrect(mut k, word, false, 0, 0, "", 0, 0, false, keep_reason_name(shape), "precheck", "shape_guard")
         return false

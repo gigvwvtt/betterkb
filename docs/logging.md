@@ -525,15 +525,73 @@ enabled, structured events flow through `kb.logging`:
 - `src=autocorrect ev=morph_guard` (debug only, release-silent) — guarded
   block attribution with bounded metadata and no word or candidate text:
   `lang`, `gate` (`morphology_guard`/`morph_known_keep`), `point`
-  (`early`/`post_candidate`/`no_candidate`/`known_candidate`), `reason`
+  (`early`/`post_candidate`/`no_candidate`/`known_candidate`/`shape`),
+  `action="block"`, `decision` (stable finite terminal path code from
+  `kb.morphology.Decision`: `empty_word`, `invalid_plain`, `invalid_hyphen`,
+  `too_few_segments`, `elongation_known`, `lexicon_hit`, `lexicon_yo`,
+  `folded_yo`, `hyphen_lexicon`, `hyphen_particle`, `hyphen_segments_known`,
+  `hyphen_segment_unknown`, `contraction_hit`, `contraction_miss`,
+  `apostrophe_invalid`, `rule_hit`, `rule_miss`, `irregular_hit`,
+  `inflection_rule_hit`, `verb_guard_hit`, `verb_guard_disabled`,
+  `stem_unknown`, `no_rule_match`), `matched_set`
+  (`word`/`segment`/`stem`/`none`), `correction_decision` (`none`,
+  `allow_not_protected`, `allow_inflection`, `deny_non_inflection`,
+  `deny_cand_unprotected`, `deny_cand_not_inflection`,
+  `deny_suffix_mismatch`, `deny_stem_mismatch`), `deny_branch` (the deny code
+  or `none`), `reason`
   (`public_lexicon`/`hyphenated`/`particle`/`possessive`/`contraction`/
   `inflection`/`irregular`/`yo_form`), `rule_class` (`noun`/`adj`/`verb`/
-  `verb_guard`/`none`), `rule_suffix`, `feature`, `typed_len`, `stem_len`, and
-  for candidate checks `cand_protected`, `cand_reason`, `cand_rule_class`,
-  `cand_rule_suffix`, `stem_match` and `suffix_match`. Emitted only when a
-  morphology or known-morphology guard blocks a row. The external typo eval
-  drains the debug buffer per case and emits only counts-only
+  `verb_guard`/`none`), `rule_suffix`, `feature`, `protected`, `typed_len`,
+  `stem_len`, `stem_known_via`
+  (`none`/`lexicon`/`filter`/`dict`/`base`/`irregular`),
+  `matched_rule_index` (`-1` when no rule matched), `rules_seen`,
+  `rules_total`, `rules_skipped_min_len`, `rules_skipped_suffix`,
+  `rules_skipped_too_short`, `rules_skipped_min_stem`,
+  `rules_skipped_stem_unknown`, `rules_skipped_verb_guard`, `pack_empty` and
+  `pack_errors`; for candidate checks `cand_protected`, `cand_decision`,
+  `cand_matched_set`, `cand_reason`, `cand_rule_class`, `cand_rule_suffix`,
+  `cand_stem_known_via`, `cand_matched_rule_index`, `cand_rules_seen`,
+  `cand_rules_total`, `stem_match` and `suffix_match`. On `post_candidate`
+  deny the candidate fields come from the deciding correction check
+  (`match_rules` result) instead of a second full-word guard pass. Emitted
+  only when a morphology or known-morphology guard blocks a row. The external
+  typo eval drains the debug buffer per case and emits only counts-only
   `ext_typo_morph_guard_eval` lines.
+- `src=autocorrect ev=morph_guard_allow` (debug only, release-silent) — paired
+  allow attribution with the same bounded guard fields and no word or
+  candidate text: `point` (`early`/`post_candidate`/`no_candidate`/`shape`),
+  `action` (`allow`/`inflection_pending`/`correction_allow`/`correction_deny`),
+  `decision`, `matched_set`, `correction_decision`, `deny_branch`, rule
+  counters and, for correction checks, the deciding `cand_*` guard fields plus
+  `stem_match`/`suffix_match`. Covers blank/non-protected allows, protected
+  inflection passing early or corrected to the same stem/suffix
+  (`allow_inflection`), elongation/invalid/rule-miss/verb-guard-disabled
+  paths and the shape-boundary hyphen/particle/contraction decisions.
+- `src=autocorrect ev=morph_pack` (debug only, release-silent) — one bounded
+  load summary emitted on the first debug-logged guard call (or explicitly by
+  the CLI after debug logging is configured): `lang`, `status`
+  (`ok`/`partial`/`missing`/`malformed`), `missing_files`, `malformed_filters`,
+  `parse_errors`, `ru_rules`, `en_rules`, `ru_filter_words`,
+  `en_filter_words`, `en_irregular`, `en_contractions`. Missing or malformed
+  tables remain a non-fatal no-op pack; the event explains why the guard is
+  silent.
+- Morphology guard metrics (debug-log gated, silent when logging is off and in
+  release): `autocorrect.morph.decision.<decision>` counts every runtime
+  `morphology_guard` evaluation by finite decision code;
+  `autocorrect.morph.call.<point>` counts evaluations per call point
+  (`early`/`deferred`/`shape`/`pick_typed`/`known_candidate`/`probe`);
+  `autocorrect.morph.point.<point>.allow|block` counts decision-point outcomes;
+  `autocorrect.morph.correction.allow|deny` and
+  `autocorrect.morph.correction.<correction_decision>` count correction checks;
+  `autocorrect.morph.rules_seen` observes the number of rules visited per
+  evaluation; `autocorrect.morph.rule_skip.<min_len|suffix|too_short|min_stem|
+  stem_unknown|verb_guard>` counts evaluations that skipped at least one rule
+  for that reason; `autocorrect.morph.pack.empty`, `autocorrect.morph.pack.errors`
+  and `autocorrect.morph.pack.status.<status>` count pack degradation. Grep
+  debug logs with `ev=morph_guard`, `ev=morph_guard_allow` and `ev=morph_pack`,
+  or copy the metrics snapshot (`metric name=autocorrect.morph.`). Enable debug
+  logging with `betterkb --log debug --log-file PATH` or on Android debug
+  builds with `bkb_set_log(h, "debug", capacity)`.
 - `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
   dictionary neighbor fallback used when tier 1, deep scan and split found
   nothing: `lang`, `typed`, `hits`, `cand` (the accepted or rejected attempted

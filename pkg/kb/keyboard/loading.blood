@@ -231,7 +231,9 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
     let _ = active_extensions.add(extension_reg, "extension_key_editor")
     let _ = active_extensions.add(extension_reg, "extension_key_launcher")
     let t_layout = std.perf.now_ns()
-    let morph = kb.morphology.load_pack(std.path.join(data_dir, "open_morphology"))
+    let morph_info = kb.morphology.load_pack_info(std.path.join(data_dir, "open_morphology"))
+    let morph = morph_info.pack
+    let morph_load = morph_info.status
     let t_morph = std.perf.now_ns()
     let k = Keyboard {
         settings: settings.clone(),
@@ -314,6 +316,8 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
         ngrams: kb.nextword.ngram_store(),
         ngram_pending: kb.nextword.pending_ngram_writes(),
         data_dir: data_dir.clone(),
+        morph_load: morph_load,
+        morph_pack_logged: false,
         morph: morph,
         ru_next_loaded: ru_model_loaded,
         en_next_loaded: en_model_loaded,

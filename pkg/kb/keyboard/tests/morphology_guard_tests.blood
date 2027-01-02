@@ -203,3 +203,267 @@ test "empty morphology pack preserves existing autocorrect behavior" {
         assert k.editor.text == "вечером"
     }
 }
+
+test "morph guard decision metrics cover branches and stay silent without debug" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
+        k.morph = mini_ru_pack()
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+
+        let g1 = morphology_guard_logged(mut k, "кто", "early")
+        assert g1.protected && g1.decision == .LexiconHit
+        let g2 = morphology_guard_logged(mut k, "сабака", "early")
+        assert !g2.protected && g2.decision == .StemUnknown
+        let g3 = morphology_guard_logged(mut k, "", "early")
+        assert !g3.protected && g3.decision == .EmptyWord
+
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.morph.decision.lexicon_hit count=1")
+        assert metrics.contains("metric name=autocorrect.morph.decision.stem_unknown count=1")
+        assert metrics.contains("metric name=autocorrect.morph.decision.empty_word count=1")
+        assert metrics.contains("metric name=autocorrect.morph.call.early count=3")
+        assert metrics.contains("metric name=autocorrect.morph.rules_seen count=3")
+        assert metrics.contains("metric name=autocorrect.morph.rule_skip.suffix count=1")
+        assert metrics.contains("metric name=autocorrect.morph.rule_skip.stem_unknown count=1")
+        assert metrics.contains("metric name=autocorrect.morph.pack.status.ok count=1")
+        let log_text = k.log.drain_text()
+        assert log_text.contains("src=autocorrect ev=morph_pack")
+        assert log_text.contains("status=\"ok\"")
+
+        // Empty pack still evaluates, with bounded empty/error attribution.
+        let k_empty = kb.keyboard.load("fixtures/mini", morph_settings())?
+        k_empty.morph = kb.morphology.empty_pack()
+        kb.keyboard.set_language(mut k_empty, .Ru)
+        kb.keyboard.set_incognito(mut k_empty, true)
+        kb.keyboard.enable_log(mut k_empty, .Debug, 256)
+        let ge = morphology_guard_logged(mut k_empty, "слово", "early")
+        assert !ge.protected && ge.decision == .NoRuleMatch && ge.trace.pack_empty
+        let me = k_empty.log.metrics_snapshot()
+        assert me.contains("metric name=autocorrect.morph.decision.no_rule_match count=1")
+        assert me.contains("metric name=autocorrect.morph.pack.empty count=1")
+        assert !me.contains("autocorrect.morph.rule_skip")
+
+        let k_bad = kb.keyboard.load("fixtures/mini", morph_settings())?
+        k_bad.morph = kb.morphology.parse_pack("bad row\n", "", "", "", "", "")
+        kb.keyboard.set_language(mut k_bad, .Ru)
+        kb.keyboard.set_incognito(mut k_bad, true)
+        kb.keyboard.enable_log(mut k_bad, .Debug, 256)
+        let gb = morphology_guard_logged(mut k_bad, "слово", "early")
+        assert !gb.protected && gb.decision == .NoRuleMatch && gb.trace.pack_errors >= 1
+        let mb = k_bad.log.metrics_snapshot()
+        assert mb.contains("metric name=autocorrect.morph.pack.errors count=1")
+        let bad_text = k_bad.log.drain_text()
+        assert bad_text.contains("parse_errors=")
+
+        // Missing pack directory reports bounded load status.
+        let missing_info = kb.morphology.load_pack_info("fixtures/mini/does-not-exist-open-morphology")
+        assert missing_info.status.status == "missing"
+        assert missing_info.status.missing_files == 6
+        let ok_info = kb.morphology.load_pack_info("fixtures/mini/open_morphology")
+        assert ok_info.status.status == "ok"
+        assert ok_info.status.parse_errors == 0
+        let k_missing = kb.keyboard.load("fixtures/mini", morph_settings())?
+        k_missing.morph = missing_info.pack
+        k_missing.morph_load = missing_info.status
+        kb.keyboard.set_language(mut k_missing, .Ru)
+        kb.keyboard.set_incognito(mut k_missing, true)
+        kb.keyboard.enable_log(mut k_missing, .Debug, 256)
+        let gm = morphology_guard_logged(mut k_missing, "слово", "early")
+        assert !gm.protected && gm.trace.pack_empty
+        let miss_log = k_missing.log.drain_text()
+        assert miss_log.contains("src=autocorrect ev=morph_pack")
+        assert miss_log.contains("status=\"missing\"")
+        assert miss_log.contains("missing_files=6")
+        assert k_missing.log.metrics_snapshot().contains("metric name=autocorrect.morph.pack.status.missing count=1")
+
+        // Debug off and info-only levels stay silent with no metrics.
+        let quiet = kb.keyboard.load("fixtures/mini", morph_settings())?
+        quiet.morph = mini_ru_pack()
+        kb.keyboard.set_language(mut quiet, .Ru)
+        kb.keyboard.set_incognito(mut quiet, true)
+        let gq = morphology_guard_logged(mut quiet, "кто", "early")
+        assert gq.protected
+        assert quiet.log.pending() == 0
+        assert quiet.log.metrics_snapshot().is_empty()
+
+        let info = kb.keyboard.load("fixtures/mini", morph_settings())?
+        info.morph = mini_ru_pack()
+        kb.keyboard.set_language(mut info, .Ru)
+        kb.keyboard.set_incognito(mut info, true)
+        kb.keyboard.enable_log(mut info, .Info, 128)
+        let _ = morphology_guard_logged(mut info, "кто", "early")
+        assert info.log.pending() == 0
+        assert info.log.metrics_snapshot().is_empty()
+    }
+}
+
+test "morph guard allow correction and shape events carry determining branches without raw text" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
+        k.morph = mini_en_pack()
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+
+        k.editor.set_text("occured")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "occurred"
+        let allow_found = false
+        let corr_found = false
+        for line in k.log.drain_lines() {
+            if line.contains("ev=morph_guard_allow") {
+                assert line.contains("point=")
+                assert line.contains("decision=")
+                assert line.contains("matched_set=")
+                assert line.contains("stem_known_via=")
+                assert line.contains("rules_seen=")
+                assert line.contains("pack_empty=")
+                assert !line.contains("typed=") && !line.contains("cand=")
+                assert !line.contains("occured") && !line.contains("occurred")
+                if line.contains("correction_decision=\"allow_inflection\"") {
+                    corr_found = true
+                    assert line.contains("action=\"correction_allow\"")
+                    assert line.contains("point=\"post_candidate\"")
+                    assert line.contains("deny_branch=\"none\"")
+                    assert line.contains("stem_match=true")
+                    assert line.contains("suffix_match=true")
+                    assert line.contains("cand_decision=\"inflection_rule_hit\"")
+                    assert line.contains("cand_matched_set=\"stem\"")
+                }
+                if line.contains("action=\"inflection_pending\"") {
+                    allow_found = true
+                    assert line.contains("point=\"early\"")
+                    assert line.contains("decision=\"inflection_rule_hit\"")
+                    assert line.contains("matched_set=\"stem\"")
+                    assert line.contains("protected=true")
+                }
+            }
+        }
+        assert allow_found && corr_found
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.morph.decision.inflection_rule_hit count=2")
+        assert metrics.contains("metric name=autocorrect.morph.point.early.allow count=1")
+        assert metrics.contains("metric name=autocorrect.morph.point.post_candidate.allow count=1")
+        assert metrics.contains("metric name=autocorrect.morph.correction.allow count=1")
+        assert metrics.contains("metric name=autocorrect.morph.correction.allow_inflection count=1")
+    }
+}
+
+test "morph guard block deny and hyphen events expose the deciding branch" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
+        k.morph = mini_ru_pack()
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+
+        // Hyphen/particle is blocked at the shape boundary and still logged.
+        k.editor.set_text("кто-то")
+        assert !kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "кто-то"
+        let shape_found = false
+        for line in k.log.drain_lines() {
+            if line.contains("ev=morph_guard") {
+                assert !line.contains("typed=") && !line.contains("cand=")
+                assert !line.contains("кто-то")
+                if line.contains("point=\"shape\"") {
+                    shape_found = true
+                    assert line.contains("action=\"block\"")
+                    assert line.contains("decision=\"hyphen_particle\"")
+                    assert line.contains("matched_set=\"none\"")
+                    assert line.contains("deny_branch=\"none\"")
+                }
+            }
+        }
+        assert shape_found
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.morph.point.shape.block count=1")
+
+        // Early lexicon block reports its decision and lexicon word set.
+        let k2 = kb.keyboard.load("fixtures/mini", morph_settings())?
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.set_incognito(mut k2, true)
+        kb.keyboard.enable_log(mut k2, .Debug, 4096)
+        k2.editor.set_text("пример")
+        assert !kb.keyboard.commit_current_word(mut k2)
+        let early_found = false
+        for line in k2.log.drain_lines() {
+            if line.contains("ev=morph_guard") && line.contains("point=\"early\"") {
+                early_found = true
+                assert line.contains("action=\"block\"")
+                assert line.contains("decision=\"lexicon_hit\"")
+                assert line.contains("matched_set=\"word\"")
+                assert line.contains("stem_known_via=\"lexicon\"")
+                assert line.contains("matched_rule_index=-1")
+                assert line.contains("rules_seen=0")
+                assert line.contains("deny_branch=\"none\"")
+                assert !line.contains("пример")
+                assert !line.contains("typed=") && !line.contains("cand=")
+            }
+        }
+        assert early_found
+        assert k2.log.metrics_snapshot().contains("metric name=autocorrect.morph.point.early.block count=1")
+        assert k2.log.metrics_snapshot().contains("metric name=autocorrect.morph.decision.lexicon_hit count=1")
+
+        // Post-candidate deny uses the correction check's candidate branch.
+        let k3 = kb.keyboard.load("fixtures/mini", morph_settings())?
+        kb.keyboard.set_language(mut k3, .Ru)
+        kb.keyboard.set_incognito(mut k3, true)
+        kb.keyboard.enable_log(mut k3, .Debug, 4096)
+        k3.editor.set_text("привета")
+        assert !kb.keyboard.commit_current_word(mut k3)
+        let deny_found = false
+        for line in k3.log.drain_lines() {
+            if line.contains("ev=morph_guard") && line.contains("point=\"post_candidate\"") {
+                deny_found = true
+                assert line.contains("action=\"block\"")
+                assert line.contains("decision=\"inflection_rule_hit\"")
+                assert line.contains("matched_set=\"stem\"")
+                assert line.contains("correction_decision=\"deny_cand_unprotected\"")
+                assert line.contains("deny_branch=\"deny_cand_unprotected\"")
+                assert line.contains("cand_decision=")
+                assert line.contains("cand_matched_set=")
+                assert !line.contains("привета") && !line.contains("typed=") && !line.contains("cand=")
+            }
+        }
+        assert deny_found
+        let deny_metrics = k3.log.metrics_snapshot()
+        assert deny_metrics.contains("metric name=autocorrect.morph.point.post_candidate.block count=1")
+        assert deny_metrics.contains("metric name=autocorrect.morph.correction.deny count=1")
+        assert deny_metrics.contains("metric name=autocorrect.morph.correction.deny_cand_unprotected count=1")
+    }
+}
+
+test "verb guard disabled decision emits allow event and metrics" {
+    provide { std.sys.Host } {
+        let rules = "inflection\tи\t3\t5\tnone\tverb_guard\n"
+        let pack = kb.morphology.parse_pack(rules, "кто\n", "", "", "", "")
+        let k = kb.keyboard.load("fixtures/mini", morph_settings())?
+        k.morph = pack
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        assert set_autocorrect_feature(mut k, "verb_guard", false)
+        kb.keyboard.enable_log(mut k, .Debug, 2048)
+        k.editor.set_text("говори")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let found = false
+        for line in k.log.drain_lines() {
+            if line.contains("ev=morph_guard_allow") {
+                assert !line.contains("typed=") && !line.contains("cand=")
+                assert !line.contains("говори")
+                if line.contains("decision=\"verb_guard_disabled\"") {
+                    found = true
+                    assert line.contains("action=\"allow\"")
+                    assert line.contains("point=\"early\"")
+                    assert line.contains("protected=false")
+                    assert line.contains("rules_skipped_verb_guard=1")
+                }
+            }
+        }
+        assert found
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.morph.decision.verb_guard_disabled count=")
+        assert metrics.contains("metric name=autocorrect.morph.rule_skip.verb_guard count=")
+    }
+}
