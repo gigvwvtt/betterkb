@@ -121,6 +121,7 @@ fn load_keyboard(lang_s: str, cfg: kb.logging.Config) -> kb.keyboard.Keyboard ne
     let k = kb.keyboard.load(data_dir(), st)?
     kb.keyboard.set_language(mut k, parse_lang(lang_s))
     apply_cli_log(mut k, cfg)
+    kb.keyboard.log_morphology_pack_state(mut k)
     kb.keyboard.log_context_model_state(mut k, parse_lang(lang_s))
     k
 }

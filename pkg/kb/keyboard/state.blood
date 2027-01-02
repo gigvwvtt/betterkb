@@ -141,6 +141,8 @@ pub struct Keyboard {
     pub ngrams: kb.nextword.NgramStore,
     pub ngram_pending: kb.nextword.PendingNgramWrites,
     pub data_dir: str,
+    pub morph_load: kb.morphology.MorphLoadStatus,
+    pub morph_pack_logged: bool,
     pub morph: kb.morphology.Pack,
     pub ru_next_loaded: bool,
     pub en_next_loaded: bool,
