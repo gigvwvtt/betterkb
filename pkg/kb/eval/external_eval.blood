@@ -2608,7 +2608,7 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
             }
         }
         let cls = ext_row_funnel_classify(signals)
-        ext_row_funnel_add(mut funnel_counts, "ru", "typo", r.split.clone(), r.kind.clone(), scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
+        ext_row_funnel_add(mut funnel_counts, "ru", "typo", r.split.clone(), r.kind.clone(), scoring_mode, pool_mode, cls.0, cls.1, cls.2)
         if audit.in_dict {
             let outcome = if r.folded == 1u64 {
                 "corrected"
@@ -4174,11 +4174,11 @@ pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec
         total_rows += 1
         kept_total += kept
         false_total += false_correction
-        let split = ext_word_split(lang.clone(), c.category.clone(), c.word.clone())
+        let split = ext_word_split(lang, c.category.clone(), c.word.clone())
         let outcome = if kept == 1u64 { "negative_safe" } else { "negative_unsafe" }
         let signals = ext_funnel_signals_empty(outcome)
         let cls = ext_row_funnel_classify(signals)
-        ext_row_funnel_add(mut funnel_counts, lang.clone(), "negative", split.clone(), c.category.clone(), scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
+        ext_row_funnel_add(mut funnel_counts, lang, "negative", split.clone(), c.category.clone(), scoring_mode, pool_mode, cls.0, cls.1, cls.2)
         ext_negative_add(mut counts, "all", split, "all", kept, false_correction)
         ext_negative_add(mut counts, "all", "all", "all", kept, false_correction)
         ext_negative_add(mut counts, "category:${c.category}", split, c.category, kept, false_correction)
@@ -4200,7 +4200,7 @@ pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec
         let outcome = if kept == 1u64 { "negative_safe" } else { "negative_unsafe" }
         let signals = ext_funnel_signals_empty(outcome)
         let cls = ext_row_funnel_classify(signals)
-        ext_row_funnel_add(mut funnel_counts, lang.clone(), "negative_existing", "all", "existing", scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
+        ext_row_funnel_add(mut funnel_counts, lang, "negative_existing", "all", "existing", scoring_mode, pool_mode, cls.0, cls.1, cls.2)
         ext_negative_add(mut counts, "existing", "all", "existing", kept, false_correction)
     }
     ext_negative_add(mut counts, "combined", "all", "all", kept_total + existing_kept, false_total + existing_false)
@@ -4534,7 +4534,7 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
         let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(expected_lc.clone()) { 1u64 } else { 0u64 }
         let kept_flag = if actual == c.typed_token { 1u64 } else { 0u64 }
         let wrong_flag = if folded == 0u64 && actual != c.typed_token { 1u64 } else { 0u64 }
-        let row_split = ext_context_split(lang.clone(), c.sent_id.clone(), c.family.clone(), c.typed_token.clone())
+        let row_split = ext_context_split(lang, c.sent_id.clone(), c.family.clone(), c.typed_token.clone())
         if c.negative {
             if actual != c.typed_token {
                 mut_untouched_changed += 1
@@ -4542,7 +4542,7 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
             let negative_outcome = if actual != c.typed_token { "negative_unsafe" } else { "negative_safe" }
             let signals = ext_funnel_signals_empty(negative_outcome)
             let cls = ext_row_funnel_classify(signals)
-            ext_row_funnel_add(mut funnel_counts, lang.clone(), "context", row_split.clone(), c.family.clone(), scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
+            ext_row_funnel_add(mut funnel_counts, lang, "context", row_split.clone(), c.family.clone(), scoring_mode, pool_mode, cls.0, cls.1, cls.2)
         } else {
             let typed_lc = kb.text.lower(c.typed_token.clone())
             let audit = kb.keyboard.autocorrect_generator_audit(mut k, typed_lc, expected_lc.clone())
@@ -4555,7 +4555,7 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
             signals.trace_any_accepted = mut_trace_any_accepted
             signals.trace_winner_is_target = mut_trace_winner_is_target
             let cls = ext_row_funnel_classify(signals)
-            ext_row_funnel_add(mut funnel_counts, lang.clone(), "context", row_split.clone(), c.family.clone(), scoring_mode.clone(), pool_mode.clone(), cls.0, cls.1, cls.2)
+            ext_row_funnel_add(mut funnel_counts, lang, "context", row_split.clone(), c.family.clone(), scoring_mode, pool_mode, cls.0, cls.1, cls.2)
             if audit.in_dict {
                 let outcome = if folded == 1u64 {
                     "corrected"
@@ -4564,7 +4564,7 @@ pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: Ext
                 } else {
                     "wrong"
                 }
-                ext_audit_accumulate(mut audit_counts, lang.clone(), "context", outcome, audit.clone())
+                ext_audit_accumulate(mut audit_counts, lang, "context", outcome, audit.clone())
                 mut_audit_target_present += 1
                 if audit.generated_production {
                     mut_audit_generated_production += 1
