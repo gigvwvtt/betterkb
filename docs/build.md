@@ -22,7 +22,8 @@ Android-приложения (`betterkb-mobile-*.apk`). Все команды в
 Проверка Blood-тулчейна:
 
 ```powershell
-~/.config/opencode/scripts/doctor.ps1
+blood --version
+clang --version
 ```
 
 Установка Android SDK:

@@ -6,8 +6,8 @@
 
 - Проверьте `blood --version`: ожидается `0.0.30`; `blood` должен быть в
   `PATH`.
-- Windows-тулчейн Blood: Clang 16+, `lld-link`, MSVC Build Tools. Проверка:
-  `~/.config/opencode/scripts/doctor.ps1`.
+- Windows-тулчейн Blood: Clang 16+, `lld-link`, MSVC Build Tools.
+  Проверьте `blood --version` (ожидается `0.0.30`) и `clang --version` (16+).
 - Для сборки под Android `mobile/build.ps1` и `mobile/build.sh` сами задают
   `BLOOD_CC`; не переопределяйте его на обычный clang.
 

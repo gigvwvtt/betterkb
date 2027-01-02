@@ -177,7 +177,7 @@ counters and their prune copies), so `--max-rss-mb` provides a hard process RSS
 guard checked at pass boundaries, every 256 lines, during pruning and row
 construction, and around encoding. The summary reports `peak_rss_bytes` in the
 CLI output without changing model bytes or metadata. The streaming/partitioned
-design for larger NEWSru corpora and the sizing audit are in
+design for larger corpora and the sizing audit are in
 [memory-architecture.md](memory-architecture.md).
 
 1. Pass 1 counts canonical unigram candidates and ORs surface flags in

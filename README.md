@@ -2,9 +2,9 @@
 
 betterkb is an open-source keyboard engine in Blood with a desktop CLI and
 REPL, a C ABI for embedding, and an Android input method built on JNI. Public
-builds use only permissively licensed source code and data. The engine,
-layouts, dictionaries, context models, morphology data, themes, fonts and
-icons can be rebuilt and verified from pinned public sources.
+builds use only source code and data under permissive or attribution licenses.
+The engine, layouts, dictionaries, context models, morphology data, themes,
+fonts and icons can be rebuilt and verified from pinned public sources.
 
 ## What is included
 
@@ -12,9 +12,9 @@ icons can be rebuilt and verified from pinned public sources.
   next-word prediction, learned n-grams, swipe typing, morphology guards,
   dictionary and user words, editor, clipboard, emoji search, themes,
   extensions, launcher, logging and evaluation fixtures.
-- BKLM v1/v2 context language models for Russian and English in `data/public/q6/`,
-  built from pinned Tatoeba exports and scored by the runtime in
-  `pkg/kb/context_lm/`.
+- BKLM v3 context language models for Russian and English in `data/public/q6/`
+  (v1/v2 readers retained), built from pinned Tatoeba exports and scored by the
+  runtime in `pkg/kb/context_lm/`.
 - A strict-permissive public data pack in `data/public/` with frequency
   dictionaries, accent tables, emoji catalog and keywords, emoji rules,
   language registry, extension registry and junk tokens.
@@ -35,10 +35,10 @@ Current limitations:
   public pack.
 - Android builds target `arm64-v8a` because Blood currently provides the
   `android-arm64` target.
-- The public repository contains only permissively licensed source code and
-  data. The optional debug private profile reads an external local data
-  directory that is never committed, staged into the APK, or required by
-  public CI. See [docs/clean-room.md](docs/clean-room.md).
+- The public repository contains only source code and data under permissive or
+  attribution licenses. The optional debug private profile reads an external
+  local data directory that is never committed, staged into the APK, or
+  required by public CI. See [docs/clean-room.md](docs/clean-room.md).
 
 ## Documentation
 
@@ -56,7 +56,7 @@ Current limitations:
 - [docs/q6-public-data.md](docs/q6-public-data.md): committed Q6 models, sizes,
   hashes, source pin and attribution.
 - [docs/context-lm-format.md](docs/context-lm-format.md): tokenization,
-  held-out/validation splits, pruning, quantization, backoff, BKLM v1/v2 binary layout and the
+  held-out/validation splits, pruning, quantization, backoff, BKLM v1/v2/v3 binary layout and the
   `betterkb q6-experiments` Blood experiment runner/grid expander for deterministic matrix evaluation.
 - [docs/context-lm-runtime.md](docs/context-lm-runtime.md): loading,
   scoring, ranking integration, `context_model` flag and diagnostics.
@@ -97,8 +97,9 @@ cd ../..
 ```
 
 The CLI resolves its data directory from `BETTERKB_DATA`, then a prepared
-`./data` or `../../data` directory with the public files at its root, then the
-repository public-pack fallback `data/public` or `../../data/public`. A prepared
+`./data` directory with the public files at its root, then the repository
+public-pack fallback `./data/public`, then `../../data` and `../../data/public`.
+A prepared
 data directory contains `ru_frequency.txt`, `en_frequency.txt`, `emojis.json`,
 `emoji_keywords.tsv`, `emoji_rules.tsv`, `accents.tsv`, `extensions.tsv`,
 `languages.tsv`, `lang_packs.txt`, `ru_engine_junk.txt`, `themes.tsv`,
@@ -151,7 +152,7 @@ Developer section with the data profile switch and log sharing. See
 | `pkg/kb/layout/` | Key geometry, layout types, EN/RU layouts, symbols, numbers and phonetic layout; `row_logic/` holds text, filter and ranking rules. |
 | `pkg/kb/dictionary/` | Dictionary types, open-addressed word index, frequency file loader, prefix and fuzzy suggestions, blocked and junk words, learn guard and JSON export/import. |
 | `pkg/kb/nextword/` | Learned next-word pairs and per-locale user n-grams with decay, undo capture and pending writes. Optional model adapters attach when a profile supplies them. |
-| `pkg/kb/context_lm/` | BKLM v1/v2 tokenizer, generator, encoder/decoder and runtime scorer for RU/EN context models. |
+| `pkg/kb/context_lm/` | BKLM v1/v2/v3 tokenizer, generator, encoder/decoder and runtime scorer for RU/EN context models. |
 | `pkg/kb/swipe/` | Swipe geometry, shape matching, smoothing, branch rescue and ranking. |
 | `pkg/kb/morphology/` | RU/EN keep-only suffix, hyphen, `ё`, possessive and contraction guards; BKMS v1 hash-filter parser and public lexicon loader. |
 | `pkg/kb/emoji/` | Public emoji catalog, keyword index and Russian word rules. |
@@ -167,7 +168,7 @@ Developer section with the data profile switch and log sharing. See
 | `app/betterkb-mobile/` | `Engine` wrapper, JSON serializers built with `std.json.Writer`, and `@export("bkb_*")` C ABI groups. |
 | `mobile/` | Android Gradle app, Java IME and UI layer, JNI bridge `betterkb_jni.c`, build scripts and public asset staging. |
 | `data/public/` | Strict-permissive public data pack and manifest. |
-| `data/public/q6/` | Committed BKLM RU (v2) / EN (v1) context models, manifest and attribution files. |
+| `data/public/q6/` | Committed BKLM v3 RU/EN context models, manifest and attribution files. |
 | `data/open_morphology/` | Open morphology runtime tables, provenance manifest and licenses. |
 | `data/themes.tsv`, `data/chameleon.tsv`, `data/fonts/`, `data/licenses/` | Open themes, palettes, fonts, icons and full license texts. |
 | `tools/` | Public data generators, e2e helpers, log analysis, benchmark and CI scripts. |
@@ -220,6 +221,7 @@ CI in `.github/workflows/ci.yml` runs three jobs: `check`, `android` and
 morphology verification, the public asset verifier, CLI smoke tests and
 report-only latency probes. The Android job builds debug and release APKs,
 verifies required public and license assets, runs JUnit tests and compiles
-instrumentation tests. Manual workflows cover benchmarks, device e2e runs,
-Android release builds and Q6 model regeneration. Details are in
+instrumentation tests. Manual workflows cover benchmarks, Android device e2e
+runs, Android release builds, dictionary pack generation and Q6 model
+regeneration. Details are in
 [docs/development.md](docs/development.md) and [docs/eval.md](docs/eval.md).

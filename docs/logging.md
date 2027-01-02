@@ -446,7 +446,7 @@ checkboxes, both on by default:
   candidates and letter taps with non-reversible per-export tokens.
 - `Зашифровать паролем` / `Encrypt with password` encrypts the archive with
   AES-256-GCM using a key derived from the passphrase with
-  PBKDF2-HMAC-SHA256. Ask the owner for the passphrase.
+  PBKDF2-HMAC-SHA256. Use the passphrase agreed with the log recipient.
 
 Turning either checkbox off opens a large red `ТЫ УВЕРЕН?` / `ARE YOU SURE?`
 warning dialog. Disabling encryption explains that the file will be sent
@@ -496,7 +496,7 @@ the audited user-text fields and plain perf lines:
   included. Stack traces are not rewritten, so avoid sharing a log whose
   exception message itself contains user text.
 
-#### Encryption format and owner decryption
+#### Encryption format and decryption
 
 Encrypted archives use a versioned binary header followed by AES-256-GCM
 ciphertext and a 16-byte tag. All lengths are fixed for version 1 and all
@@ -512,7 +512,7 @@ integers are big-endian:
 | 41 | rest | AES-256-GCM ciphertext with 16-byte tag |
 
 The 41-byte header is authenticated as AAD. Each export uses fresh random
-salt and IV. Decrypt ownership-side with the single-file Java tool:
+salt and IV. Decrypt with the single-file Java tool:
 
 ```bash
 java tools/LogDecrypt.java betterkb-logs-20270101-120000.zip.enc '<passphrase>' betterkb-logs.zip
@@ -663,10 +663,11 @@ betterkb --log info --data data autocorrect ru превет
 
 ## Privacy and release
 
-- Debug logs may contain typed words, candidates and editor context by owner
-  decision; they stay in app-private storage and are only read via `run-as`
-  on a debuggable build. The share flow defaults to redacting that text and
-  encrypting the archive; disabling either requires the loud confirmation.
+- Debug logs may contain typed words, candidates and editor context while
+  debug logging is enabled; they stay in app-private storage and are only read
+  via `run-as` on a debuggable build. The share flow defaults to redacting
+  that text and encrypting the archive; disabling either requires the loud
+  confirmation.
 - Release builds have no file sink, no logcat forwarding and no formatting/IO
   overhead from `DebugLog`; the debug flag remains off and telemetry stays off.
 - Any future non-debug sink must be explicitly enabled through

@@ -11,7 +11,7 @@ no text parsing or grid building.
 Android settings also accept a user-supplied local frequency list for the active
 language. This is a separate, self-provided feature outside support: the app
 does not download, upload, bundle or host such files, and the repository ships
-no third-party user lists or omakey data.
+no third-party user lists.
 
 - The accepted input is strict UTF-8 plain text up to 8 MiB with one entry per
   line: `word count` or `word<TAB>weight`, where `count` is an unsigned
@@ -21,15 +21,15 @@ no third-party user lists or omakey data.
   Words are limited to 32 characters, and a file containing words exclusively
   from the other language is rejected. Lines with a malformed word or count are
   rejected with the line number.
-- ZIP/omakey packs (including `manifest.json`/`lm.bin` layouts) and BKD binary
-  packs are rejected with their own statuses; they are not parsed as text.
+- ZIP archives and BKD binary packs are rejected with their own statuses; they
+  are not parsed as text.
 - On Android the validated file is written atomically to app-private storage as
   `engine-data/<lang>_frequency.user.txt` with a small
   `<lang>_frequency.user.meta` summary (language, word count, bytes, SHA-256).
   A stale companion `<lang>_frequency.user.bkdict` is removed so the user file
   loads through the text loader.
 - `pkg/kb/keyboard/loading.blood` prefers `<lang>_frequency.user.txt` over the
-  public `<lang>_frequency.txt` (and legacy fallback name) when loading a
+  public `<lang>_frequency.txt` (and compatibility fallback name) when loading a
   language dictionary. Removing the override restores the public dictionary on
   the next engine load; the Android settings page reloads the engine and rolls
   back the stored file if reload fails. Public data staging only touches
