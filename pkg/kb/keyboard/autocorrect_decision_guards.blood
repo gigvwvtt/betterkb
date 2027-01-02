@@ -477,6 +477,202 @@ pub fn guard_descriptor_available(desc: GuardDescriptor, mode: AutocorrectScorin
     mode_ok && path_ok
 }
 
+/// Runtime switches that live outside `AutocorrectExperimentState` but still
+/// gate guard availability. Defaults match production: feature switches on,
+/// tap geometry and noise habits off, feedback off, morphology variant default,
+/// safety guard preset off.
+pub struct GuardMaskRuntimeSwitches {
+    pub features: AutocorrectFeatures
+    pub tap_geometry_enabled: bool
+    pub noise_habits_enabled: bool
+    pub feedback_enabled: bool
+    pub safety_preset: str
+    pub morph_variant: str
+}
+
+pub fn default_guard_mask_runtime_switches() -> GuardMaskRuntimeSwitches {
+    GuardMaskRuntimeSwitches {
+        features: default_autocorrect_features()
+        tap_geometry_enabled: false
+        noise_habits_enabled: false
+        feedback_enabled: false
+        safety_preset: AUTOCORRECT_GUARD_OFF
+        morph_variant: MORPH_VARIANT_DEFAULT
+    }
+}
+
+/// Canonical experiment toggle name for each guard. Mirrors the descriptor
+/// toggle strings so drift between taxonomy and experiment state is testable.
+pub fn guard_experiment_toggle_name(id: GuardId) -> str {
+    match id {
+        .EntryPolicy => ""
+        .WordShape => "word_shape_guard"
+        .PrecheckEmpty => ""
+        .UserFixed => "user_fixed_guard"
+        .TypoGuard => "typo_guard"
+        .UrlGuard => "url_guard"
+        .SpatialGate => "spatial_gate"
+        .TapBias => "tap_bias"
+        .TapGeometry => "tap_geometry"
+        .NoiseHabits => "noise_habits"
+        .KnownGuard => "known_guard"
+        .LearnedChoice => ""
+        .BlockedWord => "blocked_guard"
+        .CandidateGuard => "multiword_guard"
+        .PrefixLossGuard => "prefix_guard"
+        .PhraseGuard => "phrase_guard"
+        .FeedbackSuppression => "feedback"
+        .MorphologyShape => "morphology_guard"
+        .MorphologyEarly => "morphology_early_guard"
+        .MorphologyCandidate => "morphology_guard"
+        .KnownMorphKeep => "known_morph_guard"
+        .MorphologyPost => "morphology_post_guard"
+        .MorphologyLexicon => "morph_lexicon"
+        .MorphologyRules => "morph_rules"
+        .MorphologyYo => "morph_yo"
+        .MorphologyVerbGuard => "verb_guard"
+        .MorphologyOovStrict => "morph_variant"
+        .KnownValid => "known_common_guard"
+        .KnownShort => "known_common_guard"
+        .KnownWeak => "known_weak_kept"
+        .KnownRare => "known_guard"
+        .LengthDiff => "length_diff_guard"
+        .CostLimit => "cost_limit_guard"
+        .CandidateRank => "rank_floor_guard"
+        .CandidateFrequency => "freq_floor_guard"
+        .DistantEdits => "distant_edits_guard"
+        .LowConfidence => "calibration_confidence_guard"
+        .WeakEvidence => "calibration_evidence_guard"
+        .ProperLikeOov => "proper_like_guard"
+        .ShortLengthEdit => "short_length_guard"
+        .RivalMargin => "rival_margin_guard"
+        .UnifiedBelowMargin => "unified_threshold_guard"
+        .UnifiedRivalMargin => "rival_margin_guard"
+        .EvidenceGuard => "evidence_guard"
+        .SafetyGuard => "safety_guard"
+        .LegacyContextResolution => ""
+        .ContextContribution => "context_guard"
+    }
+}
+
+pub fn guard_toggle_descriptor_consistent(id: GuardId) -> bool {
+    guard_descriptor(id).toggle == guard_experiment_toggle_name(id)
+}
+
+pub fn guard_toggle_consistency_mismatches() -> u64 {
+    let mismatches: u64 = 0
+    let i: u64 = 0
+    while i < GUARD_ORDER.len() {
+        if !guard_toggle_descriptor_consistent(GUARD_ORDER[i]) {
+            mismatches += 1u64
+        }
+        i += 1u64
+    }
+    mismatches
+}
+
+/// Pure mapping from experiment state to guard mask. Composite rules are
+/// explicit and follow engine gating:
+/// - morphology base toggle gates every morphology guard and subfeature;
+/// - KnownMorphKeep also needs known_guard; known common guards need known_guard;
+/// - safety guard runs only when guard_safety is on and the preset is not off;
+/// - context contribution also needs context_source_q6, while legacy context
+///   resolution follows guard_context only;
+/// - deep_scan_trigger and commit_scan_cap are search knobs with no GuardId.
+pub fn guard_mask_from_experiment_state(state: AutocorrectExperimentState) -> GuardMask {
+    guard_mask_from_experiment_state_with_switches(state, default_guard_mask_runtime_switches())
+}
+
+pub fn guard_mask_from_experiment_state_with_switches(state: AutocorrectExperimentState, switches: GuardMaskRuntimeSwitches) -> GuardMask {
+    let safety_preset = kb.text.lower(switches.safety_preset.trim())
+    let safety_on = !safety_preset.is_empty() && safety_preset != AUTOCORRECT_GUARD_OFF
+    let morph_oov_strict = kb.text.lower(switches.morph_variant.trim()) == MORPH_VARIANT_OOV_STRICT
+    let mask = empty_guard_mask()
+    let i: u64 = 0
+    while i < GUARD_ORDER.len() {
+        let id = GUARD_ORDER[i]
+        let enabled = match id {
+            .EntryPolicy => true
+            .WordShape => state.guard_word_shape
+            .PrecheckEmpty => true
+            .UserFixed => state.guard_user_fixed
+            .TypoGuard => state.guard_typo
+            .UrlGuard => state.guard_url
+            .SpatialGate => state.guard_spatial
+            .TapBias => state.tap_bias_apply
+            .TapGeometry => switches.tap_geometry_enabled
+            .NoiseHabits => switches.noise_habits_enabled
+            .KnownGuard => state.guard_known
+            .LearnedChoice => true
+            .BlockedWord => state.guard_blocked
+            .CandidateGuard => state.guard_multiword
+            .PrefixLossGuard => state.guard_prefix
+            .PhraseGuard => state.guard_phrase
+            .FeedbackSuppression => switches.feedback_enabled
+            .MorphologyShape => state.guard_morphology
+            .MorphologyEarly => state.guard_morphology && state.guard_morphology_early
+            .MorphologyCandidate => state.guard_morphology
+            .KnownMorphKeep => state.guard_morphology && state.guard_known_morph && state.guard_known
+            .MorphologyPost => state.guard_morphology && state.guard_morphology_post
+            .MorphologyLexicon => state.guard_morphology && state.guard_morph_lexicon
+            .MorphologyRules => state.guard_morphology && state.guard_morph_rules
+            .MorphologyYo => state.guard_morphology && state.guard_morph_yo
+            .MorphologyVerbGuard => state.guard_morphology && switches.features.verb_guard
+            .MorphologyOovStrict => state.guard_morphology && morph_oov_strict
+            .KnownValid => state.guard_known && state.guard_known_common
+            .KnownShort => state.guard_known && state.guard_known_common
+            .KnownWeak => state.guard_known && switches.features.known_weak_kept
+            .KnownRare => state.guard_known
+            .LengthDiff => state.guard_length_diff
+            .CostLimit => state.guard_cost_limit
+            .CandidateRank => state.guard_rank_floor
+            .CandidateFrequency => state.guard_freq_floor
+            .DistantEdits => state.guard_distant_edits
+            .LowConfidence => state.guard_calibration_confidence
+            .WeakEvidence => state.guard_calibration_evidence
+            .ProperLikeOov => state.guard_proper_like
+            .ShortLengthEdit => state.guard_short_length
+            .RivalMargin => state.guard_rival_margin
+            .UnifiedBelowMargin => state.guard_unified_threshold
+            .UnifiedRivalMargin => state.guard_rival_margin
+            .EvidenceGuard => state.guard_evidence
+            .SafetyGuard => state.guard_safety && safety_on
+            .LegacyContextResolution => state.guard_context
+            .ContextContribution => state.guard_context && state.context_source_q6
+        }
+        if enabled {
+            let _ = guard_mask_enable(mut mask, id)
+        }
+        i += 1u64
+    }
+    mask
+}
+
+pub fn guard_mask_disabled_ids(mask: GuardMask) -> Vec<GuardId> {
+    let out: Vec<GuardId> = []
+    let i: u64 = 0
+    while i < GUARD_ORDER.len() {
+        let id = GUARD_ORDER[i]
+        if !guard_mask_contains(mask, id) {
+            out.push(id)
+        }
+        i += 1u64
+    }
+    out
+}
+
+pub fn guard_mask_disabled_count(mask: GuardMask) -> u64 {
+    GUARD_COUNT - guard_mask_count(mask)
+}
+
+pub fn experiment_state_guard_count(state: AutocorrectExperimentState) -> u64 {
+    guard_mask_count(guard_mask_from_experiment_state(state))
+}
+
+pub fn experiment_state_disabled_guards(state: AutocorrectExperimentState) -> Vec<GuardId> {
+    guard_mask_disabled_ids(guard_mask_from_experiment_state(state))
+}
+
 pub fn empty_guard_mask() -> GuardMask {
     GuardMask { words: [0u64; 2] }
 }

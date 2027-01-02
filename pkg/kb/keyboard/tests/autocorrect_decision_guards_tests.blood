@@ -207,3 +207,409 @@ test "decision trace default is empty and counts only" {
     assert trace.candidate_count == 0u64
     assert trace.tie_break == "none"
 }
+
+test "guard mask from default experiment state matches production defaults" {
+    let state = default_autocorrect_experiment()
+    let mask = guard_mask_from_experiment_state(state)
+    assert guard_mask_count(mask) == 42u64
+    assert guard_mask_disabled_count(mask) == 5u64
+    assert experiment_state_guard_count(state) == 42u64
+    assert guard_mask_contains(mask, .EntryPolicy)
+    assert guard_mask_contains(mask, .WordShape)
+    assert guard_mask_contains(mask, .PrecheckEmpty)
+    assert guard_mask_contains(mask, .UserFixed)
+    assert guard_mask_contains(mask, .TypoGuard)
+    assert guard_mask_contains(mask, .UrlGuard)
+    assert guard_mask_contains(mask, .SpatialGate)
+    assert guard_mask_contains(mask, .TapBias)
+    assert guard_mask_contains(mask, .KnownGuard)
+    assert guard_mask_contains(mask, .LearnedChoice)
+    assert guard_mask_contains(mask, .BlockedWord)
+    assert guard_mask_contains(mask, .CandidateGuard)
+    assert guard_mask_contains(mask, .PrefixLossGuard)
+    assert guard_mask_contains(mask, .PhraseGuard)
+    assert guard_mask_contains(mask, .MorphologyShape)
+    assert guard_mask_contains(mask, .MorphologyEarly)
+    assert guard_mask_contains(mask, .MorphologyCandidate)
+    assert guard_mask_contains(mask, .KnownMorphKeep)
+    assert guard_mask_contains(mask, .MorphologyPost)
+    assert guard_mask_contains(mask, .MorphologyLexicon)
+    assert guard_mask_contains(mask, .MorphologyRules)
+    assert guard_mask_contains(mask, .MorphologyYo)
+    assert guard_mask_contains(mask, .MorphologyVerbGuard)
+    assert guard_mask_contains(mask, .KnownValid)
+    assert guard_mask_contains(mask, .KnownShort)
+    assert guard_mask_contains(mask, .KnownWeak)
+    assert guard_mask_contains(mask, .KnownRare)
+    assert guard_mask_contains(mask, .LengthDiff)
+    assert guard_mask_contains(mask, .CostLimit)
+    assert guard_mask_contains(mask, .CandidateRank)
+    assert guard_mask_contains(mask, .CandidateFrequency)
+    assert guard_mask_contains(mask, .DistantEdits)
+    assert guard_mask_contains(mask, .LowConfidence)
+    assert guard_mask_contains(mask, .WeakEvidence)
+    assert guard_mask_contains(mask, .ProperLikeOov)
+    assert guard_mask_contains(mask, .ShortLengthEdit)
+    assert guard_mask_contains(mask, .RivalMargin)
+    assert guard_mask_contains(mask, .UnifiedBelowMargin)
+    assert guard_mask_contains(mask, .UnifiedRivalMargin)
+    assert guard_mask_contains(mask, .EvidenceGuard)
+    assert guard_mask_contains(mask, .LegacyContextResolution)
+    assert guard_mask_contains(mask, .ContextContribution)
+    assert !guard_mask_contains(mask, .TapGeometry)
+    assert !guard_mask_contains(mask, .NoiseHabits)
+    assert !guard_mask_contains(mask, .FeedbackSuppression)
+    assert !guard_mask_contains(mask, .MorphologyOovStrict)
+    assert !guard_mask_contains(mask, .SafetyGuard)
+    let disabled = guard_mask_disabled_ids(mask)
+    assert disabled.len() == 5u64
+    let state_disabled = experiment_state_disabled_guards(state)
+    assert state_disabled.len() == 5u64
+    assert guard_mask_json(mask).contains("\"count\":42")
+    assert !guard_mask_json(mask).contains("tap_geometry")
+}
+
+test "guard toggle mapping clears every corresponding guard id" {
+    let base = default_autocorrect_experiment()
+
+    let s = base
+    s.guard_word_shape = false
+    let m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .WordShape)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_user_fixed = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .UserFixed)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_typo = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .TypoGuard)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_url = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .UrlGuard)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_spatial = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .SpatialGate)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_phrase = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .PhraseGuard)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_prefix = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .PrefixLossGuard)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_known = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .KnownGuard)
+    assert !guard_mask_contains(m, .KnownMorphKeep)
+    assert !guard_mask_contains(m, .KnownValid)
+    assert !guard_mask_contains(m, .KnownShort)
+    assert !guard_mask_contains(m, .KnownWeak)
+    assert !guard_mask_contains(m, .KnownRare)
+    assert guard_mask_count(m) == 36u64
+
+    s = base
+    s.guard_known_common = false
+    m = guard_mask_from_experiment_state(s)
+    assert guard_mask_contains(m, .KnownGuard)
+    assert guard_mask_contains(m, .KnownWeak)
+    assert guard_mask_contains(m, .KnownRare)
+    assert !guard_mask_contains(m, .KnownValid)
+    assert !guard_mask_contains(m, .KnownShort)
+    assert guard_mask_count(m) == 40u64
+
+    s = base
+    s.guard_proper_like = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .ProperLikeOov)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_short_length = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .ShortLengthEdit)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_evidence = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .EvidenceGuard)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_context = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .LegacyContextResolution)
+    assert !guard_mask_contains(m, .ContextContribution)
+    assert guard_mask_count(m) == 40u64
+
+    s = base
+    s.guard_blocked = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .BlockedWord)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_multiword = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .CandidateGuard)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_length_diff = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .LengthDiff)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_cost_limit = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .CostLimit)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_rank_floor = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .CandidateRank)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_freq_floor = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .CandidateFrequency)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_distant_edits = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .DistantEdits)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_calibration_confidence = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .LowConfidence)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_calibration_evidence = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .WeakEvidence)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_rival_margin = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .RivalMargin)
+    assert !guard_mask_contains(m, .UnifiedRivalMargin)
+    assert guard_mask_count(m) == 40u64
+
+    s = base
+    s.guard_unified_threshold = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .UnifiedBelowMargin)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_morphology_early = false
+    m = guard_mask_from_experiment_state(s)
+    assert guard_mask_contains(m, .MorphologyShape)
+    assert !guard_mask_contains(m, .MorphologyEarly)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_morphology_post = false
+    m = guard_mask_from_experiment_state(s)
+    assert guard_mask_contains(m, .MorphologyCandidate)
+    assert !guard_mask_contains(m, .MorphologyPost)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_morph_lexicon = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .MorphologyLexicon)
+    assert guard_mask_contains(m, .MorphologyRules)
+    assert guard_mask_contains(m, .MorphologyYo)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_morph_rules = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .MorphologyRules)
+    assert guard_mask_contains(m, .MorphologyLexicon)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_morph_yo = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .MorphologyYo)
+    assert guard_mask_contains(m, .MorphologyRules)
+    assert guard_mask_count(m) == 41u64
+
+    s = base
+    s.guard_known_morph = false
+    m = guard_mask_from_experiment_state(s)
+    assert guard_mask_contains(m, .KnownGuard)
+    assert guard_mask_contains(m, .MorphologyShape)
+    assert !guard_mask_contains(m, .KnownMorphKeep)
+    assert guard_mask_count(m) == 41u64
+}
+
+test "guard mask morphology base toggle gates all morphology subfeatures" {
+    let base = default_autocorrect_experiment()
+    let s = base
+    s.guard_morphology = false
+    let m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .MorphologyShape)
+    assert !guard_mask_contains(m, .MorphologyEarly)
+    assert !guard_mask_contains(m, .MorphologyCandidate)
+    assert !guard_mask_contains(m, .KnownMorphKeep)
+    assert !guard_mask_contains(m, .MorphologyPost)
+    assert !guard_mask_contains(m, .MorphologyLexicon)
+    assert !guard_mask_contains(m, .MorphologyRules)
+    assert !guard_mask_contains(m, .MorphologyYo)
+    assert !guard_mask_contains(m, .MorphologyVerbGuard)
+    assert !guard_mask_contains(m, .MorphologyOovStrict)
+    assert guard_mask_contains(m, .WordShape)
+    assert guard_mask_contains(m, .KnownGuard)
+    assert guard_mask_contains(m, .KnownValid)
+    assert guard_mask_count(m) == 33u64
+
+    let sw = default_guard_mask_runtime_switches()
+    sw.morph_variant = MORPH_VARIANT_OOV_STRICT
+    let on = guard_mask_from_experiment_state_with_switches(base, sw)
+    assert guard_mask_contains(on, .MorphologyOovStrict)
+    assert guard_mask_count(on) == 43u64
+    s.guard_morphology = false
+    let off = guard_mask_from_experiment_state_with_switches(s, sw)
+    assert !guard_mask_contains(off, .MorphologyOovStrict)
+    assert guard_mask_count(off) == 33u64
+}
+
+test "guard mask tap feature context and safety switches map explicitly" {
+    let base = default_autocorrect_experiment()
+
+    let s = base
+    s.tap_bias_apply = false
+    let m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .TapBias)
+    assert guard_mask_contains(m, .SpatialGate)
+    assert guard_mask_count(m) == 41u64
+
+    let sw = default_guard_mask_runtime_switches()
+    sw.tap_geometry_enabled = true
+    m = guard_mask_from_experiment_state_with_switches(base, sw)
+    assert guard_mask_contains(m, .TapGeometry)
+    assert !guard_mask_contains(m, .NoiseHabits)
+    assert guard_mask_count(m) == 43u64
+
+    sw = default_guard_mask_runtime_switches()
+    sw.noise_habits_enabled = true
+    m = guard_mask_from_experiment_state_with_switches(base, sw)
+    assert guard_mask_contains(m, .NoiseHabits)
+    assert !guard_mask_contains(m, .TapGeometry)
+    assert guard_mask_count(m) == 43u64
+
+    sw = default_guard_mask_runtime_switches()
+    sw.feedback_enabled = true
+    m = guard_mask_from_experiment_state_with_switches(base, sw)
+    assert guard_mask_contains(m, .FeedbackSuppression)
+    assert guard_mask_count(m) == 43u64
+
+    sw = default_guard_mask_runtime_switches()
+    sw.features.verb_guard = false
+    m = guard_mask_from_experiment_state_with_switches(base, sw)
+    assert !guard_mask_contains(m, .MorphologyVerbGuard)
+    assert guard_mask_contains(m, .MorphologyRules)
+    assert guard_mask_count(m) == 41u64
+
+    sw = default_guard_mask_runtime_switches()
+    sw.features.known_weak_kept = false
+    m = guard_mask_from_experiment_state_with_switches(base, sw)
+    assert !guard_mask_contains(m, .KnownWeak)
+    assert guard_mask_contains(m, .KnownGuard)
+    assert guard_mask_count(m) == 41u64
+
+    sw = default_guard_mask_runtime_switches()
+    sw.features.deep_scan = false
+    sw.features.ru_yo_fold = false
+    m = guard_mask_from_experiment_state_with_switches(base, sw)
+    assert guard_mask_count(m) == 42u64
+    assert guard_mask_text(m) == guard_mask_text(guard_mask_from_experiment_state(base))
+
+    s = base
+    s.context_source_q6 = false
+    m = guard_mask_from_experiment_state(s)
+    assert !guard_mask_contains(m, .ContextContribution)
+    assert guard_mask_contains(m, .LegacyContextResolution)
+    assert guard_mask_count(m) == 41u64
+
+    sw = default_guard_mask_runtime_switches()
+    sw.safety_preset = AUTOCORRECT_GUARD_OOV_RATIO_1_25
+    m = guard_mask_from_experiment_state_with_switches(base, sw)
+    assert guard_mask_contains(m, .SafetyGuard)
+    assert guard_mask_count(m) == 43u64
+
+    s = base
+    s.guard_safety = false
+    let sw_off = default_guard_mask_runtime_switches()
+    sw_off.safety_preset = AUTOCORRECT_GUARD_OOV_RIVAL_4
+    m = guard_mask_from_experiment_state_with_switches(s, sw_off)
+    assert !guard_mask_contains(m, .SafetyGuard)
+    assert guard_mask_count(m) == 42u64
+
+    sw_off = default_guard_mask_runtime_switches()
+    sw_off.safety_preset = AUTOCORRECT_GUARD_OFF
+    m = guard_mask_from_experiment_state_with_switches(base, sw_off)
+    assert !guard_mask_contains(m, .SafetyGuard)
+    assert guard_mask_count(m) == 42u64
+
+    sw_off = default_guard_mask_runtime_switches()
+    sw_off.safety_preset = ""
+    m = guard_mask_from_experiment_state_with_switches(base, sw_off)
+    assert !guard_mask_contains(m, .SafetyGuard)
+    assert guard_mask_count(m) == 42u64
+}
+
+test "guard mask search knobs have no guard id and toggle descriptors stay consistent" {
+    let base = default_autocorrect_experiment()
+    let s = base
+    s.deep_scan_trigger = true
+    s.commit_scan_cap = true
+    let m = guard_mask_from_experiment_state(s)
+    assert guard_mask_count(m) == 42u64
+    assert guard_mask_text(m) == guard_mask_text(guard_mask_from_experiment_state(base))
+    assert guard_id_from_name("deep_scan_trigger") == .None
+    assert guard_id_from_name("commit_scan_cap") == .None
+
+    assert guard_toggle_consistency_mismatches() == 0u64
+    assert guard_experiment_toggle_name(.TapGeometry) == "tap_geometry"
+    assert guard_experiment_toggle_name(.CandidateGuard) == "multiword_guard"
+    assert guard_experiment_toggle_name(.MorphologyOovStrict) == "morph_variant"
+    assert guard_experiment_toggle_name(.EntryPolicy).is_empty()
+    let i: u64 = 0
+    while i < GUARD_ORDER.len() {
+        let id = GUARD_ORDER[i]
+        assert guard_toggle_descriptor_consistent(id)
+        let d = guard_descriptor(id)
+        assert d.toggle == guard_experiment_toggle_name(id)
+        i += 1u64
+    }
+}
