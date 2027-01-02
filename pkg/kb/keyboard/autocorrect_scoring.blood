@@ -701,7 +701,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
         }
     }
-    let final_best = best
+    let final_best = best.clone()
     let final_score = best_score
     let margin_rejected = false
     let rival_rejected = false
