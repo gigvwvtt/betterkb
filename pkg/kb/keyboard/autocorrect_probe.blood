@@ -60,7 +60,6 @@ pub struct AutocorrectTargetProbe {
     pub candidate_cost: u64
     pub candidate_neighbor: bool
     pub candidate_split: bool
-    pub candidate_elongation: bool
     pub rank_score: f64
     pub log_freq: f64
     pub decision_reason: str
@@ -448,7 +447,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
         candidate_cost: 0
         candidate_neighbor: false
         candidate_split: false
-        candidate_elongation: false
         rank_score: 0.0
         log_freq: 0.0
         decision_reason: "no_dict"
@@ -517,7 +515,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
     let mut_candidate_cost: u64 = 0
     let mut_candidate_neighbor = false
     let mut_candidate_split = false
-    let mut_candidate_elongation = false
 
     if tier1_shallow_scope {
         let found = probe_find_target(autocorrect_tier1(mut k, typed_lc.clone()), target_lc.clone(), display_lc.clone())
@@ -529,7 +526,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
                     mut_candidate_cost = c.cost
                     mut_candidate_neighbor = c.neighbor
                     mut_candidate_split = c.split
-                    mut_candidate_elongation = c.elongation
                 }
             }
             .None => {}
@@ -545,7 +541,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
                     mut_candidate_cost = c.cost
                     mut_candidate_neighbor = c.neighbor
                     mut_candidate_split = c.split
-                    mut_candidate_elongation = c.elongation
                 }
             }
             .None => {}
@@ -562,7 +557,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
                     mut_candidate_cost = c.cost
                     mut_candidate_neighbor = c.neighbor
                     mut_candidate_split = c.split
-                    mut_candidate_elongation = c.elongation
                 }
             }
             .None => {}
@@ -579,7 +573,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
                 mut_candidate_cost = c.cost
                 mut_candidate_neighbor = true
                 mut_candidate_split = c.split
-                mut_candidate_elongation = c.elongation
             }
         }
         .None => {}
@@ -594,7 +587,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
                 mut_candidate_cost = c.cost
                 mut_candidate_neighbor = true
                 mut_candidate_split = c.split
-                mut_candidate_elongation = c.elongation
             }
         }
         .None => {}
@@ -610,7 +602,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
                 mut_candidate_cost = c.cost
                 mut_candidate_neighbor = c.neighbor
                 mut_candidate_split = true
-                mut_candidate_elongation = c.elongation
             }
         }
         .None => {}
@@ -626,7 +617,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
                     mut_candidate_cost = c.cost
                     mut_candidate_neighbor = c.neighbor
                     mut_candidate_split = c.split
-                    mut_candidate_elongation = c.elongation
                 }
             }
             .None => {}
@@ -643,7 +633,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
                     mut_candidate_cost = c.cost
                     mut_candidate_neighbor = c.neighbor
                     mut_candidate_split = c.split
-                    mut_candidate_elongation = c.elongation
                 }
             }
             .None => {}
@@ -654,7 +643,6 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
     probe.candidate_cost = mut_candidate_cost
     probe.candidate_neighbor = mut_candidate_neighbor
     probe.candidate_split = mut_candidate_split
-    probe.candidate_elongation = mut_candidate_elongation
     if probe.rare_only || probe.entry_count == 0 {
         probe.decision_reason = "rare_or_zero"
         probe.decision_subtype = "rare_or_zero"
@@ -668,7 +656,7 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
             rank_score: probe.rank_score
             log_freq: probe.log_freq
             user: false
-            elongation: probe.candidate_elongation
+            elongation: false
             neighbor: probe.candidate_neighbor
             split: probe.candidate_split
         }

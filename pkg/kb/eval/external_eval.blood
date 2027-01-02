@@ -1344,9 +1344,6 @@ fn ext_probe_candidate_class(p: kb.keyboard.AutocorrectTargetProbe) -> str {
     if !p.candidate_found {
         return "unavailable"
     }
-    if p.candidate_elongation {
-        return "elongation"
-    }
     if p.candidate_neighbor && p.candidate_split {
         return "neighbor_split"
     }
