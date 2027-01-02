@@ -100,6 +100,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         if known && known_morph_keep(k, typed_morph, cand.lc) {
             last_reason = .KnownMorphKept
             if log_on {
+                log_morph_guard_block(mut k, typed_morph.clone(), "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc.clone(), true)
                 last_word = raw_word.clone()
                 last_count = cand.count
                 last_cost = cand.cost
@@ -359,6 +360,57 @@ fn log_feature_gate(mut k: Keyboard, feature: str, enabled: bool, gate: str) {
     } else {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.feature.${feature}.disabled")
     }
+}
+
+fn morph_field_text(s: str) -> str {
+    if s.is_empty() { "none" } else { s.clone() }
+}
+
+fn morph_field_suffix(s: str) -> str {
+    if s.is_empty() { "-" } else { s.clone() }
+}
+
+fn log_morph_guard_block(mut k: Keyboard, morph: kb.morphology.Guard, point: str, gate: str, typed_len: u64, cand_lc: str, has_candidate: bool) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let mut_cand_protected = false
+    let mut_cand_reason = "none"
+    let mut_cand_rule_class = "none"
+    let mut_cand_rule_suffix = "-"
+    let mut_stem_match = false
+    let mut_suffix_match = false
+    if has_candidate {
+        let cg = morphology_guard(k, cand_lc)
+        mut_cand_protected = cg.protected
+        if cg.protected {
+            mut_cand_reason = kb.morphology.reason_name(cg.reason)
+            mut_cand_rule_class = morph_field_text(cg.rule_class.clone())
+            mut_cand_rule_suffix = morph_field_suffix(cg.suffix.clone())
+            mut_stem_match = !morph.stem.is_empty() && morph.stem == cg.stem
+            mut_suffix_match = !morph.suffix.is_empty() && morph.suffix == cg.suffix
+        } else {
+            mut_cand_reason = "unprotected"
+        }
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("gate", gate),
+        kb.logging.text("point", point),
+        kb.logging.text("reason", kb.morphology.reason_name(morph.reason)),
+        kb.logging.text("rule_class", morph_field_text(morph.rule_class.clone())),
+        kb.logging.text("rule_suffix", morph_field_suffix(morph.suffix.clone())),
+        kb.logging.text("feature", morph_field_text(morph.feature.clone())),
+        kb.logging.uint("typed_len", typed_len),
+        kb.logging.uint("stem_len", kb.text.char_count(morph.stem.clone())),
+        kb.logging.flag("cand_protected", mut_cand_protected),
+        kb.logging.text("cand_reason", mut_cand_reason),
+        kb.logging.text("cand_rule_class", mut_cand_rule_class),
+        kb.logging.text("cand_rule_suffix", mut_cand_rule_suffix),
+        kb.logging.flag("stem_match", mut_stem_match),
+        kb.logging.flag("suffix_match", mut_suffix_match),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "morph_guard", fields);
 }
 
 fn log_morph_feature(mut k: Keyboard, morph: kb.morphology.Guard) {
@@ -666,7 +718,8 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
     let morph = morphology_guard(k, lc)
     if morph.protected && morph.reason != .Inflection {
-        log_morph_feature(mut k, morph)
+        log_morph_feature(mut k, morph.clone())
+        log_morph_guard_block(mut k, morph, "early", "morphology_guard", kb.text.char_count(lc), "", false)
         log_autocorrect(mut k, word, false, 0, maxd1, "", 0, 0, false, "morphology_guard")
         return false
     }
@@ -853,7 +906,8 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     match mut_best {
         .Some(best) => {
             if morph.protected && !morphology_allows_correction(k, lc, best.lc, morph) {
-                log_morph_feature(mut k, morph)
+                log_morph_feature(mut k, morph.clone())
+                log_morph_guard_block(mut k, morph, "post_candidate", "morphology_guard", kb.text.char_count(lc), best.lc.clone(), true)
                 log_autocorrect(mut k, word, false, 0, mut_maxd, best.word, best.count, best.cost, false, "morphology_guard")
                 return false
             }
@@ -903,7 +957,8 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         .None => {
             if morph.protected {
-                log_morph_feature(mut k, morph)
+                log_morph_feature(mut k, morph.clone())
+                log_morph_guard_block(mut k, morph.clone(), "no_candidate", "morphology_guard", kb.text.char_count(lc), "", false)
             }
             let reason = if morph.protected { "morphology_guard" } else { keep_reason_name(mut_reason) }
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_word, mut_count, mut_cost, false, reason)

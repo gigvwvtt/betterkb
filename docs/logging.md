@@ -222,6 +222,18 @@ enabled, structured events flow through `kb.logging`:
   eval enables debug logging for one bounded case at a time, drains the buffer
   immediately and emits only aggregate gate and stage counts. Silent when
   logging is off.
+- `src=autocorrect ev=morph_guard` (debug only, release-silent) — guarded
+  block attribution with bounded metadata and no word or candidate text:
+  `lang`, `gate` (`morphology_guard`/`morph_known_keep`), `point`
+  (`early`/`post_candidate`/`no_candidate`/`known_candidate`), `reason`
+  (`public_lexicon`/`hyphenated`/`particle`/`possessive`/`contraction`/
+  `inflection`/`irregular`/`yo_form`), `rule_class` (`noun`/`adj`/`verb`/
+  `verb_guard`/`none`), `rule_suffix`, `feature`, `typed_len`, `stem_len`, and
+  for candidate checks `cand_protected`, `cand_reason`, `cand_rule_class`,
+  `cand_rule_suffix`, `stem_match` and `suffix_match`. Emitted only when a
+  morphology or known-morphology guard blocks a row. The external typo eval
+  drains the debug buffer per case and emits only counts-only
+  `ext_typo_morph_guard_eval` lines.
 - `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
   dictionary neighbor fallback used when tier 1, deep scan and split found
   nothing: `lang`, `typed`, `hits`, `cand` (the accepted or rejected attempted

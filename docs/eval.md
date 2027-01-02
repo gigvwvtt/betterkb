@@ -29,7 +29,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_morph_guard_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -129,8 +129,15 @@ Kept typo rows also report counts-only attribution for groups `all`,
 `gate` and `count` per kept row; `ext_typo_stage_eval` lines carry the
 candidate search `stage` (`tier1`, `deep`, `split`, `neighbor`, `tier2`),
 presence `state` (`present`/`absent`) and stage `gate` with a `count`.
-The eval temporarily enables the bounded debug log to read these stable gate
-fields and drains it per case; no word, candidate or sentence text is emitted.
+`ext_typo_morph_guard_eval` lines break the kept hard-guard rows down by
+`lang`, `group`, `gate`, `point` (`early`, `post_candidate`, `no_candidate`,
+`known_candidate`), guard `reason`/`rule_class`/`rule_suffix`/`feature`,
+`typed_len`, `stem_len`, code-point `edit`, `typed_in_dict`,
+`target_in_dict`, candidate guard fields (`cand_protected`, `cand_reason`,
+`cand_rule_class`, `cand_rule_suffix`, `stem_match`, `suffix_match`) and
+`count`. The eval temporarily enables the bounded debug log to read these
+stable gate fields and drains it per case; no word, candidate or sentence text
+is emitted.
 The suite is report-only: tests assert runner success, determinism, parser
 counts and metric bounds, not a quality floor.
 
@@ -269,7 +276,8 @@ third-party corpus data for normal PR checks.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
 - External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
-  `ext_typo_stage_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256,
+  `ext_typo_stage_eval`, `ext_typo_morph_guard_eval` and `ext_nextword_eval`
+  lines with fixture bytes/SHA-256,
   input/skip counters, metric counts/rates, bootstrap CI fields and counts-only
   kept-row gate attribution; CI writes them to the job summary and
   `external-eval.log`.
