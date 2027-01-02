@@ -895,7 +895,7 @@ fn ext_build_probe_counts(attrs: Vec<ExtKeptAttr>) -> Vec<ExtCandidateProbeCount
         }
         rows.push(ExtCandidateProbeCount {
             lang: "ru",
-            group: group,
+            group: group.clone(),
             gate: parts[0].clone(),
             stage: parts[1].clone(),
             probe: parts[2].clone(),
