@@ -25,4 +25,5 @@ public interface PanelHost {
     void rememberClip(String value);
     void showFeedback(String text);
     void setPanelMode(PanelMode mode);
+    boolean setTheme(String keyOrName);
 }

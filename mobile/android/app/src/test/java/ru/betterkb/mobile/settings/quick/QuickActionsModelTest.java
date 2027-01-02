@@ -1,6 +1,7 @@
 package ru.betterkb.mobile.settings.quick;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -54,5 +55,19 @@ public class QuickActionsModelTest {
         assertEquals(2, QuickActionsModel.destinationForGap(2, 3, 5));
         assertEquals(0, QuickActionsModel.destinationForGap(0, 0, 0));
         assertEquals(4, QuickActionsModel.destinationForGap(4, 99, 5));
+    }
+
+    @Test
+    public void snippetsStartsHiddenUntilRestored() {
+        String[] all = {"clipboard", "editor", "launcher", "themes", "settings", "snippets"};
+        List<String> initial = new ArrayList<>(
+                Arrays.asList("clipboard", "editor", "launcher", "themes", "settings"));
+        List<String> active = QuickActionsModel.active(initial, all);
+        assertEquals(Collections.singletonList("snippets"),
+                QuickActionsModel.hidden(active, all));
+        List<String> restored = QuickActionsModel.restore(active, "snippets", all);
+        assertEquals(Arrays.asList("clipboard", "editor", "launcher", "themes", "settings",
+                "snippets"), restored);
+        assertTrue(QuickActionsModel.hidden(restored, all).isEmpty());
     }
 }

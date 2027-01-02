@@ -29,6 +29,7 @@
     <string name="action_editor">Редактор</string>
     <string name="action_launcher">Лаунчер</string>
     <string name="action_themes">Темы</string>
+    <string name="action_snippets">Сниппеты</string>
     <string name="action_one_handed_left">Одной рукой: слева</string>
     <string name="action_one_handed_right">Одной рукой: справа</string>
     <string name="action_one_handed_full">На всю ширину</string>
@@ -59,6 +60,8 @@
     <string name="clipboard_kept_pinned">Закреплённых сохранено: %1$d</string>
     <string name="clipboard_pinned_feedback">Закреплено</string>
     <string name="clipboard_unpinned_feedback">Откреплено</string>
+    <string name="snippets_title">Сниппеты</string>
+    <string name="snippets_empty">Закрепите запись в буфере обмена, чтобы использовать её как сниппет.</string>
     <string name="editor_title">Редактор</string>
     <string name="editor_undo">Отменить</string>
     <string name="editor_redo">Повторить</string>

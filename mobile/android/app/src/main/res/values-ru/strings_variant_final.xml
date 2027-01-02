@@ -250,6 +250,15 @@
     <string name="variant_final_keys_icon_style_sub">Вид значков Shift, Backspace и Enter</string>
     <string name="variant_final_keys_icon_outline">Контурные</string>
     <string name="variant_final_keys_icon_filled">Залитые</string>
+    <string name="variant_final_strip_motion_title">Продвинутые настройки вида</string>
+    <string name="variant_final_strip_motion_sub">Тонкая настройка появления и скрытия строки подсказок над клавиатурой.</string>
+    <string name="variant_final_strip_duration_title">Длительность анимации</string>
+    <string name="variant_final_strip_duration_value">%1$d мс</string>
+    <string name="variant_final_strip_slide_title">Дистанция сдвига</string>
+    <string name="variant_final_strip_slide_value">%1$d dp</string>
+    <string name="variant_final_strip_ease_title">Сила сглаживания</string>
+    <string name="variant_final_strip_ease_value">%1$d%%</string>
+    <string name="variant_final_strip_reset">Сбросить анимацию строки</string>
 
     <!-- Preview -->
     <string name="variant_final_preview_title">Предпросмотр</string>
@@ -431,6 +440,8 @@
     <string name="variant_final_quick_launcher_sub">Быстрый запуск до шести приложений</string>
     <string name="variant_final_quick_themes">Темы</string>
     <string name="variant_final_quick_themes_sub">Переключить тему клавиатуры</string>
+    <string name="variant_final_quick_snippets">Сниппеты</string>
+    <string name="variant_final_quick_snippets_sub">Закреплённые текстовые сниппеты</string>
     <string name="variant_final_quick_settings">Настройки</string>
     <string name="variant_final_quick_settings_sub">Открыть этот экран</string>
 
@@ -627,7 +638,10 @@
     <string name="variant_final_quick_preview_clipboard_count">Записей в истории: %1$d</string>
     <string name="variant_final_quick_preview_editor_sample">Так выглядит поле ввода: текст можно поправить курсором и вернуть отменой.</string>
     <string name="variant_final_quick_preview_launcher_note">До шести приложений в один тап</string>
-    <string name="variant_final_quick_preview_themes_note">Переключает тему клавиатуры</string>
+    <string name="variant_final_quick_preview_themes_note">Открывает выбор темы; нажмите на тему, чтобы применить</string>
+    <string name="variant_final_quick_preview_snippets_note">Открывает закреплённые сниппеты; нажмите, чтобы вставить</string>
+    <string name="variant_final_quick_preview_snippets_count">Закреплённых сниппетов: %1$d</string>
+    <string name="variant_final_quick_preview_snippets_empty">Закрепите запись в буфере, чтобы использовать её как сниппет</string>
     <string name="variant_final_quick_preview_settings_note">Открывает настройки клавиатуры</string>
     <string name="variant_final_quick_preview_panel_title">Как это выглядит</string>
     <string name="variant_final_language_note">Список прокручивается и подходит для любого числа языков. Доступные сейчас:</string>

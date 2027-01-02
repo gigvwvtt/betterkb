@@ -127,13 +127,20 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 - JNI `read_json` переиспользует thread-local буфер вместо `malloc(256 KiB)`
   на каждый вызов.
 - `KeyboardCanvas` переиспользует пулы `RectF`, кисти, метрики темы и шрифты;
-  `CandidateStrip` анимирует строку кандидатов 120 мс fade-in. Пустая строка
-  кандидатов сворачивается по `CandidateStripVisibility`/`StripTransition`:
-  высота окна IME уменьшается на 30 dp без изменения масштаба клавиш, показ
-  расширяет окно сразу, скрытие ждёт fade-out 140 мс и затем схлопывает
-  высоту; покадровая анимация системного resize окна IME не используется.
-  Чистые классификаторы и геометрия вынесены в `input/`, `theme/`, `ui/` с
-  JUnit-тестами.
+  `CandidateStrip` плавно кроссфейдит смену кандидатов/context-fix за 120 мс с
+  ease-out. Пустая строка кандидатов сворачивается по
+  `CandidateStripVisibility`/`StripTransition`: высота окна IME уменьшается на
+  30 dp без изменения масштаба клавиш. Показ расширяет окно сразу, скрытие ждёт
+  fade-out и затем схлопывает высоту; содержимое строки анимируется per-frame
+  по ease-out кривой с настраиваемыми в «Продвинутых настройках вида»
+  длительностью (60–400 мс, по умолчанию 200 мс), сдвигом (0–12 dp, по
+  умолчанию 6 dp) и силой сглаживания (0–100%, по умолчанию 65%). Быстрая
+  смена show→hide продолжает переход с текущей видимости без скачка, а смена
+  настроек на лету перезапускает сегмент с того же значения. Покадровая
+  анимация системного resize окна IME не используется: платформа меняет высоту
+  окна мгновенно, а интерполируется только содержимое внутри полосы (с
+  clipRect по высоте строки). `StripEasing`/`StripMotionSettings` и чистая
+  геометрия вынесены в `input/`, `theme/`, `ui/`, `settings/` с JUnit-тестами.
 - `pkg/kb/keyboard/candidates.blood` пишет в `perf`: `p=` prefix/fuzzy, `z=` fuzzy, `c=`
   corrections/emoji, `r=` rerank, `f=` filter (микросекунды). Лог:
   `betterkb.perf: candidates bg=..ms refresh=..ms p=.. z=.. c=.. r=.. f=..
@@ -168,7 +175,7 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
 | Внешний вид клавиш/подсказок | `ui/KeyboardView.java`, `ui/KeyPainter.java`, `ui/KeyboardCanvas.java`, `theme/ThemeRoles.java` |
 | Размеры и геометрия клавиатуры | `ui/KeyboardSize.java`, `ui/KeyboardGeometry.java`, `ui/KeyboardView.java`; ширины раскладок нормализованы в `pkg/kb/layout/layout_builders.blood` |
 | Жесты, флики, свайпы | `ui/KeyboardTouchRouter.java`, `input/FlickGesture.java`, `input/TwoFingerGesture.java`, `input/TwoFingerTracker.java`, `pkg/kb/keyboard/gestures.blood` (`swipe_points`, `side_flick`) |
-| Панели эмодзи, буфера и редактора | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/EditorPanel.java`, `panels/EditorPanelLayout.java`, `panels/QuickActionsPanel.java`, `panels/QuickActionsLayout.java` |
+| Панели эмодзи, буфера, редактора, сниппетов и выбора темы | `panels/EmojiPanel.java`, `panels/ClipboardPanel.java`, `panels/ClipboardPanelState.java`, `panels/EditorPanel.java`, `panels/EditorPanelLayout.java`, `panels/QuickActionsPanel.java`, `panels/QuickActionsLayout.java`, `panels/SnippetsPanel.java`, `panels/SnippetsModel.java`, `panels/ThemePickerPanel.java`, `theme/ThemePickerModel.java` |
 | Настройки | `SettingsActivity.java` (тонкий хост), `settings/core/*`, `settings/theme/*`, `settings/ui/*`, `settings/{home,tuning,appearance,sound,language,gestures,dictionary,quick,info,developer}/*`, `settings/TuningSettings.java`, `pkg/kb/config/settings.blood` |
 | Словарь и экспорт/импорт | `ui/DictionaryDialogs.java`, `ui/UiDialogs.java`, `engine/Engine.java`, `pkg/kb/dictionary/transfer.blood` |
 | IME-окно и системные бары | `BetterKbService.java`, `input/ImeTextMirror.java`, `input/ClipboardWatcher.java`, `ui/ImeWindowChrome.java`, `ui/EdgeToEdge.java` |
@@ -224,8 +231,9 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   (клавиши, превью, панель акцентов), `KeySurfaceStyle` (стиль поверхности
   клавиши), `KeyLabelLayout` (оптическое центрирование подписей),
   `KeyHints` (подписи подсказок на клавишах), `CandidateStrip` (3 слота,
-  context-fix, анимация), `CandidateStripVisibility`/`StripTransition` (чистое
-  решение высоты и fade/slide строки кандидатов), `KeyboardTouchRouter` (тапы, свайпы, флики,
+  context-fix, анимация), `CandidateStripVisibility`/`StripTransition`/
+  `StripEasing` (чистое решение высоты, кривой и состояния fade/slide строки
+  кандидатов), `KeyboardTouchRouter` (тапы, свайпы, флики,
   two-finger, side-delete, hold-панель), `TapRules`, `KeyHit`,
   `KeyProximityGrid` (сетка 32×16, до 16 клавиш на ячейку), `KeyHitCache`
   (кэш по раскладке, размеру и режиму), `HoldPanelLayout`, `SlideModifier`,
@@ -253,15 +261,21 @@ Engine (Java JSON-мост, fast-delta) ──► NativeEngine (JNI, synchronize
   `ClipboardPanelState` (чистое отображение заголовков карточек, hit-классификация,
   footer/ellipsis-геометрия и подсчёт закреплённых), `EditorPanel` (встроенная
   панель редактора вместо диалога), `EditorPanelLayout` (чистые группы, геометрия
-  и hit-тестинг действий), `QuickActionsPanel` (hold-and-slide меню),
-  `QuickActionsLayout` (чистое вертикальное центрирование иконок и подписей),
-  `EmojiCatalog`.
+  и hit-тестинг действий), `SnippetsPanel` (черновая панель закреплённых
+  сниппетов), `SnippetsModel` (чистый фильтр закреплённых записей и ограничение
+  заголовка), `ThemePickerPanel` (панель выбора темы в две колонки),
+  `ThemePickerModel` (чистый порядок тем, выбранная тема, разрешение System и
+  превью), `QuickActionsPanel` (hold-and-slide меню), `QuickActionsLayout`
+  (чистое вертикальное центрирование иконок и подписей), `EmojiCatalog`.
 - **`input/`** — `FlickGesture`, `TwoFingerGesture`, `TwoFingerTracker`,
   `PunctuationCycle`, `Accents`, `HoldOptions`, `SwipeTrace`,
   `ImeTextMirror`, `InputFieldSession`, `ClipboardWatcher`.
-- **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст).
+- **`theme/`** — `ThemeRoles` (семейства стилей, метрики, цвета, контраст),
+  `ThemeResolver` (разрешение системной темы/дня-ночи), `ThemePickerModel`
+  (порядок тем, выбор, превью), `ThemeCycle` (чистый выбор следующей темы для
+  long-press переключения в debug-панели).
 - **`settings/`** — общие модели и настройки (`QuickActionsPrefs`,
-  `HapticSettings`, `LicenseCatalog`, `TuningSettings`, `TuningCatalog`,
+  `HapticSettings`, `StripMotionSettings`, `LicenseCatalog`, `TuningSettings`, `TuningCatalog`,
   `AutocorrectFeatureSettings`, `FeaturePolicy`) и frontend-модули:
   `core/` (навигация, порты, telemetry), `theme/` (палитра, тема),
   `ui/` (фабрики виджетов, базовый `SettingsFeature`, рендерер),
@@ -291,20 +305,21 @@ ru/betterkb/mobile/
   panels/    PanelHost, PanelMode, PanelColors, PanelTouchState,
              EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
              ClipboardPanelState, EditorPanel, EditorPanelLayout,
+             SnippetsPanel, SnippetsModel, ThemePickerPanel,
              QuickActionsPanel, QuickActionsLayout, EmojiCatalog
   logging/   DebugLog, DebugLogConfig, LogSink, LogcatSink,
              DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
              DebugMetrics, DebugLogExportCopier, DebugLogExport
   settings/  core/ theme/ ui/ home/ tuning/ appearance/ sound/ language/
              gestures/ dictionary/ quick/ info/ developer/;
-             QuickActionsPrefs, HapticSettings, LicenseCatalog,
+             QuickActionsPrefs, HapticSettings, StripMotionSettings, LicenseCatalog,
              TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
              FeaturePolicy
-  theme/     ThemeRoles
+  theme/     ThemeRoles, ThemeResolver, ThemePickerModel, ThemeCycle
   ui/        KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
              KeyboardCanvas, KeyPainter, KeySurfaceStyle, KeyLabelLayout,
              KeyHints, CandidateStrip, CandidateStripVisibility,
-             StripTransition, KeyFeedback, KeyboardFeedback,
+             StripTransition, StripEasing, KeyFeedback, KeyboardFeedback,
              KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
              KeyHit, KeyProximityGrid, KeyHitCache,
              TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,

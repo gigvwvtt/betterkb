@@ -44,4 +44,14 @@ public class QuickActionsPrefsTest {
         assertEquals("editor,settings,clipboard", stored);
         assertEquals(actions, QuickActionsPrefs.parse(stored));
     }
+
+    @Test
+    public void snippetsIsKnownOptInAndKeepsOrderWhenEnabled() {
+        assertTrue(QuickActionsPrefs.isKnown("snippets"));
+        assertEquals(Arrays.asList("clipboard", "editor", "launcher", "themes", "settings",
+                "snippets"), Arrays.asList(QuickActionsPrefs.ACTIONS));
+        assertEquals(Arrays.asList("themes", "snippets", "clipboard"),
+                QuickActionsPrefs.parse("themes,snippets,clipboard"));
+        assertTrue(!QuickActionsPrefs.defaultOrder().contains("snippets"));
+    }
 }

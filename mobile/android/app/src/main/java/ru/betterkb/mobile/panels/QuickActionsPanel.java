@@ -142,6 +142,7 @@ public final class QuickActionsPanel {
             case "editor": return KeyboardIcons.EDITOR;
             case "launcher": return KeyboardIcons.LAUNCHER;
             case "themes": return KeyboardIcons.THEMES;
+            case "snippets": return KeyboardIcons.CLIPBOARD;
             case "settings": return KeyboardIcons.SETTINGS;
             default: return null;
         }
@@ -153,6 +154,7 @@ public final class QuickActionsPanel {
             case "editor": return R.string.action_editor;
             case "launcher": return R.string.action_launcher;
             case "themes": return R.string.action_themes;
+            case "snippets": return R.string.action_snippets;
             case "settings":
             default: return R.string.action_settings;
         }

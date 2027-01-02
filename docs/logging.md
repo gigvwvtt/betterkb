@@ -225,8 +225,11 @@ enabled, structured events flow through `kb.logging`:
   in the public dictionary the same eval also emits counts-only
   `ext_typo_candidate_probe` lines for bounded report-only cap/scope probes
   (`stage`, `probe`, `state`, `reason`, `gate`, `count`) without changing
-  defaults or emitting text, plus counts-only
-  `ext_typo_policy_census` axis/bucket counts and
+  defaults or emitting text. Kept `no_candidate` rows with an absent expected
+  target also emit counts-only `ext_typo_absent_source_eval` classifications
+  against the open morphology lexicon, morphology guard rules and loaded Q6
+  vocabulary, with categories and `q6_model=present|absent`. The same eval
+  also emits counts-only `ext_typo_policy_census` axis/bucket counts and
   `ext_typo_policy_sensitivity` bounded policy-variant counts (`scope`,
   `outcome`, `variant`, `gate`, `reason`, `probe`, `metric`, `count`) with
   calibration/class and guard-stage splits. No raw typed, expected or
@@ -415,11 +418,20 @@ events without changing existing e2e log strings:
   one-handed side switches, slide modifiers, flicks, candidate flicks,
   punctuation/symbol flicks, side delete, hold panel open/pick and
   accent/symbol picks, swipe trace start/result/miss, tap key/drop/symbol;
-- UI/state: panel mode opens (emoji/clipboard/letters), action/quick-action
+- UI/state: panel mode opens (emoji/clipboard/snippets/themes/letters), action/quick-action
   opens, slow draw/refresh timings (`ui.draw_ms`, candidate refresh), language,
-  theme, layout size, space label, one-handed, phonetic, font and engine
+  theme (including debug toolbar cycle `source=cycle`/`result`/`themes` fields,
+  in-keyboard picker `ev=theme.picker.open`/`apply`/`close` with bounded
+  `key`/`result`/`to`/`stored`/`night`/`themes` fields and counters
+  `theme.picker.open`, `theme.picker.apply(.applied/.failed)`,
+  `theme.picker.close`), layout size, space label, one-handed, phonetic, font and engine
   setting changes (`betterkb.state` `ev=setting.change`/`language.change`/
-  `theme.change`/`layout.size.change`/`one_handed.change`);
+  `theme.change`/`layout.size.change`/`one_handed.change`), candidate strip
+  show/hide decisions and live motion settings (`betterkb.ui`
+  `ev=strip.transition gate=target|collapse target=show|hide layout=expanded|collapsed duration_ms=... slide_dp=... ease_pct=... interrupted=0|1`
+  and `betterkb.state ev=strip.motion.change gate=settings|reload ...` with
+  `ui.strip.*`/`state.strip_motion.*` metrics; no candidate/text content);
+  debug-only `ev=snippets.insert len=<n>` and counter `snippets.insert`.
 - engine/storage/exceptions: cold-open/init/save timing histograms
   (`engine.cold_open_ms`, `engine.cold_profile_ms`, `engine.cold_hints_ms`,
   `engine.cold_stage_ms`, `engine.cold_engine_ms`, `engine.cold_data_ms`,
@@ -786,7 +798,9 @@ betterkb --log info --data data autocorrect ru превет
   (stable `ev=variant.final.*` formatter, timed `duration_ms` and `.ms`
   metric, bounded newline-safe fields, silent disabled/release-gated sink),
   `SettingsNavigatorTest`, `SettingsSearchIndexTest`, `ThemePaletteCacheTest`,
-  `DictionaryModelTest`, `QuickActionsModelTest` and model tests.
+  `DictionaryModelTest`, `QuickActionsModelTest`, `StripMotionSettingsTest`
+  (strip animation bounds/defaults, normalization, fake `PrefsGateway`
+  persistence) and model tests.
 
 ### Settings frontend observability (`betterkb.final`)
 
@@ -801,13 +815,19 @@ typed input, dictionary words, clipboard content and passwords are never
 logged. Grep `ev=variant.final.` (or `variant.final.` in metrics snapshots)
 for navigation/render reasons, palette cache hits/misses, theme sync/change,
 home search/readiness/collapse/test-input transitions, home test completion persistence (`ev=variant.final.home.test_persist` with `action=save|clear`, bounded `source=`, `reason=`, `persisted=` fields; never typed text), tuning presets/editor/
-tuner, appearance keys/font/size/preview, sound/vibration test results,
-language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/
+tuner, appearance keys/font/size/preview (including
+`ev=variant.final.appearance.strip_motion gate=live|reset duration_ms=... slide_dp=... ease_pct=...`
+when the advanced strip motion sliders change or reset), sound/vibration test
+results, language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/
 swipe/refresh, local frequency-list picker/import/apply/remove
 (`ev=variant.final.private_pack.*` with `gate=`, `lang=`, `result=`, `reason=`,
 `bytes=`, `words=`, `line=`, `sha256=`, `duration_ms=`; never the file name or
 file contents), quick drag/reorder/preview, license open/read and debug-only
-profile/autocorrect/share flows. `betterkb analyze-logs --section settings`
+profile/autocorrect/share flows. Keyboard runtime (debug only) also logs
+`betterkb.state ev=strip.motion.change gate=settings|reload ...` and
+`betterkb.ui ev=strip.transition gate=target|collapse target=show|hide layout=expanded|collapsed duration_ms=... slide_dp=... ease_pct=... interrupted=0|1`
+with bounded `state.strip_motion.*`/`ui.strip.*` counters.
+`betterkb analyze-logs --section settings`
 classifies these lines as UI events/counts and keeps the existing
 `theme.change`, `language.change`, `setting.change`, `share.warning`,
 `dictionary.swipe` and `quick.preview.open` aggregations.

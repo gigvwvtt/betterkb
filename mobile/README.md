@@ -82,8 +82,10 @@ adb shell ime set ru.betterkb.mobile/.BetterKbService
   переключает Shift, удержанный вверх — Caps Lock, флик вниз скрывает
   клавиатуру.
 - Настройка вида: маршрут `APPEARANCE` внутри `SettingsActivity` открывается из
-  «Вид → Настройка вида» и напрямую из быстрого действия «Темы» (назад
-  возвращает к клавиатуре). Внутри живое интерактивное превью клавиатуры
+  «Вид → Настройка вида»; быстрое действие «Темы» открывает встроенную панель
+  выбора темы над клавиатурой (все темы движка и системная, превью, галочка
+  текущей, прокрутка, Close и тап-применение без открытия настроек). Внутри
+  «Настройки вида» живое интерактивное превью клавиатуры
   (можно печатать), полноэкранный предпросмотр, 16 открытых/оригинальных
   тем + системная, открытые шрифты Manrope/Roboto/Fira Sans/Montserrat/Oswald,
   стиль иконок «Контурные/Залитые», размер `XXS..XXL`, размер текста,
@@ -138,6 +140,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
                    Accents, SwipeTrace, ImeTextMirror, ClipboardWatcher
   panels/          EmojiPanel, EmojiQuery, EmojiPanelRenderer, ClipboardPanel,
                    ClipboardPanelState, EditorPanel, EditorPanelLayout,
+                   SnippetsPanel, SnippetsModel, ThemePickerPanel,
                    QuickActionsPanel, QuickActionsLayout, EmojiCatalog,
                    PanelHost, PanelMode, PanelColors, PanelTouchState
   logging/         DebugLog, DebugLogConfig, LogSink, LogcatSink,
@@ -147,7 +150,7 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
                    TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
                    FeaturePolicy + feature-модули core/theme/ui/home/tuning/
                    appearance/sound/language/gestures/dictionary/quick/info/developer
-  theme/           ThemeRoles
+  theme/           ThemeRoles, ThemeResolver, ThemePickerModel, ThemeCycle
   ui/              KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                    KeyboardCanvas, KeyPainter, CandidateStrip,
                    CandidateStripVisibility, StripTransition, KeyboardFeedback,
@@ -245,7 +248,8 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   `EngineStateFileTest`, `FastStateDeltaParserTest`, `FlickGestureTest`,
   `TwoFingerGestureTest`, `TwoFingerTrackerTest`, `PunctuationCycleTest`,
   `SwipeTraceTest`, `KeyboardGeometryTest`, `KeyboardSizeTest`,
-  `ThemeRolesTest`, `HapticSettingsTest`, `QuickActionsPrefsTest`.
+  `ThemeRolesTest`, `ThemeCycleTest`, `ThemePickerModelTest`,
+  `HapticSettingsTest`, `QuickActionsPrefsTest`.
   Instrumentation `EngineLifecycleTest` проверяет ленивую смену языка,
   `trimMemory` и явную ошибку загрузки; `EngineBridgeBenchTest` содержит
   сценарий `engine_cold_open_ru`.
@@ -265,7 +269,9 @@ JNI-обёртка собирается с `jni.h` из sysroot NDK (не из J
   `settings`, `hold`, `actions`, `launcher`, `ime` (или `all`). `launcher`
   проверяет, что лаунчер открывает `SettingsActivity`; `ime` включает
   `BetterKbService` на реальном arm64-устройстве или эмуляторе, открывает
-  поле проверки ввода на главной настроек и печатает `привет`.
+  поле проверки ввода на главной настроек и печатает `привет`; `actions`
+  проверяет, что быстрое действие «Темы» открывает встроенный выбор темы и
+  применяет/закрывает его через debug-события `theme.picker.*`.
 - `python3 tools/bench_engine.py --self-test` и
   `python3 tools/ci/bench_gate.py --self-test` проверяют бенчмарк-обвязку;
   подробности в [docs/benchmarks.md](../docs/benchmarks.md).

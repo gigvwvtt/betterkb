@@ -24,9 +24,13 @@ import ru.betterkb.mobile.panels.EmojiPanel;
 import ru.betterkb.mobile.panels.PanelHost;
 import ru.betterkb.mobile.panels.PanelMode;
 import ru.betterkb.mobile.panels.QuickActionsPanel;
+import ru.betterkb.mobile.panels.SnippetsPanel;
+import ru.betterkb.mobile.panels.ThemePickerPanel;
 import ru.betterkb.mobile.input.PunctuationCycle;
 import ru.betterkb.mobile.logging.DebugLog;
 import ru.betterkb.mobile.logging.DebugMetrics;
+import ru.betterkb.mobile.settings.StripMotionSettings;
+import ru.betterkb.mobile.theme.ThemeCycle;
 import ru.betterkb.mobile.theme.ThemeResolver;
 
 import java.util.List;
@@ -71,6 +75,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
     private final EmojiPanel emojiPanel;
     private final ClipboardPanel clipboardPanel;
     private final EditorPanel editorPanel;
+    private final SnippetsPanel snippetsPanel;
+    private final ThemePickerPanel themePickerPanel;
     private final QuickActionsPanel quickActions;
     private final StripTransition stripTransition = new StripTransition();
     private Runnable stripAnimTick;
@@ -124,13 +130,18 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         emojiPanel = new EmojiPanel(this);
         clipboardPanel = new ClipboardPanel(this);
         editorPanel = new EditorPanel(this);
+        snippetsPanel = new SnippetsPanel(this);
+        themePickerPanel = new ThemePickerPanel(this);
         quickActions = new QuickActionsPanel(this);
         toolbarH = 0f;
         stripH = 30f * kit.density;
         stripAnimTick = () -> {
             long now = SystemClock.uptimeMillis();
             boolean layoutChanged = stripTransition.update(now);
-            if (layoutChanged) requestLayout();
+            if (layoutChanged) {
+                requestLayout();
+                logStripTransition("collapse", false, stripTransition.layoutVisible(), false);
+            }
             invalidate();
             if (stripTransition.animating(now)) {
                 removeCallbacks(stripAnimTick);
@@ -149,6 +160,9 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 KeyHints.PREFS_KEY, KeyHints.DEFAULT));
         keyTextSize = KeyboardTextSize.normalize(prefs.getString(
                 KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
+        StripMotionSettings.Values stripMotion = loadStripMotion(prefs);
+        stripTransition.configure(SystemClock.uptimeMillis(), stripMotion.durationMs,
+                stripMotion.slideDp, stripMotion.easePercent);
         oneHandedSide = normalizeOneHandedSide(prefs.getString("one_handed_side", "off"));
         sizeKey = KeyboardSize.normalize(prefs.getString("keyboard_size", "M"));
         sizeScale = KeyboardSize.factor(sizeKey);
@@ -250,6 +264,77 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                     + normalized + " from=" + old);
         }
         invalidate();
+    }
+
+    public int stripAnimationDurationMs() {
+        return (int) stripTransition.durationMs();
+    }
+
+    public int stripAnimationSlideDp() {
+        return stripTransition.slideDp();
+    }
+
+    public int stripAnimationEasePercent() {
+        return stripTransition.easePercent();
+    }
+
+    public void setStripMotion(int durationMs, int slideDp, int easePercent) {
+        StripMotionSettings.Values values = StripMotionSettings.normalize(
+                durationMs, slideDp, easePercent);
+        int oldDuration = stripAnimationDurationMs();
+        int oldSlide = stripAnimationSlideDp();
+        int oldEase = stripAnimationEasePercent();
+        getContext().getSharedPreferences("betterkb_ui", Context.MODE_PRIVATE)
+                .edit()
+                .putInt(StripMotionSettings.DURATION_KEY, values.durationMs)
+                .putInt(StripMotionSettings.SLIDE_KEY, values.slideDp)
+                .putInt(StripMotionSettings.EASE_KEY, values.easePercent)
+                .apply();
+        if (oldDuration == values.durationMs && oldSlide == values.slideDp
+                && oldEase == values.easePercent) {
+            return;
+        }
+        stripTransition.configure(SystemClock.uptimeMillis(), values.durationMs,
+                values.slideDp, values.easePercent);
+        if (DebugLog.isEnabled()) {
+            DebugMetrics.increment("state.strip_motion.change");
+            DebugLog.i("betterkb.state", "ev=strip.motion.change gate=settings"
+                    + " duration_ms=" + values.durationMs + " slide_dp=" + values.slideDp
+                    + " ease_pct=" + values.easePercent
+                    + " from_duration_ms=" + oldDuration
+                    + " from_slide_dp=" + oldSlide
+                    + " from_ease_pct=" + oldEase);
+        }
+        refreshStripTransition();
+        invalidate();
+    }
+
+    private static StripMotionSettings.Values loadStripMotion(SharedPreferences prefs) {
+        return StripMotionSettings.normalize(
+                prefs.getInt(StripMotionSettings.DURATION_KEY,
+                        StripMotionSettings.DEFAULT_DURATION_MS),
+                prefs.getInt(StripMotionSettings.SLIDE_KEY,
+                        StripMotionSettings.DEFAULT_SLIDE_DP),
+                prefs.getInt(StripMotionSettings.EASE_KEY,
+                        StripMotionSettings.DEFAULT_EASE_PERCENT));
+    }
+
+    private void reloadStripMotion(SharedPreferences prefs, long now) {
+        StripMotionSettings.Values values = loadStripMotion(prefs);
+        int oldDuration = stripAnimationDurationMs();
+        int oldSlide = stripAnimationSlideDp();
+        int oldEase = stripAnimationEasePercent();
+        boolean changed = oldDuration != values.durationMs || oldSlide != values.slideDp
+                || oldEase != values.easePercent;
+        stripTransition.configure(now, values.durationMs, values.slideDp, values.easePercent);
+        if (!changed || !DebugLog.isEnabled()) return;
+        DebugMetrics.increment("state.strip_motion.reload");
+        DebugLog.i("betterkb.state", "ev=strip.motion.change gate=reload"
+                + " duration_ms=" + values.durationMs + " slide_dp=" + values.slideDp
+                + " ease_pct=" + values.easePercent
+                + " from_duration_ms=" + oldDuration
+                + " from_slide_dp=" + oldSlide
+                + " from_ease_pct=" + oldEase);
     }
 
     private static String normalizeOneHandedSide(String side) {
@@ -355,6 +440,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                     KeyHints.PREFS_KEY, KeyHints.DEFAULT));
             keyTextSize = KeyboardTextSize.normalize(prefs.getString(
                     KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
+            reloadStripMotion(prefs, SystemClock.uptimeMillis());
             String savedLang = prefs.getString("language", "");
             if (!savedLang.isEmpty() && !savedLang.equals(engine.lang())) {
                 engine.setLanguage(savedLang);
@@ -443,9 +529,29 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 emojiPanel.searchAvailable());
     }
 
+    private void logStripTransition(String gate, boolean target, boolean layout,
+                                    boolean interrupted) {
+        if (!DebugLog.isEnabled()) return;
+        DebugMetrics.increment("ui.strip." + gate);
+        DebugLog.d("betterkb.ui", "ev=strip.transition gate=" + gate
+                + " target=" + (target ? "show" : "hide")
+                + " layout=" + (layout ? "expanded" : "collapsed")
+                + " duration_ms=" + stripTransition.durationMs()
+                + " slide_dp=" + stripTransition.slideDp()
+                + " ease_pct=" + stripTransition.easePercent()
+                + " interrupted=" + (interrupted ? 1 : 0));
+    }
+
     void refreshStripTransition() {
         long now = SystemClock.uptimeMillis();
+        boolean beforeTarget = stripTransition.targetVisible();
+        boolean wasAnimating = stripTransition.animating(now);
         boolean layoutChanged = stripTransition.setTarget(stripTargetVisible(), now);
+        boolean targetChanged = beforeTarget != stripTransition.targetVisible();
+        if (DebugLog.isEnabled() && (targetChanged || layoutChanged)) {
+            logStripTransition("target", stripTransition.targetVisible(),
+                    stripTransition.layoutVisible(), wasAnimating && targetChanged);
+        }
         removeCallbacks(stripAnimTick);
         if (stripTransition.animating(now)) {
             postDelayed(stripAnimTick, Math.max(1L, stripTransition.remainingMs(now)));
@@ -497,6 +603,16 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
 
     public EditorPanel editorPanel() {
         return editorPanel;
+    }
+
+    @Override
+    public SnippetsPanel snippetsPanel() {
+        return snippetsPanel;
+    }
+
+    @Override
+    public ThemePickerPanel themePickerPanel() {
+        return themePickerPanel;
     }
 
     @Override
@@ -588,6 +704,7 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
                 KeyHints.PREFS_KEY, KeyHints.DEFAULT));
         keyTextSize = KeyboardTextSize.normalize(prefs.getString(
                 KeyboardTextSize.PREFS_KEY, KeyboardTextSize.DEFAULT));
+        reloadStripMotion(prefs, SystemClock.uptimeMillis());
         if (DebugLog.isEnabled() && boxedKeys != oldBoxed) {
             DebugMetrics.increment("state.boxed_keys.reload");
             DebugLog.i("betterkb.state", "ev=boxed_keys.reload boxed_keys=" + boxedKeys);
@@ -739,24 +856,20 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         List<Engine.Theme> list = engine.themes();
         String saved = savedThemePreference();
         String current = ThemeResolver.isSystem(saved) ? ThemeResolver.SYSTEM_KEY : engine.theme().key;
-        int idx = -1;
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).key.equals(current)) {
-                idx = i;
-                break;
-            }
-        }
         String displayName;
-        if (list.isEmpty()) {
+        String result = "applied";
+        Engine.Theme next = ThemeCycle.next(list, current);
+        if (next == null) {
+            result = "fallback";
             engine.setTheme("Fresh");
             rememberThemeKey(engine.theme().key);
             displayName = engine.theme().name;
         } else {
-            Engine.Theme next = list.get((idx + 1 + list.size()) % list.size());
             String resolved = ThemeResolver.resolveRequestedKey(next.key, isNightMode());
             boolean ok = engine.setTheme(resolved);
             if (!ok && !resolved.equals(next.key)) ok = engine.setTheme(next.key);
             if (!ok) {
+                result = "fallback";
                 engine.setTheme("Fresh");
                 rememberThemeKey(engine.theme().key);
             } else {
@@ -768,14 +881,17 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         }
         if (DebugLog.isEnabled()) {
             DebugMetrics.increment("state.theme.change");
-            DebugLog.i("betterkb.state", "ev=theme.change from=" + current + " to=" + engine.theme().key);
+            DebugLog.i("betterkb.state", "ev=theme.change from=" + current
+                    + " to=" + engine.theme().key + " source=cycle"
+                    + " result=" + result + " themes=" + list.size());
         }
         invalidate();
         lastThemeKey = engine.theme().key;
         if (listener != null) listener.onThemeChanged(engine.theme());
-        return displayName;
+        return displayName == null ? "" : displayName;
     }
 
+    @Override
     public boolean setTheme(String keyOrName) {
         if (!isReady()) return false;
         String old = engine.theme().key;
@@ -1082,7 +1198,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
             case "clipboard": setPanelMode(PanelMode.CLIPBOARD); break;
             case "editor": setPanelMode(PanelMode.EDITOR); break;
             case "launcher": setPanelMode(PanelMode.LETTERS); listener.onOpenLauncher(); break;
-            case "themes": setPanelMode(PanelMode.LETTERS); listener.onOpenThemes(); break;
+            case "themes": setPanelMode(PanelMode.THEMES); break;
+            case "snippets": setPanelMode(PanelMode.SNIPPETS); break;
             case "settings": setPanelMode(PanelMode.LETTERS); listener.onOpenSettings(); break;
             default: break;
         }
@@ -1127,6 +1244,8 @@ public class KeyboardView extends View implements PanelHost, KeyboardTouchRouter
         emojiPanel.onModeChanged();
         clipboardPanel.onModeChanged();
         editorPanel.onModeChanged();
+        snippetsPanel.onModeChanged();
+        themePickerPanel.onModeChanged();
         if (DebugLog.isEnabled() && old != mode) {
             String name = mode.name().toLowerCase(java.util.Locale.US);
             DebugMetrics.increment("panel.open." + name);

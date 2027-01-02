@@ -250,6 +250,15 @@
     <string name="variant_final_keys_icon_style_sub">Appearance of Shift, Backspace and Enter icons</string>
     <string name="variant_final_keys_icon_outline">Outline</string>
     <string name="variant_final_keys_icon_filled">Filled</string>
+    <string name="variant_final_strip_motion_title">Advanced appearance</string>
+    <string name="variant_final_strip_motion_sub">Fine-tune how the candidate strip above the keyboard appears and hides.</string>
+    <string name="variant_final_strip_duration_title">Animation duration</string>
+    <string name="variant_final_strip_duration_value">%1$d ms</string>
+    <string name="variant_final_strip_slide_title">Slide distance</string>
+    <string name="variant_final_strip_slide_value">%1$d dp</string>
+    <string name="variant_final_strip_ease_title">Easing strength</string>
+    <string name="variant_final_strip_ease_value">%1$d%%</string>
+    <string name="variant_final_strip_reset">Reset strip animation</string>
 
     <!-- Preview -->
     <string name="variant_final_preview_title">Preview</string>
@@ -431,6 +440,8 @@
     <string name="variant_final_quick_launcher_sub">Quickly launch up to six apps</string>
     <string name="variant_final_quick_themes">Themes</string>
     <string name="variant_final_quick_themes_sub">Switch keyboard theme</string>
+    <string name="variant_final_quick_snippets">Snippets</string>
+    <string name="variant_final_quick_snippets_sub">Pinned text snippets</string>
     <string name="variant_final_quick_settings">Settings</string>
     <string name="variant_final_quick_settings_sub">Open this screen</string>
 
@@ -627,7 +638,10 @@
     <string name="variant_final_quick_preview_clipboard_count">History entries: %1$d</string>
     <string name="variant_final_quick_preview_editor_sample">This is what the input field looks like: edit text with the cursor and undo changes.</string>
     <string name="variant_final_quick_preview_launcher_note">Up to six apps in one tap</string>
-    <string name="variant_final_quick_preview_themes_note">Switches keyboard theme</string>
+    <string name="variant_final_quick_preview_themes_note">Opens the theme picker; tap a theme to apply</string>
+    <string name="variant_final_quick_preview_snippets_note">Opens pinned snippets; tap one to insert</string>
+    <string name="variant_final_quick_preview_snippets_count">Pinned snippets: %1$d</string>
+    <string name="variant_final_quick_preview_snippets_empty">Pin a clipboard item to reuse it as a snippet</string>
     <string name="variant_final_quick_preview_settings_note">Opens keyboard settings</string>
     <string name="variant_final_quick_preview_panel_title">How it looks</string>
     <string name="variant_final_language_note">The list scrolls and supports any number of languages. Available now:</string>
