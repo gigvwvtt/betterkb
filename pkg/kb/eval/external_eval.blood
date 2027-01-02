@@ -1587,7 +1587,7 @@ fn ext_build_policy_sensitivity(mut k: kb.keyboard.Keyboard, cases: Vec<ExtTypoC
             }
             let mut_metric = if v.reason == "accepted" {
                 "new_accept"
-            } else if v.reason == "weak_evidence" || v.reason == "low_confidence" {
+            } else if v.reason == "evidence_gate" || v.reason == "confidence_gate" {
                 "new_calibration_blocked"
             } else {
                 ""
