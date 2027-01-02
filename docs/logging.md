@@ -214,10 +214,13 @@ enabled, structured events flow through `kb.logging`:
   `context_terms`, `typed`, `cand`, `typed_ctx_logp`, `cand_ctx_logp`,
   `typed_ctx_prob`, `cand_ctx_prob`, `typed_ctx_lift`, `cand_ctx_lift`,
   `typed_ctx_term`, `cand_ctx_term`, `typed_ctx_known`, `cand_ctx_known`,
-  `typed_ctx_floor`, `cand_ctx_floor`, `spatial`, `word_prior`, `class_prior`,
-  `personal`, `typed_no_error_score`, `candidate_score`, `margin`, `threshold`,
-  `rival_margin`, `correction_class`, `edits`, `typed_class`, `cand_type`,
-  `accepted` and `gate`. The
+  `typed_ctx_floor`, `cand_ctx_floor`, `ctx_gated`, `spatial`, `word_prior`,
+  `class_prior`, `personal`, `typed_no_error_score`, `candidate_score`,
+  `margin`, `threshold`, `rival_margin`, `correction_class`, `edits`,
+  `typed_class`, `cand_type`, `accepted` and `gate`. `ctx_gated=true` means an
+  iteration 4 report-only context gate changed `cand_ctx_term` (negative clamp
+  or auxiliary-channel neutralization to the typed no-error term); default
+  variants log `ctx_gated=false`. The
   per-word `src=autocorrect ev=scoring_decision` summary repeats the fields
   for the selected or top candidate plus `source`, `runner`, `runner_score`,
   `has_runner`, `accepted=true|false` and the selected/kept `gate` reason
@@ -400,8 +403,9 @@ enabled, structured events flow through `kb.logging`:
   counters for `dev` and `val` only. `ext_autocorrect_scoring_split_eval`
   reports isolated typo counters for `dev` and `val`, and
   `autocorrect_scoring_variant_params` records the resolved unified variant
-  parameters (context mode/weight/floor, spatial mode/weight, margins,
-  thresholds) for report-only runs. CI extracts only dev/val tuning lines and
+  parameters (context mode/weight/floor, negative clamp, auxiliary-channel
+  neutralization, spatial mode/weight, margins, thresholds) for report-only
+  runs. CI extracts only dev/val tuning lines and
   excludes `test` from the variant summary.
   `ext_negative_eval` and `ext_negative_summary` report the expanded
   protected-negative fixture with Wilson and rule-of-three bounds;
