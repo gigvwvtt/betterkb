@@ -141,7 +141,7 @@ jobs:
           {
             echo "## External eval (report-only)"
             echo '```'
-            ./build/betterkb eval external --data-dir data/public
+            ./build/betterkb eval external --data-dir build/data
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" external-eval.log
 

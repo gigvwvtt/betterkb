@@ -65,7 +65,7 @@ only from a built CLI with an intentional command and review the diff:
 ./build/betterkb eval timing
 ./build/betterkb eval q6 --lang ru --probes --model data/public/q6/q6_ru.bin --data-dir data/public
 ./build/betterkb eval q6 --lang en --model build/q6/en/q6_en.bin --corpus build/q6/en/heldout-en.txt --sample-mod 20
-./build/betterkb eval external --data-dir data/public
+./build/betterkb eval external --data-dir build/data
 ```
 
 `eval report` loads the active data directory and prints RU/EN rows for
@@ -90,8 +90,9 @@ evaluation after generating new models.
 `betterkb eval external` reads only committed, frozen fixtures and the public
 data/models already in the repository. It performs no network access, writes no
 files and changes no production model, autocorrect policy or ranking behavior.
-The `check` job runs it report-only and appends the output to the job summary
-and `external-eval.log`.
+The `check` job runs it report-only against the staged public CLI data
+(`build/data`, which combines `data/public/` and `data/open_morphology/`) and
+appends the output to the job summary and `external-eval.log`.
 
 Fixture provenance and license evidence live in
 `pkg/kb/eval/fixtures/external/manifest.json`, `NOTICE.md` and `licenses/`.
@@ -123,7 +124,7 @@ metric bounds, not a quality floor.
 Rerun locally from the repository root after building the CLI:
 
 ```bash
-./build/betterkb eval external --data-dir data/public
+./build/betterkb eval external --data-dir build/data
 ./build/betterkb eval external --help
 ```
 
