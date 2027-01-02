@@ -69,6 +69,35 @@ public class HomeReadinessTest {
     }
 
     @Test
+    public void persistedTypingCompletionCountsWithoutCurrentText() {
+        assertTrue(HomeReadiness.effectiveTestTyped(false, true));
+        assertTrue(HomeReadiness.effectiveTestTyped(true, false));
+        assertFalse(HomeReadiness.effectiveTestTyped(false, false));
+        HomeReadiness.State state = HomeReadiness.evaluate(
+                true, true, HomeReadiness.effectiveTestTyped(false, true), false);
+        assertTrue(state.allStepsDone());
+        assertEquals(3, state.completedSteps());
+        assertTrue(HomeReadiness.shouldCollapseChecklist(state));
+        assertEquals(HomeReadiness.Warning.NONE, HomeReadiness.warning(state));
+        assertFalse(HomeReadiness.shouldClearPersistedTest(state));
+    }
+
+    @Test
+    public void persistedTypingClearsOnlyOnReadinessBreak() {
+        HomeReadiness.State ready = HomeReadiness.evaluate(false, false, true, false);
+        assertTrue(HomeReadiness.shouldClearPersistedTest(ready));
+        assertTrue(HomeReadiness.shouldClearPersistedTest(
+                HomeReadiness.evaluate(false, true, true, false)));
+        assertTrue(HomeReadiness.shouldClearPersistedTest(
+                HomeReadiness.evaluate(true, false, true, false)));
+        assertTrue(HomeReadiness.shouldClearPersistedTest(
+                HomeReadiness.evaluate(true, true, true, true)));
+        assertTrue(HomeReadiness.shouldClearPersistedTest(null));
+        HomeReadiness.State healthy = HomeReadiness.evaluate(true, true, true, false);
+        assertFalse(HomeReadiness.shouldClearPersistedTest(healthy));
+    }
+
+    @Test
     public void imeIdMatchingRequiresPackageAndService() {
         String pkg = "ru.betterkb.mobile";
         String service = "ru.betterkb.mobile.BetterKbService";

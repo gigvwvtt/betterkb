@@ -44,6 +44,11 @@ public final class HomeReadiness {
         return detectedEnabled || selected;
     }
 
+    /** Completed typing is shown when the current field has text or the persisted flag is set. */
+    public static boolean effectiveTestTyped(boolean currentHasText, boolean persistedTested) {
+        return currentHasText || persistedTested;
+    }
+
     /** Matches Android IME ids in both "pkg/.Service" and "pkg/full.Service" forms. */
     public static boolean matchesIme(String packageName, String serviceClassName, String id) {
         if (packageName == null || serviceClassName == null || id == null) return false;
@@ -73,6 +78,16 @@ public final class HomeReadiness {
 
     public static boolean shouldShowWarning(State state) {
         return warning(state) != Warning.NONE;
+    }
+
+    /**
+     * Normal reopen and rotation keep persisted typing completion. Any real
+     * readiness warning (engine failure, keyboard disabled or not selected)
+     * clears it; an explicit debug profile switch and app data clear reset it
+     * through their own paths.
+     */
+    public static boolean shouldClearPersistedTest(State state) {
+        return shouldShowWarning(state);
     }
 
     /**

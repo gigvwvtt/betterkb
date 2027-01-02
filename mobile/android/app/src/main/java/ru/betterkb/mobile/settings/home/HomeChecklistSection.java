@@ -69,6 +69,7 @@ public final class HomeChecklistSection extends SettingsSection {
 
     public HomeChecklistSection(ru.betterkb.mobile.settings.ui.SettingsFeature owner) {
         super(owner);
+        homeTested = HomeOnboardingPrefs.isTestTyped(prefs);
     }
 
     public void onStart() {
@@ -109,8 +110,13 @@ public final class HomeChecklistSection extends SettingsSection {
         homeEnabledCheck = enabled;
         homeSelectedCheck = selected;
         homeHasText = homeTestText != null && !homeTestText.trim().isEmpty();
+        homeTested = HomeOnboardingPrefs.isTestTyped(prefs);
+        HomeReadiness.State rawState = HomeReadiness.evaluate(enabled, selected,
+                HomeReadiness.effectiveTestTyped(homeHasText, homeTested), false);
+        syncPersistedTestFromState(rawState, "build");
+        boolean effectiveTestTyped = HomeReadiness.effectiveTestTyped(homeHasText, homeTested);
         HomeReadiness.State state = HomeReadiness.evaluate(
-                enabled, selected, homeHasText, false);
+                enabled, selected, effectiveTestTyped, false);
 
         // Thin warning line above the checklist.
         homeWarningLine = ui.row();
@@ -157,7 +163,9 @@ public final class HomeChecklistSection extends SettingsSection {
         homeStep2Sub = step2SubRef[0];
         final TextView[] step3SubRef = new TextView[1];
         homeStep3Badge = addFinalStep(col, 3, getString(R.string.variant_final_step_check),
-                getString(R.string.variant_final_step_check_sub), homeHasText,
+                getString(effectiveTestTyped
+                        ? R.string.variant_final_home_step_check_done
+                        : R.string.variant_final_step_check_sub), effectiveTestTyped,
                 v -> {
                     if (homeTestField != null) {
                         homeTestField.requestFocus();
@@ -186,18 +194,13 @@ public final class HomeChecklistSection extends SettingsSection {
                     boolean hadText = homeHasText;
                     homeTestText = s == null ? "" : s.toString();
                     homeHasText = !homeTestText.trim().isEmpty();
-                    if (homeHasText) homeTested = true;
                     if (hadText != homeHasText) {
                         trace("home.test_input", "chars=" + homeTestText.length()
                                 + " has_text=" + homeHasText);
                     }
-                    styleStepBadge(homeStep3Badge, 3, homeHasText);
-                    if (homeStep3Sub != null) {
-                        homeStep3Sub.setText(getString(homeHasText
-                                ? R.string.variant_final_home_step_check_done
-                                : R.string.variant_final_step_check_sub));
-                    }
-                    updateHomeReadiness(true);
+                    updateStep3Visual(HomeReadiness.effectiveTestTyped(
+                            homeHasText, homeTested));
+                    updateHomeReadiness(true, "test_input");
                 }
             });
             testField.setOnFocusChangeListener((v, hasFocus) -> {
@@ -219,7 +222,8 @@ public final class HomeChecklistSection extends SettingsSection {
         parent.addView(checkCard, cardLp);
 
         HomeReadiness.State initialState = HomeReadiness.evaluate(
-                homeEnabledCheck, homeSelectedCheck, homeHasText, false);
+                homeEnabledCheck, homeSelectedCheck,
+                HomeReadiness.effectiveTestTyped(homeHasText, homeTested), false);
         homeChecklistCollapsed = HomeReadiness.shouldCollapseChecklist(initialState);
         updateHomeWarning(initialState, false);
         if (homeChecklistCollapsed) {
@@ -266,9 +270,61 @@ public final class HomeChecklistSection extends SettingsSection {
         badge.setTextColor(done ? palette.onAccent : palette.muted);
     }
 
-    private void updateHomeReadiness(boolean animate) {
-        HomeReadiness.State state = HomeReadiness.evaluate(
-                homeEnabledCheck, homeSelectedCheck, homeHasText, false);
+    private void updateStep3Visual(boolean done) {
+        styleStepBadge(homeStep3Badge, 3, done);
+        if (homeStep3Sub != null) {
+            homeStep3Sub.setText(getString(done
+                    ? R.string.variant_final_home_step_check_done
+                    : R.string.variant_final_step_check_sub));
+        }
+    }
+
+    private HomeReadiness.State readinessState(boolean engineFailed) {
+        return HomeReadiness.evaluate(homeEnabledCheck, homeSelectedCheck,
+                HomeReadiness.effectiveTestTyped(homeHasText, homeTested), engineFailed);
+    }
+
+    private void syncPersistedTestFromState(HomeReadiness.State state, String source) {
+        HomeReadiness.Warning warning = HomeReadiness.warning(state);
+        if (HomeReadiness.shouldClearPersistedTest(state)) {
+            clearPersistedTest(warning.name(), source);
+            return;
+        }
+        if (homeHasText && !homeTested) {
+            homeTested = true;
+            HomeOnboardingPrefs.markTestTyped(prefs);
+            trace("home.test_persist", "action=save source=" + source
+                    + " persisted=true");
+        }
+    }
+
+    private void clearPersistedTest(String reason, String source) {
+        boolean stored = HomeOnboardingPrefs.isTestTyped(prefs);
+        if (!homeTested && !stored) return;
+        homeTested = false;
+        HomeOnboardingPrefs.clearTestTyped(prefs);
+        trace("home.test_persist", "action=clear reason=" + reason
+                + " source=" + source + " persisted=false");
+    }
+
+    public void resetOnboardingTest() {
+        boolean hadState = homeTested || HomeOnboardingPrefs.isTestTyped(prefs)
+                || homeHasText || (homeTestText != null && !homeTestText.isEmpty());
+        homeTested = false;
+        homeTestText = "";
+        homeHasText = false;
+        HomeOnboardingPrefs.clearTestTyped(prefs);
+        cancelHomeCollapse();
+        if (hadState) {
+            trace("home.test_persist", "action=clear reason=PROFILE_SWITCH"
+                    + " source=profile_switch persisted=false");
+        }
+    }
+
+    private void updateHomeReadiness(boolean animate, String source) {
+        syncPersistedTestFromState(readinessState(false), source);
+        HomeReadiness.State state = readinessState(false);
+        updateStep3Visual(HomeReadiness.effectiveTestTyped(homeHasText, homeTested));
         updateHomeWarning(state, animate);
         boolean collapse = HomeReadiness.shouldCollapseChecklist(state);
         if (!collapse) {
@@ -302,8 +358,7 @@ public final class HomeChecklistSection extends SettingsSection {
                 if (!isRendered() || isEngineFailed() || isProfileSwitching()) return;
                 if (currentScreen() != Screen.HOME || homeChecklistCard != card
                         || homeChecklistCollapsed) return;
-                HomeReadiness.State current = HomeReadiness.evaluate(
-                        homeEnabledCheck, homeSelectedCheck, homeHasText, false);
+                HomeReadiness.State current = readinessState(false);
                 if (!HomeReadiness.shouldCollapseChecklist(current)) return;
                 homeChecklistCollapsed = true;
                 animateViewVisibility(card, false, true, ANIM_CARD_MS);
@@ -318,12 +373,12 @@ public final class HomeChecklistSection extends SettingsSection {
         if (homeWarningLine == null || homeWarningText == null) return;
         HomeReadiness.Warning warning = HomeReadiness.warning(state);
         String key = state.keyboardEnabled + "/" + state.keyboardSelected + "/"
-                + state.testTyped + "/" + warning.name();
+                + state.testTyped + "/" + homeTested + "/" + warning.name();
         if (!key.equals(homeLastReadinessKey)) {
             homeLastReadinessKey = key;
             trace("home.readiness", "enabled=" + state.keyboardEnabled
                     + " selected=" + state.keyboardSelected + " typed=" + state.testTyped
-                    + " warning=" + warning.name());
+                    + " persisted=" + homeTested + " warning=" + warning.name());
         }
         boolean show = warning != HomeReadiness.Warning.NONE;
         if (show) {
@@ -360,7 +415,7 @@ public final class HomeChecklistSection extends SettingsSection {
         homeSelectedCheck = selected;
         styleStepBadge(homeStep1Badge, 1, enabled);
         styleStepBadge(homeStep2Badge, 2, selected);
-        if (!isEngineFailed()) updateHomeReadiness(animate);
+        if (!isEngineFailed()) updateHomeReadiness(animate, "ime");
         trace("ime.readiness", "enabled=" + enabled + " selected=" + selected);
     }
 
@@ -383,6 +438,7 @@ public final class HomeChecklistSection extends SettingsSection {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setScrollView(scroll);
         setContent(inner);
+        clearPersistedTest(HomeReadiness.Warning.ENGINE_FAILED.name(), "engine_failure");
 
         LinearLayout warn = ui.row();
         warn.setPadding(dp(12f), dp(9f), dp(12f), dp(9f));
@@ -420,6 +476,7 @@ public final class HomeChecklistSection extends SettingsSection {
         homeEnabledCheck = enabled;
         homeSelectedCheck = selected;
         homeHasText = homeTestText != null && !homeTestText.trim().isEmpty();
+        boolean effectiveTestTyped = HomeReadiness.effectiveTestTyped(homeHasText, homeTested);
         homeWarningShown = false;
         homeChecklistCollapsed = false;
         final MaterialCardView card = ui.card(palette.card, palette.line, 22f);
@@ -440,7 +497,9 @@ public final class HomeChecklistSection extends SettingsSection {
         homeStep2Sub = step2SubRef[0];
         final TextView[] step3SubRef = new TextView[1];
         homeStep3Badge = addFinalStep(col, 3, getString(R.string.variant_final_step_check),
-                getString(R.string.variant_final_step_check_sub), homeHasText,
+                getString(effectiveTestTyped
+                        ? R.string.variant_final_home_step_check_done
+                        : R.string.variant_final_step_check_sub), effectiveTestTyped,
                 v -> {
                     if (homeTestField != null) {
                         homeTestField.requestFocus();
@@ -466,12 +525,8 @@ public final class HomeChecklistSection extends SettingsSection {
                 @Override public void afterTextChanged(Editable s) {
                     homeTestText = s == null ? "" : s.toString();
                     homeHasText = !homeTestText.trim().isEmpty();
-                    styleStepBadge(homeStep3Badge, 3, homeHasText);
-                    if (homeStep3Sub != null) {
-                        homeStep3Sub.setText(getString(homeHasText
-                                ? R.string.variant_final_home_step_check_done
-                                : R.string.variant_final_step_check_sub));
-                    }
+                    updateStep3Visual(HomeReadiness.effectiveTestTyped(
+                            homeHasText, homeTested));
                 }
             });
         }
@@ -499,7 +554,7 @@ public final class HomeChecklistSection extends SettingsSection {
     public void restoreState(Bundle state) {
         if (state == null) return;
         homeTestText = state.getString(STATE_HOME_TEXT, "");
-        homeTested = state.getBoolean(STATE_HOME_TESTED, false);
+        homeTested = homeTested || state.getBoolean(STATE_HOME_TESTED, false);
         homeHasText = homeTestText != null && !homeTestText.trim().isEmpty();
     }
 
