@@ -624,7 +624,7 @@ fn ext_attr_in_group(label: str, attr: ExtKeptAttr) -> bool {
 fn ext_gate_counts_for(label: str, attrs: Vec<ExtKeptAttr>) -> Vec<ExtGateCount> {
     let counts: Map<str, u64> = Map.new()
     for attr in attrs {
-        if !ext_attr_in_group(label.clone(), attr.clone()) {
+        if !ext_attr_in_group(label, attr) {
             continue
         }
         let key = attr.gate.clone()
@@ -647,7 +647,7 @@ fn ext_gate_counts_for(label: str, attrs: Vec<ExtKeptAttr>) -> Vec<ExtGateCount>
 fn ext_stage_counts_for(label: str, attrs: Vec<ExtKeptAttr>) -> Vec<ExtStageCount> {
     let counts: Map<str, u64> = Map.new()
     for attr in attrs {
-        if !ext_attr_in_group(label.clone(), attr.clone()) {
+        if !ext_attr_in_group(label, attr) {
             continue
         }
         for stage in attr.stages {
@@ -680,10 +680,10 @@ fn ext_build_attribution(attrs: Vec<ExtKeptAttr>) -> (Vec<ExtGateCount>, Vec<Ext
     let stage_rows: Vec<ExtStageCount> = []
     let labels: Vec<str> = ["all", "kind:spelling", "kind:yo"]
     for label in labels {
-        for row in ext_gate_counts_for(label.clone(), attrs.clone()) {
+        for row in ext_gate_counts_for(label, attrs) {
             gate_rows.push(row.clone())
         }
-        for row in ext_stage_counts_for(label.clone(), attrs.clone()) {
+        for row in ext_stage_counts_for(label, attrs) {
             stage_rows.push(row.clone())
         }
     }
