@@ -218,7 +218,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     } else {
         .None
     }
-    let final_best = best
+    let final_best = best.clone()
     let margin_rejected = false
     let proper_rejected = false
     let short_rejected = false
