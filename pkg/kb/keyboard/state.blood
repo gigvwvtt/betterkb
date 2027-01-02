@@ -65,6 +65,7 @@ pub struct Keyboard {
     pub tuning: kb.keyboard.TuningConfig,
     pub autocorrect_scoring: kb.keyboard.AutocorrectScoringMode,
     pub autocorrect_pool: bool,
+    pub autocorrect_scoring_variant: str,
     pub lang: kb.lang.Lang,
     pub mode: LayoutMode,
     pub shift: kb.settings.ShiftState,

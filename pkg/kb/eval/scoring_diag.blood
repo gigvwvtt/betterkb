@@ -1,0 +1,443 @@
+namespace kb.eval
+
+// Bounded, counts-only attribution for the opt-in unified autocorrect scoring
+// path. Samples are parsed from debug-only structured scoring events during
+// report-only evaluation; no word text is emitted. Output is aggregated by
+// scope, language, family, deterministic split and row outcome.
+
+pub struct ExtScoringSample {
+    pub scope: str,
+    pub lang: str,
+    pub family: str,
+    pub split: str,
+    pub outcome: str,
+    pub gate: str,
+    pub accepted: bool,
+    pub has_candidate: bool,
+    pub has_runner: bool,
+    pub ctx_terms: bool,
+    pub q6_model: bool,
+    pub typed_ctx_known: bool,
+    pub cand_ctx_known: bool,
+    pub typed_ctx_floor: bool,
+    pub cand_ctx_floor: bool,
+    pub typed_ctx_logp: f64,
+    pub cand_ctx_logp: f64,
+    pub typed_ctx_lift: f64,
+    pub cand_ctx_lift: f64,
+    pub typed_ctx_term: f64,
+    pub cand_ctx_term: f64,
+    pub spatial: f64,
+    pub word_prior: f64,
+    pub class_prior: f64,
+    pub personal: f64,
+    pub typed_score: f64,
+    pub cand_score: f64,
+    pub margin: f64,
+    pub threshold: f64,
+    pub rival_margin: f64,
+    pub runner_gap: f64,
+}
+
+pub fn empty_ext_scoring_sample() -> ExtScoringSample {
+    ExtScoringSample {
+        scope: "unknown"
+        lang: "unknown"
+        family: "unknown"
+        split: "all"
+        outcome: "unknown"
+        gate: "unknown"
+        accepted: false
+        has_candidate: false
+        has_runner: false
+        ctx_terms: false
+        q6_model: false
+        typed_ctx_known: false
+        cand_ctx_known: false
+        typed_ctx_floor: false
+        cand_ctx_floor: false
+        typed_ctx_logp: 0.0
+        cand_ctx_logp: 0.0
+        typed_ctx_lift: 0.0
+        cand_ctx_lift: 0.0
+        typed_ctx_term: 0.0
+        cand_ctx_term: 0.0
+        spatial: 0.0
+        word_prior: 0.0
+        class_prior: 0.0
+        personal: 0.0
+        typed_score: 0.0
+        cand_score: 0.0
+        margin: 0.0
+        threshold: 0.0
+        rival_margin: 0.0
+        runner_gap: 0.0
+    }
+}
+
+fn ext_scoring_copy_with_group(s: ExtScoringSample, family: str, split: str) -> ExtScoringSample {
+    ExtScoringSample {
+        scope: s.scope.clone()
+        lang: s.lang.clone()
+        family: family
+        split: split
+        outcome: s.outcome.clone()
+        gate: s.gate.clone()
+        accepted: s.accepted
+        has_candidate: s.has_candidate
+        has_runner: s.has_runner
+        ctx_terms: s.ctx_terms
+        q6_model: s.q6_model
+        typed_ctx_known: s.typed_ctx_known
+        cand_ctx_known: s.cand_ctx_known
+        typed_ctx_floor: s.typed_ctx_floor
+        cand_ctx_floor: s.cand_ctx_floor
+        typed_ctx_logp: s.typed_ctx_logp
+        cand_ctx_logp: s.cand_ctx_logp
+        typed_ctx_lift: s.typed_ctx_lift
+        cand_ctx_lift: s.cand_ctx_lift
+        typed_ctx_term: s.typed_ctx_term
+        cand_ctx_term: s.cand_ctx_term
+        spatial: s.spatial
+        word_prior: s.word_prior
+        class_prior: s.class_prior
+        personal: s.personal
+        typed_score: s.typed_score
+        cand_score: s.cand_score
+        margin: s.margin
+        threshold: s.threshold
+        rival_margin: s.rival_margin
+        runner_gap: s.runner_gap
+    }
+}
+
+fn ext_scoring_sample_from_fields(fields: Map<str, str>, scope: str, lang: str, family: str, split: str, outcome: str) -> ExtScoringSample {
+    let s = empty_ext_scoring_sample()
+    s.scope = scope.clone()
+    s.lang = lang.clone()
+    s.family = family.clone()
+    s.split = split.clone()
+    s.outcome = outcome.clone()
+    s.gate = kb.log_analysis.fstr(fields.clone(), "gate")
+    s.accepted = kb.log_analysis.fbool(fields.clone(), "accepted")
+    s.has_candidate = kb.log_analysis.fbool(fields.clone(), "has_candidate")
+    s.has_runner = kb.log_analysis.fbool(fields.clone(), "has_runner")
+    s.ctx_terms = kb.log_analysis.fbool(fields.clone(), "context_terms")
+    s.q6_model = kb.log_analysis.fbool(fields.clone(), "q6_model")
+    if s.has_candidate {
+        s.typed_ctx_known = kb.log_analysis.fbool(fields.clone(), "typed_ctx_known")
+        s.cand_ctx_known = kb.log_analysis.fbool(fields.clone(), "cand_ctx_known")
+        s.typed_ctx_floor = kb.log_analysis.fbool(fields.clone(), "typed_ctx_floor")
+        s.cand_ctx_floor = kb.log_analysis.fbool(fields.clone(), "cand_ctx_floor")
+        s.typed_ctx_logp = kb.log_analysis.ff64(fields.clone(), "typed_ctx_logp")
+        s.cand_ctx_logp = kb.log_analysis.ff64(fields.clone(), "cand_ctx_logp")
+        s.typed_ctx_lift = kb.log_analysis.ff64(fields.clone(), "typed_ctx_lift")
+        s.cand_ctx_lift = kb.log_analysis.ff64(fields.clone(), "cand_ctx_lift")
+        s.typed_ctx_term = kb.log_analysis.ff64(fields.clone(), "typed_ctx_term")
+        s.cand_ctx_term = kb.log_analysis.ff64(fields.clone(), "cand_ctx_term")
+        s.spatial = kb.log_analysis.ff64(fields.clone(), "spatial")
+        s.word_prior = kb.log_analysis.ff64(fields.clone(), "word_prior")
+        s.class_prior = kb.log_analysis.ff64(fields.clone(), "class_prior")
+        s.personal = kb.log_analysis.ff64(fields.clone(), "personal")
+        s.typed_score = kb.log_analysis.ff64(fields.clone(), "typed_no_error_score")
+        s.cand_score = kb.log_analysis.ff64(fields.clone(), "candidate_score")
+        s.margin = kb.log_analysis.ff64(fields.clone(), "margin")
+        s.threshold = kb.log_analysis.ff64(fields.clone(), "threshold")
+        s.rival_margin = kb.log_analysis.ff64(fields.clone(), "rival_margin")
+        if s.has_runner {
+            let runner_score = kb.log_analysis.ff64(fields.clone(), "runner_score")
+            s.runner_gap = s.cand_score - runner_score
+        }
+    }
+    s
+}
+
+pub fn ext_scoring_sample_from_lines(lines: Vec<str>, scope: str, lang: str, family: str, split: str, outcome: str) -> ExtScoringSample {
+    let final_gate = ""
+    let final_accepted = false
+    let final_has_decision = false
+    for line in lines.clone() {
+        let fields = kb.log_analysis.parse_fields(line.clone())
+        let src = kb.log_analysis.fstr(fields.clone(), "src")
+        let ev = kb.log_analysis.fstr(fields.clone(), "ev")
+        if src == "autocorrect" && ev == "decision" {
+            final_gate = kb.log_analysis.fstr(fields.clone(), "gate")
+            final_accepted = kb.log_analysis.fbool(fields.clone(), "accepted")
+            final_has_decision = true
+        }
+    }
+    let chosen = empty_ext_scoring_sample()
+    chosen.scope = scope.clone()
+    chosen.lang = lang.clone()
+    chosen.family = family.clone()
+    chosen.split = split.clone()
+    chosen.outcome = outcome.clone()
+    let last_candidate = empty_ext_scoring_sample()
+    last_candidate.scope = scope.clone()
+    last_candidate.lang = lang.clone()
+    last_candidate.family = family.clone()
+    last_candidate.split = split.clone()
+    last_candidate.outcome = outcome.clone()
+    let has_last_candidate = false
+    for line in lines {
+        let fields = kb.log_analysis.parse_fields(line.clone())
+        let src = kb.log_analysis.fstr(fields.clone(), "src")
+        let ev = kb.log_analysis.fstr(fields.clone(), "ev")
+        if src == "autocorrect" && ev == "scoring_decision" {
+            let cand = ext_scoring_sample_from_fields(fields.clone(), scope.clone(), lang.clone(), family.clone(), split.clone(), outcome.clone())
+            let sd_gate = kb.log_analysis.fstr(fields.clone(), "gate")
+            if cand.has_candidate {
+                last_candidate = cand.clone()
+                has_last_candidate = true
+            }
+            let take = if final_accepted {
+                cand.accepted
+            } else if cand.has_candidate && !final_gate.is_empty() && sd_gate == final_gate {
+                true
+            } else {
+                false
+            }
+            if take {
+                chosen = cand.clone()
+            }
+        }
+    }
+    if !chosen.has_candidate && has_last_candidate {
+        chosen = last_candidate.clone()
+    }
+    if final_has_decision {
+        chosen.gate = final_gate.clone()
+        chosen.accepted = final_accepted
+    }
+    chosen
+}
+
+fn ext_scoring_signed_bucket(v: f64) -> u64 {
+    if v < -8.0 { 0u64 }
+    else if v < -4.0 { 1u64 }
+    else if v < -2.0 { 2u64 }
+    else if v < -1.0 { 3u64 }
+    else if v < -0.5 { 4u64 }
+    else if v < -0.25 { 5u64 }
+    else if v < 0.0 { 6u64 }
+    else if v < 0.25 { 7u64 }
+    else if v < 0.5 { 8u64 }
+    else if v < 1.0 { 9u64 }
+    else if v < 2.0 { 10u64 }
+    else if v < 4.0 { 11u64 }
+    else { 12u64 }
+}
+
+fn ext_scoring_logp_bucket(v: f64) -> u64 {
+    if v < -16.0 { 0u64 }
+    else if v < -12.0 { 1u64 }
+    else if v < -8.0 { 2u64 }
+    else if v < -6.0 { 3u64 }
+    else if v < -4.0 { 4u64 }
+    else if v < -2.0 { 5u64 }
+    else if v < -1.0 { 6u64 }
+    else { 7u64 }
+}
+
+fn ext_scoring_hist_text_signed(hist: [u64; 13]) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < 13u64 {
+        if i > 0u64 {
+            out.push(",")
+        }
+        out.push("${hist[i]}")
+        i += 1
+    }
+    out
+}
+
+fn ext_scoring_hist_text_logp(hist: [u64; 8]) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < 8u64 {
+        if i > 0u64 {
+            out.push(",")
+        }
+        out.push("${hist[i]}")
+        i += 1
+    }
+    out
+}
+
+fn ext_scoring_fixed(v: f64) -> str {
+    kb.log_analysis.fmt_fixed(v, 4)
+}
+
+fn ext_scoring_mean(sum: f64, n: u64) -> str {
+    if n == 0u64 {
+        return "0.0000"
+    }
+    ext_scoring_fixed(sum / n.to_f64())
+}
+
+pub fn ext_scoring_diag_lines(samples: Vec<ExtScoringSample>, scope_label: str) -> str {
+    let out = ""
+    if samples.is_empty() {
+        return out
+    }
+    let expanded: Vec<ExtScoringSample> = []
+    for s in samples {
+        expanded.push(s.clone())
+        expanded.push(ext_scoring_copy_with_group(s.clone(), "all", "all"))
+    }
+    let seen: Map<str, u64> = Map.new()
+    let keys: Vec<str> = []
+    for s in expanded.clone() {
+        let key = "${s.lang}\t${s.family}\t${s.split}\t${s.outcome}"
+        match seen.lookup(key.clone()) {
+            .Some(_) => {}
+            .None => {
+                let _ = seen.insert(key.clone(), 1u64)
+                keys.push(key)
+            }
+        }
+    }
+    keys.sort()
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 4u64 {
+            continue
+        }
+        let k_lang = parts[0].clone()
+        let k_family = parts[1].clone()
+        let k_split = parts[2].clone()
+        let k_outcome = parts[3].clone()
+        let rows: u64 = 0
+        let cand_rows: u64 = 0
+        let accepted_rows: u64 = 0
+        let ctx_rows: u64 = 0
+        let q6_rows: u64 = 0
+        let typed_floor: u64 = 0
+        let cand_floor: u64 = 0
+        let typed_oov: u64 = 0
+        let cand_oov: u64 = 0
+        let pass_margin: u64 = 0
+        let pass_rival: u64 = 0
+        let sum_typed_score: f64 = 0.0
+        let sum_cand_score: f64 = 0.0
+        let sum_margin: f64 = 0.0
+        let sum_threshold: f64 = 0.0
+        let sum_rival: f64 = 0.0
+        let sum_gap: f64 = 0.0
+        let sum_ctx_term: f64 = 0.0
+        let sum_ctx_lift: f64 = 0.0
+        let sum_ctx_logp: f64 = 0.0
+        let sum_spatial: f64 = 0.0
+        let sum_prior: f64 = 0.0
+        let sum_class: f64 = 0.0
+        let sum_personal: f64 = 0.0
+        let min_margin: f64 = 0.0
+        let max_margin: f64 = 0.0
+        let margin_hist = [0u64; 13]
+        let threshold_hist = [0u64; 13]
+        let rival_hist = [0u64; 13]
+        let gap_hist = [0u64; 13]
+        let typed_score_hist = [0u64; 13]
+        let cand_score_hist = [0u64; 13]
+        let ctx_term_hist = [0u64; 13]
+        let ctx_lift_hist = [0u64; 13]
+        let prior_hist = [0u64; 13]
+        let spatial_hist = [0u64; 13]
+        let class_hist = [0u64; 13]
+        let personal_hist = [0u64; 13]
+        let ctx_logp_hist = [0u64; 8]
+        let gates: Map<str, u64> = Map.new()
+        for s in expanded.clone() {
+            if s.lang != k_lang || s.family != k_family || s.split != k_split || s.outcome != k_outcome {
+                continue
+            }
+            rows += 1
+            let gkey = if s.gate.is_empty() { "unknown" } else { s.gate.clone() }
+            let gold: u64 = gates.lookup(gkey.clone()) ?? 0
+            let _ = gates.insert(gkey.clone(), gold + 1)
+            if s.accepted {
+                accepted_rows += 1
+            }
+            if s.ctx_terms {
+                ctx_rows += 1
+                if s.typed_ctx_floor {
+                    typed_floor += 1
+                }
+                if s.cand_ctx_floor {
+                    cand_floor += 1
+                }
+                if !s.typed_ctx_known {
+                    typed_oov += 1
+                }
+                if s.has_candidate && !s.cand_ctx_known {
+                    cand_oov += 1
+                }
+            }
+            if s.q6_model {
+                q6_rows += 1
+            }
+            if !s.has_candidate {
+                continue
+            }
+            cand_rows += 1
+            if cand_rows == 1u64 {
+                min_margin = s.margin
+                max_margin = s.margin
+            } else if s.margin < min_margin {
+                min_margin = s.margin
+            } else if s.margin > max_margin {
+                max_margin = s.margin
+            }
+            if s.margin >= s.threshold {
+                pass_margin += 1
+            }
+            if !s.has_runner || s.runner_gap >= s.rival_margin {
+                pass_rival += 1
+            }
+            sum_typed_score += s.typed_score
+            sum_cand_score += s.cand_score
+            sum_margin += s.margin
+            sum_threshold += s.threshold
+            sum_rival += s.rival_margin
+            sum_gap += s.runner_gap
+            sum_ctx_term += s.cand_ctx_term - s.typed_ctx_term
+            sum_ctx_lift += s.cand_ctx_lift - s.typed_ctx_lift
+            sum_ctx_logp += s.cand_ctx_logp - s.typed_ctx_logp
+            sum_spatial += s.spatial
+            sum_prior += s.word_prior
+            sum_class += s.class_prior
+            sum_personal += s.personal
+            margin_hist[ext_scoring_signed_bucket(s.margin)] += 1
+            threshold_hist[ext_scoring_signed_bucket(s.threshold)] += 1
+            rival_hist[ext_scoring_signed_bucket(s.rival_margin)] += 1
+            gap_hist[ext_scoring_signed_bucket(s.runner_gap)] += 1
+            typed_score_hist[ext_scoring_signed_bucket(s.typed_score)] += 1
+            cand_score_hist[ext_scoring_signed_bucket(s.cand_score)] += 1
+            ctx_term_hist[ext_scoring_signed_bucket(s.cand_ctx_term - s.typed_ctx_term)] += 1
+            ctx_lift_hist[ext_scoring_signed_bucket(s.cand_ctx_lift - s.typed_ctx_lift)] += 1
+            prior_hist[ext_scoring_signed_bucket(s.word_prior)] += 1
+            spatial_hist[ext_scoring_signed_bucket(s.spatial)] += 1
+            class_hist[ext_scoring_signed_bucket(s.class_prior)] += 1
+            personal_hist[ext_scoring_signed_bucket(s.personal)] += 1
+            ctx_logp_hist[ext_scoring_logp_bucket(s.cand_ctx_logp)] += 1
+        }
+        let gkeys = gates.keys()
+        gkeys.sort()
+        let gate_text = ""
+        for gk in gkeys {
+            let gc: u64 = gates.lookup(gk.clone()) ?? 0
+            gate_text.push("${gk}:${gc},")
+        }
+        out.push("ext_scoring_diag scope=${scope_label} lang=${k_lang} family=${k_family} split=${k_split} outcome=${k_outcome} rows=${rows} cand=${cand_rows} accepted=${accepted_rows} ctx_terms=${ctx_rows} q6_model=${q6_rows} typed_floor=${typed_floor} cand_floor=${cand_floor} typed_oov=${typed_oov} cand_oov=${cand_oov} pass_margin=${pass_margin} pass_rival=${pass_rival} gates=\"${gate_text}\"")
+        out.push(" mean_margin=${ext_scoring_mean(sum_margin, cand_rows)} min_margin=${ext_scoring_fixed(min_margin)} max_margin=${ext_scoring_fixed(max_margin)}")
+        out.push(" mean_threshold=${ext_scoring_mean(sum_threshold, cand_rows)} mean_rival=${ext_scoring_mean(sum_rival, cand_rows)} mean_gap=${ext_scoring_mean(sum_gap, cand_rows)}")
+        out.push(" mean_typed=${ext_scoring_mean(sum_typed_score, cand_rows)} mean_cand=${ext_scoring_mean(sum_cand_score, cand_rows)}")
+        out.push(" mean_ctx_term=${ext_scoring_mean(sum_ctx_term, cand_rows)} mean_ctx_lift=${ext_scoring_mean(sum_ctx_lift, cand_rows)} mean_ctx_logp=${ext_scoring_mean(sum_ctx_logp, cand_rows)}")
+        out.push(" mean_spatial=${ext_scoring_mean(sum_spatial, cand_rows)} mean_prior=${ext_scoring_mean(sum_prior, cand_rows)} mean_class=${ext_scoring_mean(sum_class, cand_rows)} mean_personal=${ext_scoring_mean(sum_personal, cand_rows)}")
+        out.push(" margin_hist=${ext_scoring_hist_text_signed(margin_hist)} threshold_hist=${ext_scoring_hist_text_signed(threshold_hist)} rival_hist=${ext_scoring_hist_text_signed(rival_hist)} gap_hist=${ext_scoring_hist_text_signed(gap_hist)}")
+        out.push(" typed_hist=${ext_scoring_hist_text_signed(typed_score_hist)} cand_hist=${ext_scoring_hist_text_signed(cand_score_hist)} ctx_term_hist=${ext_scoring_hist_text_signed(ctx_term_hist)} ctx_lift_hist=${ext_scoring_hist_text_signed(ctx_lift_hist)}")
+        out.push(" prior_hist=${ext_scoring_hist_text_signed(prior_hist)} spatial_hist=${ext_scoring_hist_text_signed(spatial_hist)} class_hist=${ext_scoring_hist_text_signed(class_hist)} personal_hist=${ext_scoring_hist_text_signed(personal_hist)} ctx_logp_hist=${ext_scoring_hist_text_logp(ctx_logp_hist)}\n")
+    }
+    out
+}

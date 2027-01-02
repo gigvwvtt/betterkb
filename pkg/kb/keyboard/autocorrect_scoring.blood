@@ -50,12 +50,41 @@ pub fn correction_class_name(cls: CorrectionClass) -> str {
     }
 }
 
+@derive(Copy, Eq)
+pub enum UnifiedContextMode {
+    RawLogProb
+    Lift
+}
+
+pub fn unified_context_mode_name(mode: UnifiedContextMode) -> str {
+    match mode {
+        .RawLogProb => "raw_logp"
+        .Lift => "lift"
+    }
+}
+
+@derive(Copy, Eq)
+pub enum UnifiedSpatialMode {
+    Normalized
+    Flat
+}
+
+pub fn unified_spatial_mode_name(mode: UnifiedSpatialMode) -> str {
+    match mode {
+        .Normalized => "normalized"
+        .Flat => "flat"
+    }
+}
+
+// Baseline constants from the first unified implementation. They remain the
+// default values for the `base` comparison variant and the public wrappers.
 pub const UNIFIED_CTX_WEIGHT: f64 = 0.22
 pub const UNIFIED_SPATIAL_WEIGHT: f64 = 0.20
 pub const UNIFIED_PRIOR_RANK_WEIGHT: f64 = 1.15
 pub const UNIFIED_PRIOR_LOG_WEIGHT: f64 = 0.85
 pub const UNIFIED_PRIOR_USER_BOOST: f64 = 0.25
 pub const UNIFIED_CTX_PROB_FLOOR: f64 = 0.001
+pub const UNIFIED_CTX_LIFT_FLOOR: f64 = 0.000000001
 pub const UNIFIED_PERSONAL_CAP: f64 = 0.65
 pub const UNIFIED_PERSONAL_USER_BOOST: f64 = 0.40
 pub const UNIFIED_PERSONAL_LEARNED_BOOST: f64 = 0.30
@@ -67,14 +96,156 @@ pub const UNIFIED_RIVAL_MARGIN_KNOWN: f64 = 0.18
 pub const UNIFIED_THRESHOLD_OOV: f64 = 0.28
 pub const UNIFIED_THRESHOLD_KNOWN: f64 = 0.50
 
+// Iteration 2 candidate defaults: context lift over the unigram base with a
+// wider log-probability floor, smaller rival abstention margin and unchanged
+// dictionary prior scale. Tuned on dev/val splits; test stays a check.
+pub const UNIFIED_DEFAULT_CTX_WEIGHT: f64 = 0.55
+pub const UNIFIED_DEFAULT_RIVAL_MARGIN_BASE: f64 = 0.05
+pub const UNIFIED_DEFAULT_RIVAL_MARGIN_KNOWN: f64 = 0.08
+pub const UNIFIED_DEFAULT_SPATIAL_FLAT_WEIGHT: f64 = 1.0
+
+@derive(Copy)
+pub struct UnifiedScoringParams {
+    pub context_mode: UnifiedContextMode
+    pub ctx_weight: f64
+    pub ctx_prob_floor: f64
+    pub spatial_mode: UnifiedSpatialMode
+    pub spatial_weight: f64
+    pub prior_rank_weight: f64
+    pub prior_log_weight: f64
+    pub prior_user_boost: f64
+    pub personal_cap: f64
+    pub personal_user_boost: f64
+    pub personal_learned_boost: f64
+    pub personal_next_boost: f64
+    pub multi_edit_penalty: f64
+    pub multi_edit_cap: f64
+    pub rival_margin_base: f64
+    pub rival_margin_known: f64
+    pub threshold_oov: f64
+    pub threshold_known: f64
+    pub class_scale: f64
+    pub typed_oov_prior: f64
+}
+
+pub fn unified_base_params() -> UnifiedScoringParams {
+    UnifiedScoringParams {
+        context_mode: .RawLogProb
+        ctx_weight: UNIFIED_CTX_WEIGHT
+        ctx_prob_floor: UNIFIED_CTX_PROB_FLOOR
+        spatial_mode: .Normalized
+        spatial_weight: UNIFIED_SPATIAL_WEIGHT
+        prior_rank_weight: UNIFIED_PRIOR_RANK_WEIGHT
+        prior_log_weight: UNIFIED_PRIOR_LOG_WEIGHT
+        prior_user_boost: UNIFIED_PRIOR_USER_BOOST
+        personal_cap: UNIFIED_PERSONAL_CAP
+        personal_user_boost: UNIFIED_PERSONAL_USER_BOOST
+        personal_learned_boost: UNIFIED_PERSONAL_LEARNED_BOOST
+        personal_next_boost: UNIFIED_PERSONAL_NEXT_BOOST
+        multi_edit_penalty: UNIFIED_MULTI_EDIT_PENALTY
+        multi_edit_cap: UNIFIED_MULTI_EDIT_CAP
+        rival_margin_base: UNIFIED_RIVAL_MARGIN_BASE
+        rival_margin_known: UNIFIED_RIVAL_MARGIN_KNOWN
+        threshold_oov: UNIFIED_THRESHOLD_OOV
+        threshold_known: UNIFIED_THRESHOLD_KNOWN
+        class_scale: 1.0
+        typed_oov_prior: 0.0
+    }
+}
+
+pub fn unified_default_params() -> UnifiedScoringParams {
+    let p = unified_base_params()
+    p.context_mode = .Lift
+    p.ctx_prob_floor = UNIFIED_CTX_LIFT_FLOOR
+    p.ctx_weight = UNIFIED_DEFAULT_CTX_WEIGHT
+    p.rival_margin_base = UNIFIED_DEFAULT_RIVAL_MARGIN_BASE
+    p.rival_margin_known = UNIFIED_DEFAULT_RIVAL_MARGIN_KNOWN
+    p
+}
+
+pub fn unified_params_for_variant(variant: str) -> UnifiedScoringParams {
+    let name = kb.text.lower(variant.trim())
+    if name == "base" {
+        return unified_base_params()
+    }
+    if name == "lift_lo" {
+        let p = unified_base_params()
+        p.context_mode = .Lift
+        p.ctx_prob_floor = UNIFIED_CTX_LIFT_FLOOR
+        p.ctx_weight = 0.30
+        return p
+    }
+    if name == "lift_hi" {
+        let p = unified_base_params()
+        p.context_mode = .Lift
+        p.ctx_prob_floor = UNIFIED_CTX_LIFT_FLOOR
+        p.ctx_weight = 0.90
+        return p
+    }
+    if name == "lift_margin" {
+        let p = unified_default_params()
+        return p
+    }
+    if name == "lift_spatial" {
+        let p = unified_default_params()
+        p.spatial_mode = .Flat
+        p.spatial_weight = UNIFIED_DEFAULT_SPATIAL_FLAT_WEIGHT
+        return p
+    }
+    if name == "lift_thresh" {
+        let p = unified_default_params()
+        p.spatial_mode = .Flat
+        p.spatial_weight = UNIFIED_DEFAULT_SPATIAL_FLAT_WEIGHT
+        p.threshold_oov = 0.24
+        p.threshold_known = 0.40
+        return p
+    }
+    if name == "old_fix" {
+        let p = unified_base_params()
+        p.spatial_mode = .Flat
+        p.spatial_weight = UNIFIED_DEFAULT_SPATIAL_FLAT_WEIGHT
+        p.rival_margin_base = UNIFIED_DEFAULT_RIVAL_MARGIN_BASE
+        p.rival_margin_known = UNIFIED_DEFAULT_RIVAL_MARGIN_KNOWN
+        return p
+    }
+    unified_default_params()
+}
+
+pub fn unified_variant_valid(raw: str) -> bool {
+    let name = kb.text.lower(raw.trim())
+    name == "default"
+        || name == "base"
+        || name == "lift_lo"
+        || name == "lift_hi"
+        || name == "lift_margin"
+        || name == "lift_spatial"
+        || name == "lift_thresh"
+        || name == "old_fix"
+}
+
+pub struct UnifiedQ6Term {
+    pub raw_logp: f64
+    pub lift: f64
+    pub term: f64
+    pub prob: f64
+    pub known: bool
+    pub floor_hit: bool
+}
+
 pub struct UnifiedScoreContext {
     pub mode: AutocorrectScoringMode
+    pub params: UnifiedScoringParams
     pub q6_present: bool
     pub q6_flag: bool
     pub context_empty: bool
     pub context_terms: bool
     pub prep: Option<kb.context_lm.ScorePrep>
     pub typed_ctx_logp: f64
+    pub typed_ctx_lift: f64
+    pub typed_ctx_term: f64
+    pub typed_ctx_prob: f64
+    pub typed_ctx_known: bool
+    pub typed_ctx_floor: bool
     pub typed_word_prior: f64
     pub typed_personal: f64
     pub typed_score: f64
@@ -85,6 +256,11 @@ pub struct UnifiedCandidateScore {
     pub class: CorrectionClass
     pub edits: u64
     pub ctx_logp: f64
+    pub ctx_lift: f64
+    pub ctx_term: f64
+    pub ctx_prob: f64
+    pub ctx_known: bool
+    pub ctx_floor: bool
     pub spatial_term: f64
     pub word_prior: f64
     pub class_prior: f64
@@ -96,15 +272,32 @@ pub struct UnifiedCandidateScore {
     pub rival_margin: f64
 }
 
+pub fn empty_unified_q6_term() -> UnifiedQ6Term {
+    UnifiedQ6Term {
+        raw_logp: 0.0
+        lift: 0.0
+        term: 0.0
+        prob: 0.0
+        known: false
+        floor_hit: false
+    }
+}
+
 pub fn empty_unified_score_context() -> UnifiedScoreContext {
     UnifiedScoreContext {
         mode: .Unified
+        params: unified_default_params()
         q6_present: false
         q6_flag: false
         context_empty: true
         context_terms: false
         prep: .None
         typed_ctx_logp: 0.0
+        typed_ctx_lift: 0.0
+        typed_ctx_term: 0.0
+        typed_ctx_prob: 0.0
+        typed_ctx_known: false
+        typed_ctx_floor: false
         typed_word_prior: 0.0
         typed_personal: 0.0
         typed_score: 0.0
@@ -119,18 +312,19 @@ fn unified_q6_model_present(k: Keyboard) -> bool {
     }
 }
 
-fn unified_clamp_probability(p: f64) -> f64 {
-    if p <= UNIFIED_CTX_PROB_FLOOR {
-        UNIFIED_CTX_PROB_FLOOR
-    } else if p > 1.0 {
-        1.0
+fn unified_log_probability(p: f64, floor: f64) -> f64 {
+    let mut_floor = if floor <= 0.0 {
+        0.000000000001
     } else {
-        p
+        floor
     }
-}
-
-fn unified_log_probability(p: f64) -> f64 {
-    std.f64.ln(unified_clamp_probability(p))
+    let mut_v = p
+    if mut_v <= mut_floor {
+        mut_v = mut_floor
+    } else if mut_v > 1.0 {
+        mut_v = 1.0
+    }
+    std.f64.ln(mut_v)
 }
 
 fn unified_canonical_key(lang: kb.lang.Lang, word: str) -> str {
@@ -141,23 +335,58 @@ fn unified_canonical_key(lang: kb.lang.Lang, word: str) -> str {
     }
 }
 
-fn unified_q6_probability(k: Keyboard, prep: kb.context_lm.ScorePrep, key: str) -> f64 {
+fn unified_q6_term_model(m: kb.context_lm.RuntimeModel, prep: kb.context_lm.ScorePrep, key: str, cid: Option<u32>, params: UnifiedScoringParams) -> UnifiedQ6Term {
+    let comps = m.score_prepared_context(prep, key.clone(), cid)
+    let prob = comps.probability
+    let raw_logp = unified_log_probability(prob.clone(), params.ctx_prob_floor)
+    let floor_hit = prob <= params.ctx_prob_floor
+    let known = comps.candidate_known
+    let mut_lift: f64 = 0.0
+    if known {
+        let p_uni = comps.p_unigram
+        if p_uni > 0.0 {
+            mut_lift = unified_log_probability(prob.clone(), params.ctx_prob_floor)
+                - unified_log_probability(p_uni.clone(), params.ctx_prob_floor)
+        } else {
+            mut_lift = raw_logp.clone()
+        }
+    } else if comps.oov_prior && comps.candidate_class != 255u8 && comps.class_backoff > 0.0 {
+        let p_cls_uni = kb.context_lm.compact_class_unigram_probability(m.model, comps.candidate_class.to_u64())
+        if p_cls_uni > 0.0 {
+            mut_lift = unified_log_probability(comps.class_backoff.clone(), params.ctx_prob_floor)
+                - unified_log_probability(p_cls_uni.clone(), params.ctx_prob_floor)
+        }
+    }
+    let mut_term = raw_logp.clone()
+    if params.context_mode == .Lift {
+        mut_term = mut_lift.clone()
+    }
+    mut_term = params.ctx_weight * mut_term
+    UnifiedQ6Term {
+        raw_logp: raw_logp
+        lift: mut_lift
+        term: mut_term
+        prob: prob
+        known: known
+        floor_hit: floor_hit
+    }
+}
+
+fn unified_q6_term(k: Keyboard, prep: kb.context_lm.ScorePrep, key: str, params: UnifiedScoringParams) -> UnifiedQ6Term {
     match k.lang {
         .Ru => match k.q6_ru {
             .Some(m) => {
                 let cid = m.word_id(key.clone())
-                let comps = m.score_prepared_context(prep, key, cid)
-                comps.probability
+                unified_q6_term_model(m, prep, key, cid, params)
             }
-            .None => 0.0
+            .None => empty_unified_q6_term()
         }
         .En => match k.q6_en {
             .Some(m) => {
                 let cid = m.word_id(key.clone())
-                let comps = m.score_prepared_context(prep, key, cid)
-                comps.probability
+                unified_q6_term_model(m, prep, key, cid, params)
             }
-            .None => 0.0
+            .None => empty_unified_q6_term()
         }
     }
 }
@@ -181,11 +410,11 @@ fn unified_prepare_prep(k: Keyboard, context_before: str) -> Option<kb.context_l
     }
 }
 
-fn unified_word_prior(rank_score: f64, log_freq: f64, user: bool) -> f64 {
-    let mut_prior = UNIFIED_PRIOR_RANK_WEIGHT * rank_score
-        + UNIFIED_PRIOR_LOG_WEIGHT * log_freq
+fn unified_word_prior(params: UnifiedScoringParams, rank_score: f64, log_freq: f64, user: bool) -> f64 {
+    let mut_prior = params.prior_rank_weight * rank_score
+        + params.prior_log_weight * log_freq
     if user {
-        mut_prior += UNIFIED_PRIOR_USER_BOOST
+        mut_prior += params.prior_user_boost
     }
     mut_prior
 }
@@ -201,21 +430,21 @@ fn unified_contains_word(words: Vec<str>, lc: str) -> bool {
     false
 }
 
-fn unified_personal_term(k: Keyboard, lc: str, cand_user: bool, personal_next: Vec<str>) -> f64 {
+fn unified_personal_term(params: UnifiedScoringParams, k: Keyboard, lc: str, cand_user: bool, personal_next: Vec<str>) -> f64 {
     let mut_p = 0.0
     if k.user_words.contains_str(lc.clone()) {
-        mut_p += UNIFIED_PERSONAL_USER_BOOST
+        mut_p += params.personal_user_boost
     } else if k.learned_words.contains_str(lc.clone()) {
-        mut_p += UNIFIED_PERSONAL_LEARNED_BOOST
+        mut_p += params.personal_learned_boost
     }
     if cand_user {
         mut_p += 0.15
     }
     if unified_contains_word(personal_next.clone(), lc.clone()) {
-        mut_p += UNIFIED_PERSONAL_NEXT_BOOST
+        mut_p += params.personal_next_boost
     }
-    if mut_p > UNIFIED_PERSONAL_CAP {
-        mut_p = UNIFIED_PERSONAL_CAP
+    if mut_p > params.personal_cap {
+        mut_p = params.personal_cap
     }
     mut_p
 }
@@ -255,6 +484,7 @@ fn unified_personal_next(k: Keyboard, context_before: str) -> Vec<str> {
 pub fn prepare_unified_score_context(k: Keyboard, typed_lc: str, typed_known: bool, context_before: str) -> UnifiedScoreContext {
     let mut_ctx = empty_unified_score_context()
     mut_ctx.mode = .Unified
+    mut_ctx.params = unified_params_for_variant(k.autocorrect_scoring_variant.clone())
     mut_ctx.q6_present = unified_q6_model_present(k)
     mut_ctx.q6_flag = k.settings.context_model
     mut_ctx.context_empty = context_before.trim().is_empty()
@@ -265,22 +495,25 @@ pub fn prepare_unified_score_context(k: Keyboard, typed_lc: str, typed_known: bo
         match mut_ctx.prep {
             .Some(prep) => {
                 let key = unified_canonical_key(k.lang, typed_lc.clone())
-                let p = unified_q6_probability(k, prep, key)
-                mut_ctx.typed_ctx_logp = unified_log_probability(p)
+                let term = unified_q6_term(k, prep, key, mut_ctx.params)
+                mut_ctx.typed_ctx_logp = term.raw_logp.clone()
+                mut_ctx.typed_ctx_lift = term.lift.clone()
+                mut_ctx.typed_ctx_term = term.term.clone()
+                mut_ctx.typed_ctx_prob = term.prob.clone()
+                mut_ctx.typed_ctx_known = term.known
+                mut_ctx.typed_ctx_floor = term.floor_hit
             }
-            .None => {
-                mut_ctx.typed_ctx_logp = 0.0
-            }
+            .None => {}
         }
     }
     let typed = typed_word(k, typed_lc)
     mut_ctx.typed_word_prior = if typed.known {
-        unified_word_prior(typed.rank_score, typed.log_freq, typed.user)
+        unified_word_prior(mut_ctx.params, typed.rank_score, typed.log_freq, typed.user)
     } else {
-        0.0
+        mut_ctx.params.typed_oov_prior
     }
-    mut_ctx.typed_personal = unified_personal_term(k, typed_lc.clone(), typed.user, mut_ctx.personal_next.clone())
-    mut_ctx.typed_score = UNIFIED_CTX_WEIGHT * mut_ctx.typed_ctx_logp
+    mut_ctx.typed_personal = unified_personal_term(mut_ctx.params, k, typed_lc.clone(), typed.user, mut_ctx.personal_next.clone())
+    mut_ctx.typed_score = mut_ctx.typed_ctx_term
         + mut_ctx.typed_word_prior
         + mut_ctx.typed_personal
     mut_ctx
@@ -328,7 +561,7 @@ fn unified_classify(typed: TypedWord, cand: CandidateWord) -> CorrectionClass {
     .MissedTap
 }
 
-fn unified_class_prior(typed: TypedWord, cand: CandidateWord, cls: CorrectionClass, edits: u64) -> f64 {
+fn unified_class_prior(params: UnifiedScoringParams, typed: TypedWord, cand: CandidateWord, cls: CorrectionClass, edits: u64) -> f64 {
     let mut_prior = match cls {
         .NoError => 0.0
         .MissedTap => -0.08
@@ -341,16 +574,16 @@ fn unified_class_prior(typed: TypedWord, cand: CandidateWord, cls: CorrectionCla
         .Split => -0.36
     }
     if edits > 1 {
-        mut_prior -= UNIFIED_MULTI_EDIT_PENALTY * (edits - 1).to_f64()
+        mut_prior -= params.multi_edit_penalty * (edits - 1).to_f64()
     }
-    if mut_prior < -UNIFIED_MULTI_EDIT_CAP - 0.36 {
-        mut_prior = -UNIFIED_MULTI_EDIT_CAP - 0.36
+    if mut_prior < -params.multi_edit_cap - 0.36 {
+        mut_prior = -params.multi_edit_cap - 0.36
     }
     mut_prior
 }
 
-pub fn unified_accept_threshold(typed: TypedWord, cand: CandidateWord, cls: CorrectionClass) -> f64 {
-    let mut_base = if typed.known { UNIFIED_THRESHOLD_KNOWN } else { UNIFIED_THRESHOLD_OOV }
+pub fn unified_accept_threshold_with(params: UnifiedScoringParams, typed: TypedWord, cand: CandidateWord, cls: CorrectionClass) -> f64 {
+    let mut_base = if typed.known { params.threshold_known } else { params.threshold_oov }
     if typed.len <= 4 {
         mut_base += 0.10
     } else if typed.len <= 6 {
@@ -370,8 +603,12 @@ pub fn unified_accept_threshold(typed: TypedWord, cand: CandidateWord, cls: Corr
     mut_base
 }
 
-pub fn unified_rival_margin(typed: TypedWord, cls: CorrectionClass) -> f64 {
-    let mut_m = if typed.known { UNIFIED_RIVAL_MARGIN_KNOWN } else { UNIFIED_RIVAL_MARGIN_BASE }
+pub fn unified_accept_threshold(typed: TypedWord, cand: CandidateWord, cls: CorrectionClass) -> f64 {
+    unified_accept_threshold_with(unified_default_params(), typed, cand, cls)
+}
+
+pub fn unified_rival_margin_with(params: UnifiedScoringParams, typed: TypedWord, cls: CorrectionClass) -> f64 {
+    let mut_m = if typed.known { params.rival_margin_known } else { params.rival_margin_base }
     if typed.len >= 8 {
         mut_m -= 0.02
     }
@@ -382,6 +619,10 @@ pub fn unified_rival_margin(typed: TypedWord, cls: CorrectionClass) -> f64 {
         mut_m = 0.04
     }
     mut_m
+}
+
+pub fn unified_rival_margin(typed: TypedWord, cls: CorrectionClass) -> f64 {
+    unified_rival_margin_with(unified_default_params(), typed, cls)
 }
 
 /// Unified hard candidate guards. Shape/case/URL/blocked/user-fixed/morphology,
@@ -433,13 +674,12 @@ pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
     } else {
         plain_edit_count(typed.lc.clone(), cand.lc.clone())
     }
-    let mut_ctx_logp = 0.0
+    let mut_ctx = empty_unified_q6_term()
     if ctx.context_terms {
         match ctx.prep {
             .Some(prep) => {
                 let key = unified_canonical_key(k.lang, cand.word.clone())
-                let p = unified_q6_probability(k, prep, key)
-                mut_ctx_logp = unified_log_probability(p)
+                mut_ctx = unified_q6_term(k, prep, key, ctx.params)
             }
             .None => {}
         }
@@ -447,20 +687,27 @@ pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
     let longest = if typed.len > cand.len { typed.len } else { cand.len }
     let mismatch = if typed.len == cand.len { 0u64 } else { AUTOCORRECT_LENGTH_MISMATCH_COST }
     let mut_spatial = 0.0
-    if longest > 0 {
+    if ctx.params.spatial_mode == .Flat {
+        mut_spatial = -ctx.params.spatial_weight * (cand.cost + mismatch).to_f64() / SPATIAL_NORMAL_COST.to_f64()
+    } else if longest > 0 {
         let normalized = (cand.cost + mismatch).to_f64() / (SPATIAL_NORMAL_COST.to_f64() * longest.to_f64())
-        mut_spatial = -UNIFIED_SPATIAL_WEIGHT * (normalized * 10.0)
+        mut_spatial = -ctx.params.spatial_weight * (normalized * 10.0)
     }
-    let mut_prior = unified_word_prior(cand.rank_score, cand.log_freq, cand.user)
-    let mut_class = unified_class_prior(typed, cand, cls, edits)
-    let mut_personal = unified_personal_term(k, cand.lc.clone(), cand.user, ctx.personal_next.clone())
+    let mut_prior = unified_word_prior(ctx.params, cand.rank_score, cand.log_freq, cand.user)
+    let mut_class = unified_class_prior(ctx.params, typed, cand, cls, edits) * ctx.params.class_scale
+    let mut_personal = unified_personal_term(ctx.params, k, cand.lc.clone(), cand.user, ctx.personal_next.clone())
     let fb = feedback_lookup(k, typed.lc.clone(), cand.lc.clone())
     let mut_feedback = fb.adjustment
-    let total = UNIFIED_CTX_WEIGHT * mut_ctx_logp + mut_spatial + mut_prior + mut_class + mut_personal + mut_feedback
+    let total = mut_ctx.term + mut_spatial + mut_prior + mut_class + mut_personal + mut_feedback
     UnifiedCandidateScore {
         class: cls
         edits: edits
-        ctx_logp: mut_ctx_logp
+        ctx_logp: mut_ctx.raw_logp.clone()
+        ctx_lift: mut_ctx.lift.clone()
+        ctx_term: mut_ctx.term.clone()
+        ctx_prob: mut_ctx.prob.clone()
+        ctx_known: mut_ctx.known
+        ctx_floor: mut_ctx.floor_hit
         spatial_term: mut_spatial
         word_prior: mut_prior
         class_prior: mut_class
@@ -468,8 +715,8 @@ pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         feedback_term: mut_feedback
         total: total
         delta: total - ctx.typed_score
-        threshold: unified_accept_threshold(typed, cand, cls)
-        rival_margin: unified_rival_margin(typed, cls)
+        threshold: unified_accept_threshold_with(ctx.params, typed, cand, cls)
+        rival_margin: unified_rival_margin_with(ctx.params, typed, cls)
     }
 }
 
@@ -477,7 +724,7 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
-    log_event(mut k, .Debug, "autocorrect", "scoring", [
+    let fields = [
         kb.logging.text("mode", autocorrect_scoring_name(ctx.mode)),
         kb.logging.flag("q6_model", ctx.q6_present),
         kb.logging.flag("q6_flag", ctx.q6_flag),
@@ -501,14 +748,27 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
         kb.logging.uint("edits", sc.edits),
         kb.logging.flag("accepted", accepted),
         kb.logging.text("gate", gate),
-    ]);
+        kb.logging.text("variant_mode", unified_context_mode_name(ctx.params.context_mode)),
+        kb.logging.text("spatial_mode", unified_spatial_mode_name(ctx.params.spatial_mode)),
+        kb.logging.float("typed_ctx_prob", ctx.typed_ctx_prob),
+        kb.logging.float("typed_ctx_lift", ctx.typed_ctx_lift),
+        kb.logging.float("typed_ctx_term", ctx.typed_ctx_term),
+        kb.logging.flag("typed_ctx_known", ctx.typed_ctx_known),
+        kb.logging.flag("typed_ctx_floor", ctx.typed_ctx_floor),
+        kb.logging.float("cand_ctx_prob", sc.ctx_prob),
+        kb.logging.float("cand_ctx_lift", sc.ctx_lift),
+        kb.logging.float("cand_ctx_term", sc.ctx_term),
+        kb.logging.flag("cand_ctx_known", sc.ctx_known),
+        kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
+    ]
+    log_event(mut k, .Debug, "autocorrect", "scoring", fields)
 }
 
-pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top_word: str, has_top: bool, sc: UnifiedCandidateScore, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str) {
+pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, typed: TypedWord, top_word: str, has_top: bool, sc: UnifiedCandidateScore, runner_word: str, runner_score: f64, has_runner: bool, accepted: bool, reason: str, source: str) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
-    log_event(mut k, .Debug, "autocorrect", "scoring_decision", [
+    let fields = [
         kb.logging.text("mode", autocorrect_scoring_name(ctx.mode)),
         kb.logging.flag("q6_model", ctx.q6_present),
         kb.logging.flag("q6_flag", ctx.q6_flag),
@@ -517,6 +777,7 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
         kb.logging.text("typed", typed.lc.clone()),
         kb.logging.text("cand", top_word),
         kb.logging.flag("has_candidate", has_top),
+        kb.logging.text("source", source),
         kb.logging.float("typed_ctx_logp", ctx.typed_ctx_logp),
         kb.logging.float("cand_ctx_logp", sc.ctx_logp),
         kb.logging.float("spatial", sc.spatial_term),
@@ -534,7 +795,20 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
         kb.logging.float("runner_score", runner_score),
         kb.logging.flag("accepted", accepted),
         kb.logging.text("gate", reason),
-    ]);
+        kb.logging.text("variant_mode", unified_context_mode_name(ctx.params.context_mode)),
+        kb.logging.text("spatial_mode", unified_spatial_mode_name(ctx.params.spatial_mode)),
+        kb.logging.float("typed_ctx_prob", ctx.typed_ctx_prob),
+        kb.logging.float("typed_ctx_lift", ctx.typed_ctx_lift),
+        kb.logging.float("typed_ctx_term", ctx.typed_ctx_term),
+        kb.logging.flag("typed_ctx_known", ctx.typed_ctx_known),
+        kb.logging.flag("typed_ctx_floor", ctx.typed_ctx_floor),
+        kb.logging.float("cand_ctx_prob", sc.ctx_prob),
+        kb.logging.float("cand_ctx_lift", sc.ctx_lift),
+        kb.logging.float("cand_ctx_term", sc.ctx_term),
+        kb.logging.flag("cand_ctx_known", sc.ctx_known),
+        kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
+    ]
+    log_event(mut k, .Debug, "autocorrect", "scoring_decision", fields)
     if accepted {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.unified.accepted")
     } else {
@@ -546,7 +820,7 @@ fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
-    log_event(mut k, .Debug, "autocorrect", "calibration", [
+    let fields = [
         kb.logging.text("mode", autocorrect_scoring_name(ctx.mode)),
         kb.logging.text("lang", k.lang.code()),
         kb.logging.text("source", source),
@@ -577,7 +851,20 @@ fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         kb.logging.float("runner_score", runner_score),
         kb.logging.flag("accepted", accepted),
         kb.logging.text("gate", reason),
-    ]);
+        kb.logging.text("variant_mode", unified_context_mode_name(ctx.params.context_mode)),
+        kb.logging.text("spatial_mode", unified_spatial_mode_name(ctx.params.spatial_mode)),
+        kb.logging.float("typed_ctx_prob", ctx.typed_ctx_prob),
+        kb.logging.float("typed_ctx_lift", ctx.typed_ctx_lift),
+        kb.logging.float("typed_ctx_term", ctx.typed_ctx_term),
+        kb.logging.flag("typed_ctx_known", ctx.typed_ctx_known),
+        kb.logging.flag("typed_ctx_floor", ctx.typed_ctx_floor),
+        kb.logging.float("cand_ctx_prob", sc.ctx_prob),
+        kb.logging.float("cand_ctx_lift", sc.ctx_lift),
+        kb.logging.float("cand_ctx_term", sc.ctx_term),
+        kb.logging.flag("cand_ctx_known", sc.ctx_known),
+        kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
+    ]
+    log_event(mut k, .Debug, "autocorrect", "calibration", fields)
 }
 
 fn unified_better(cand: CandidateWord, score: f64, best: CandidateWord, best_score: f64, prefer_proximity: bool) -> bool {
@@ -609,6 +896,11 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         class: .NoError
         edits: 0
         ctx_logp: 0.0
+        ctx_lift: 0.0
+        ctx_term: 0.0
+        ctx_prob: 0.0
+        ctx_known: false
+        ctx_floor: false
         spatial_term: 0.0
         word_prior: 0.0
         class_prior: 0.0
@@ -849,7 +1141,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             .None => "",
         }
         let has_runner = runner is .Some(_)
-        log_unified_scoring_decision(mut k, ctx, typed, top_word, has_top, final_score, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason))
+        log_unified_scoring_decision(mut k, ctx, typed, top_word, has_top, final_score, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source.clone())
         match best.clone() {
             .Some(cal_top) => log_unified_calibration(mut k, ctx, typed, cal_top, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source, final_score, accepted.len())
             .None => {}

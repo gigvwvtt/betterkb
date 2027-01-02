@@ -81,10 +81,33 @@ test "unified score math favors frequent likely candidates and keeps no-error te
         neighbor: false
         split: false
     }
-    let oov_threshold = unified_accept_threshold(typed, cand, .MissedTap)
+    let oov_threshold = unified_accept_threshold(typed, cand.clone(), .MissedTap)
     assert oov_threshold > 0.30
+    let base_margin = unified_rival_margin_with(unified_base_params(), typed, .MissedTap)
     let margin = unified_rival_margin(typed, .MissedTap)
-    assert margin > 0.05
+    assert base_margin > 0.09 && base_margin < 0.11
+    assert margin >= 0.05 && margin < base_margin
+    let long_oov = TypedWord {
+        lc: "преветик"
+        len: 8
+        known: false
+        count: 0
+        rank_score: 0.0
+        log_freq: 0.0
+        user: false
+    }
+    let long_margin = unified_rival_margin(long_oov, .MissedTap)
+    assert long_margin >= 0.04 && long_margin <= 0.041
+    let long_known = TypedWord {
+        lc: "вечером"
+        len: 7
+        known: true
+        count: 77
+        rank_score: 0.2
+        log_freq: 0.35
+        user: false
+    }
+    assert unified_rival_margin(long_known, .MissedTap) > margin
     let known_typed = TypedWord {
         lc: "веером"
         len: 6
@@ -109,6 +132,44 @@ test "unified score math favors frequent likely candidates and keeps no-error te
     }
     assert unified_accept_threshold(known_typed, known_cand, .MissedTap) > oov_threshold
     assert unified_rival_margin(known_typed, .MissedTap) > margin
+}
+
+test "unified scoring variants expose expected parameter modes" {
+    assert unified_variant_valid("default")
+    assert unified_variant_valid("base")
+    assert unified_variant_valid("lift_spatial")
+    assert !unified_variant_valid("nope")
+    let base = unified_params_for_variant("base")
+    assert base.context_mode == .RawLogProb
+    assert base.spatial_mode == .Normalized
+    assert base.rival_margin_base == UNIFIED_RIVAL_MARGIN_BASE
+    assert base.ctx_prob_floor == UNIFIED_CTX_PROB_FLOOR
+    let def = unified_params_for_variant("default")
+    assert def.context_mode == .Lift
+    assert def.spatial_mode == .Normalized
+    assert def.ctx_weight == UNIFIED_DEFAULT_CTX_WEIGHT
+    assert def.ctx_prob_floor == UNIFIED_CTX_LIFT_FLOOR
+    assert def.rival_margin_base == UNIFIED_DEFAULT_RIVAL_MARGIN_BASE
+    assert def.rival_margin_known == UNIFIED_DEFAULT_RIVAL_MARGIN_KNOWN
+    let lo = unified_params_for_variant("lift_lo")
+    let hi = unified_params_for_variant("lift_hi")
+    assert lo.context_mode == .Lift && hi.context_mode == .Lift
+    assert lo.ctx_weight < def.ctx_weight && def.ctx_weight < hi.ctx_weight
+    let spatial = unified_params_for_variant("lift_spatial")
+    assert spatial.context_mode == .Lift && spatial.spatial_mode == .Flat
+    assert spatial.spatial_weight == UNIFIED_DEFAULT_SPATIAL_FLAT_WEIGHT
+    let thresh = unified_params_for_variant("lift_thresh")
+    assert thresh.spatial_mode == .Flat
+    assert thresh.threshold_oov < def.threshold_oov && thresh.threshold_known < def.threshold_known
+    let old_fix = unified_params_for_variant("old_fix")
+    assert old_fix.context_mode == .RawLogProb && old_fix.spatial_mode == .Flat
+    assert old_fix.rival_margin_base == UNIFIED_DEFAULT_RIVAL_MARGIN_BASE
+    let fallback = unified_params_for_variant("unknown_variant")
+    assert fallback.context_mode == .Lift && fallback.ctx_weight == def.ctx_weight
+    assert unified_context_mode_name(.RawLogProb) == "raw_logp"
+    assert unified_context_mode_name(.Lift) == "lift"
+    assert unified_spatial_mode_name(.Normalized) == "normalized"
+    assert unified_spatial_mode_name(.Flat) == "flat"
 }
 
 test "unified context prep activates Q6 terms only with model flag and context" {
@@ -153,6 +214,41 @@ test "unified context prep activates Q6 terms only with model flag and context" 
         let sc_iso = unified_score_candidate(k, empty_ctx, typed, cand.clone())
         assert sc_ctx.delta > sc_iso.delta
         assert sc_ctx.class == .LengthChange || sc_ctx.class == .Transposition || sc_ctx.class == .MissedTap
+        assert ctx.params.context_mode == .Lift
+        assert sc_ctx.ctx_known && !sc_ctx.ctx_floor
+        assert sc_ctx.ctx_lift > 0.0 && sc_ctx.ctx_term > 0.0
+        assert sc_ctx.ctx_term > sc_iso.ctx_term
+        assert sc_ctx.ctx_prob > 1.0e-9
+
+        k.autocorrect_scoring_variant = "base"
+        let base_empty = prepare_unified_score_context(k, "wrold", false, "")
+        let base_sc_iso = unified_score_candidate(k, base_empty, typed, cand.clone())
+        assert base_empty.params.context_mode == .RawLogProb
+        assert base_sc_iso.spatial_term == sc_iso.spatial_term
+        let base_ctx = prepare_unified_score_context(k, "wrold", false, "hello ")
+        assert base_ctx.context_terms && base_ctx.typed_ctx_floor
+        assert base_ctx.typed_ctx_logp < -6.0 && base_ctx.typed_ctx_term < -1.0
+        let base_sc_ctx = unified_score_candidate(k, base_ctx, typed, cand.clone())
+        assert base_sc_ctx.ctx_term < 0.0 && base_sc_ctx.ctx_term > -2.0
+        assert base_sc_ctx.ctx_floor == false
+
+        k.autocorrect_scoring_variant = "lift_spatial"
+        let flat_ctx = prepare_unified_score_context(k, "wrold", false, "")
+        assert flat_ctx.params.spatial_mode == .Flat
+        let flat_sc = unified_score_candidate(k, flat_ctx, typed, cand.clone())
+        assert flat_sc.spatial_term < base_sc_iso.spatial_term
+
+        k.autocorrect_scoring_variant = "default"
+        k.q6_en = .None
+        let no_model_ctx = prepare_unified_score_context(k, "wrold", false, "hello ")
+        assert !no_model_ctx.q6_present
+        assert !no_model_ctx.context_terms
+        assert no_model_ctx.typed_ctx_logp == 0.0 && no_model_ctx.typed_ctx_lift == 0.0
+        let no_model_sc = unified_score_candidate(k, no_model_ctx, typed, cand.clone())
+        assert no_model_sc.ctx_lift == 0.0 && no_model_sc.ctx_term == 0.0
+        assert !no_model_sc.ctx_known && !no_model_sc.ctx_floor
+        assert no_model_sc.ctx_logp == 0.0
+        k.q6_en = unified_tiny_en_runtime()
 
         let _ = k.settings.set_bool("context_model", false)
         let off_ctx = prepare_unified_score_context(k, "wrold", false, "hello ")
@@ -160,6 +256,65 @@ test "unified context prep activates Q6 terms only with model flag and context" 
         assert !off_ctx.q6_flag
         assert !off_ctx.context_terms
         assert off_ctx.typed_ctx_logp == 0.0
+    }
+}
+
+test "unified lift uses real q6 class model for OOV terms" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", unified_test_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        let q6 = kb.context_lm.load_path_checked("data/public/q6/q6_en.bin", "en")
+        assert q6.status == .Loaded
+        k.q6_en = q6.model
+        k.q6_en_checked = true
+        k.autocorrect_scoring_variant = "default"
+        let typed = typed_word(k, "zzzzqqq")
+        assert !typed.known
+        let ctx = prepare_unified_score_context(k, "zzzzqqq", false, "hello world ")
+        assert ctx.context_terms && ctx.q6_present
+        assert !ctx.typed_ctx_known
+        assert ctx.typed_ctx_prob > 0.0 && ctx.typed_ctx_prob <= 0.0021
+        assert !ctx.typed_ctx_floor
+        assert ctx.typed_ctx_term == ctx.params.ctx_weight * ctx.typed_ctx_lift
+        assert ctx.typed_ctx_logp < 0.0
+        let cand = CandidateWord {
+            word: "world"
+            lc: "world"
+            len: 5
+            cost: 8
+            count: 370620
+            rank_score: 1.0
+            log_freq: 1.0
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        let known_sc = unified_score_candidate(k, ctx, typed, cand.clone())
+        assert known_sc.ctx_known && !known_sc.ctx_floor
+        assert known_sc.ctx_prob > 1.0e-9
+        assert known_sc.ctx_lift > known_sc.ctx_logp
+        assert known_sc.ctx_term == ctx.params.ctx_weight * known_sc.ctx_lift
+        let oov_cand = CandidateWord {
+            word: "zzzzqqx"
+            lc: "zzzzqqx"
+            len: 7
+            cost: 8
+            count: 0
+            rank_score: 0.0
+            log_freq: 0.0
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        let oov_sc = unified_score_candidate(k, ctx, typed, oov_cand)
+        assert !oov_sc.ctx_known
+        assert oov_sc.ctx_prob > 0.0 && oov_sc.ctx_prob <= 0.0021
+        assert !oov_sc.ctx_floor
+        assert oov_sc.ctx_lift > -20.0 && oov_sc.ctx_lift < 20.0
+        assert oov_sc.ctx_term == ctx.params.ctx_weight * oov_sc.ctx_lift
     }
 }
 
@@ -193,7 +348,27 @@ test "unified mode corrects fixture typos keeps protected words and logs scoring
             neighbor: false
             split: false
         }
-        assert unified_candidate_guard(k, guard_typed, guard_cand) == .Acceptable
+        assert unified_candidate_guard(k, guard_typed, guard_cand.clone()) == .Acceptable
+        let common_typed = TypedWord {
+            lc: "привет"
+            len: 6
+            known: true
+            count: 120000
+            rank_score: 0.9
+            log_freq: 0.95
+            user: false
+        }
+        assert unified_candidate_guard(k, common_typed, guard_cand.clone()) == .KnownValid
+        let short_typed = TypedWord {
+            lc: "мир"
+            len: 3
+            known: true
+            count: 1000
+            rank_score: 0.5
+            log_freq: 0.3
+            user: false
+        }
+        assert unified_candidate_guard(k, short_typed, guard_cand.clone()) == .KnownShortKept
 
         k.editor.set_text("превет")
         let did = kb.keyboard.commit_current_word(mut k)
@@ -224,6 +399,19 @@ test "unified mode corrects fixture typos keeps protected words and logs scoring
         assert log.contains("context_terms=")
         assert log.contains("typed_ctx_logp=")
         assert log.contains("cand_ctx_logp=")
+        assert log.contains("typed_ctx_prob=")
+        assert log.contains("typed_ctx_lift=")
+        assert log.contains("typed_ctx_term=")
+        assert log.contains("typed_ctx_known=")
+        assert log.contains("typed_ctx_floor=")
+        assert log.contains("cand_ctx_prob=")
+        assert log.contains("cand_ctx_lift=")
+        assert log.contains("cand_ctx_term=")
+        assert log.contains("cand_ctx_known=")
+        assert log.contains("cand_ctx_floor=")
+        assert log.contains("variant_mode=\"lift\"")
+        assert log.contains("spatial_mode=\"normalized\"")
+        assert log.contains("source=")
         assert log.contains("spatial=")
         assert log.contains("word_prior=")
         assert log.contains("class_prior=")
@@ -232,6 +420,16 @@ test "unified mode corrects fixture typos keeps protected words and logs scoring
         assert log.contains("margin=")
         assert log.contains("threshold=")
         assert log.contains("gate=\"accepted\"")
+
+        k.autocorrect_scoring_variant = "base"
+        kb.eval.reset_for_sweep(mut k)
+        k.editor.set_text("превет")
+        let did_base = kb.keyboard.commit_current_word(mut k)
+        assert did_base && k.editor.text == "привет"
+        let base_log = k.log.drain_text()
+        assert base_log.contains("variant_mode=\"raw_logp\"")
+        assert base_log.contains("spatial_mode=\"normalized\"")
+        k.autocorrect_scoring_variant = "default"
 
         kb.keyboard.set_language(mut k, .En)
         kb.keyboard.disable_log(mut k)
