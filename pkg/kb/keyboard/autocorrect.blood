@@ -415,6 +415,19 @@ fn log_context_resolution(mut k: Keyboard, typed: str, original: str, cand: str,
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "context_resolution", fields);
 }
 
+fn fallback_keeps_prior_reason(reason: KeepReason) -> bool {
+    match reason {
+        .ProperLikeOov => true
+        .ShortLengthEdit => true
+        .Blocked => true
+        .PrefixDropped => true
+        .MultiWordProtected => true
+        .PhraseGuarded => true
+        .MorphologyProtected => true
+        _ => false
+    }
+}
+
 fn log_neighbor_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accepted: bool, reason: str) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
@@ -682,7 +695,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             mut_accepted = ps.accepted
             mut_context_resolved = ps.context_resolved
             mut_gate = "split"
-        } else if split_hits > 0 {
+        } else if split_hits > 0 && !fallback_keeps_prior_reason(mut_reason) {
             mut_reason = ps.last_reason
             mut_word = split_last_word.clone()
             mut_count = ps.last_count
@@ -722,7 +735,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             mut_accepted = pn.accepted
             mut_context_resolved = pn.context_resolved
             mut_gate = "same_length_neighbor"
-        } else if neighbor_hits > 0 {
+        } else if neighbor_hits > 0 && !fallback_keeps_prior_reason(mut_reason) {
             mut_reason = pn.last_reason
             mut_word = neighbor_last_word.clone()
             mut_count = pn.last_count
