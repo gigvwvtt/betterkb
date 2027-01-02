@@ -128,8 +128,47 @@ Rerun locally from the repository root after building the CLI:
 ./build/betterkb eval external --help
 ```
 
-Baseline numbers from the first CI run are recorded in the next section after
-the report-only run completes.
+### Report-only CI baseline
+
+The first baseline comes from CI run
+[`53242999070`](https://github.com/gigvwvtt/betterkb/actions/runs/53242999070)
+on `2027-01-02`, commit `202f7e5`, using staged public CLI data (`build/data`).
+Brackets are 95% bootstrap confidence intervals. These values are a report-only
+snapshot, not a quality floor.
+
+Typo metrics over `ru_spelling.tsv` (442 cases; 320 spelling and 122 `ё`):
+
+| Group | Rows | Corrected rate [CI] | Folded-`ё` ok rate [CI] | Kept | Wrong |
+|---|---:|---|---|---:|---:|
+| `all` | 442 | 0.2896 [0.2466, 0.3348] | 0.5543 [0.5068, 0.5995] | 281 | 33 |
+| `kind:spelling` | 320 | 0.4000 [0.3500, 0.4500] | 0.4000 [0.3500, 0.4500] | 164 | 28 |
+| `kind:yo` | 122 | 0.0000 [0.0000, 0.0000] | 0.9590 [0.9180, 0.9918] | 117 | 5 |
+| `domain:aranea` | 222 | 0.4054 [0.3423, 0.4730] | 0.5000 [0.4369, 0.5676] | 115 | 17 |
+| `domain:literature` | 63 | 0.1429 [0.0635, 0.2222] | 0.5397 [0.4127, 0.6508] | 45 | 9 |
+| `domain:news` | 58 | 0.0172 [0.0000, 0.0517] | 0.8103 [0.7069, 0.9138] | 57 | 0 |
+| `domain:social_media` | 54 | 0.2407 [0.1296, 0.3519] | 0.3519 [0.2407, 0.4815] | 35 | 6 |
+| `domain:strategic_documents` | 45 | 0.3333 [0.2000, 0.4667] | 0.7556 [0.6222, 0.8667] | 29 | 1 |
+
+Next-word metrics over the 500-sentence held-out samples per language
+(`limit=10`; production pipeline capped at 3 targets per sentence):
+
+| Lang / mode | Tokens or probes | Top-1 [CI] | Top-3 [CI] | Top-5 [CI] | Coverage [CI] | MRR [CI] | OOV or ctx-unknown [CI] | PPL [CI] |
+|---|---:|---|---|---|---|---|---|---|
+| RU `q6_corpus` | 3,155 tokens | 0.1762 [0.1629, 0.1901] | 0.2777 [0.2616, 0.2947] | 0.3306 [0.3127, 0.3489] | 0.4114 [0.3928, 0.4306] | 0.2420 [0.2285, 0.2561] | 0.0384 [0.0304, 0.0466] | 730.6067 [620.5915, 856.3723] |
+| RU `production_pipeline` | 1,498 probes | 0.1829 [0.1637, 0.2023] | 0.2897 [0.2657, 0.3138] | n/a | 0.4146 [0.3905, 0.4403] | 0.2518 [0.2333, 0.2714] | 0.0534 [0.0400, 0.0700] | n/a |
+| EN `q6_corpus` | 3,762 tokens | 0.2068 [0.1942, 0.2189] | 0.3442 [0.3297, 0.3597] | 0.4160 [0.3998, 0.4323] | 0.5013 [0.4863, 0.5184] | 0.2927 [0.2806, 0.3049] | 0.0024 [0.0008, 0.0042] | 435.3479 [376.2962, 502.6866] |
+| EN `production_pipeline` | 1,500 probes | 0.2100 [0.1920, 0.2293] | 0.3600 [0.3380, 0.3827] | n/a | 0.5020 [0.4800, 0.5253] | 0.3028 [0.2861, 0.3206] | 0.0027 [0.0000, 0.0067] | n/a |
+
+Production pipeline `non_empty_rate` was `1.0000` for both languages. Generic
+fallback rates were RU `0.0327 [0.0240, 0.0427]` and EN
+`0.0400 [0.0307, 0.0493]`; odd-low-frequency top-1 rates were RU
+`0.0120 [0.0067, 0.0174]` and EN `0.0173 [0.0113, 0.0247]`. The source mix was
+RU trigram 3,222 / bigram 1,093 / unigram 179, and EN trigram 3,709 / bigram
+690 / unigram 91 / legacy 10; `display_candidates` were 4,494 and 4,500.
+The run used the staged public profile with `data/open_morphology/`; the
+`kind:yo` group shows folded-`ё` preservation is higher than exact `ё`
+correction, and none of the 122 `yo` pairs were changed to the exact `ё`
+spelling in this baseline. No metric gates CI.
 
 ## Benchmarks
 
