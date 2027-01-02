@@ -67,9 +67,18 @@ test "spatial gate blocks noisy taps and keeps log and history semantics" {
 
         // Normalized squared distance 0.60^2 = 0.36 exceeds 0.35.
         gate_type_offsets(mut k, "helllo", 0.60, 0.0)
+        assert k.candidates.len() > 0
+        let offered = false
+        for c in k.candidates {
+            if c == "hello" {
+                offered = true
+            }
+        }
+        assert offered
         let _ = kb.keyboard.tap_key(mut k, "space")
         assert kb.keyboard.text_of(k) == "helllo "
         assert !k.has_autocorrect
+        assert kb.keyboard.current_receipt(k) is .None
         let log = k.log.drain_text()
         assert log.contains("src=autocorrect ev=decision")
         assert log.contains("gate=\"spatial_gate\"")

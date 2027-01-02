@@ -1,0 +1,284 @@
+namespace kb.keyboard
+
+// Negative ordered-gate regressions for the autocorrect commit, candidate row
+// and space commit paths. These tests pin that disabled input fields,
+// selections, settings, user-fixed spellings, URL/path tokens, word-shape
+// guards, typo_guard and spatial noise never silently rewrite text, and that
+// rejected space commits leave no rollback receipt while the candidate row
+// stays an explicit offer-only surface.
+
+fn cc_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    let _ = st.set_bool("emoji_suggestions", false)
+    st
+}
+
+fn cc_type(mut k: Keyboard, word: str) {
+    for c in word.chars() {
+        let _ = kb.keyboard.tap_key(mut k, std.text.from_scalar(c))
+    }
+}
+
+fn cc_has_word(words: Vec<str>, word: str) -> bool {
+    for w in words {
+        if w == word {
+            return true
+        }
+    }
+    false
+}
+
+fn cc_swipe_en_hello(mut k: Keyboard) -> bool {
+    let sl = match kb.keyboard.swipe_layout(k) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let xs: Vec<f64> = []
+    let ys: Vec<f64> = []
+    for c in "hello".chars() {
+        let idx = kb.swipe.alpha_index_of(kb.text.EN_ALPHABET, c)
+        let iu = idx.to_u64()
+        let x = sl.x[iu] * sl.width
+        let y = sl.y[iu] * sl.height
+        if !xs.is_empty() {
+            let px = xs[xs.len() - 1]
+            let py = ys[ys.len() - 1]
+            for t in 1..8 {
+                let f = t.to_f64() / 8.0
+                xs.push(px + (x - px) * f)
+                ys.push(py + (y - py) * f)
+            }
+        }
+        xs.push(x)
+        ys.push(y)
+    }
+    kb.keyboard.swipe_points(mut k, xs.view_of(), ys.view_of(), 400)
+}
+
+test "input policy gates clear candidate row and block space commit and picks" {
+    provide { std.sys.Host } {
+        let blocked_inputs: Vec<u32> = [1 | 524288, 1 | 128, 1 | 16, 2]
+        for input_type in blocked_inputs {
+            let k = kb.keyboard.load("fixtures/mini", cc_settings())?
+            kb.keyboard.set_language(mut k, .Ru)
+            kb.keyboard.enable_log(mut k, .Debug, 256)
+            kb.keyboard.set_input(mut k, input_type, 0, 0)
+            assert !k.allows_words
+            assert k.candidates.len() == 0
+            assert k.candidate_kind == .None
+            kb.keyboard.insert_text(mut k, "веером")
+            assert k.candidates.len() == 0
+            assert k.candidate_kind == .None
+            assert !kb.keyboard.choose_candidate(mut k, 0)
+            assert !kb.keyboard.choose_candidate_text(mut k, "вечером")
+            assert !kb.keyboard.cycle_candidate(mut k, 1)
+            assert !kb.keyboard.commit_current_word(mut k)
+            let _ = kb.keyboard.tap_key(mut k, "space")
+            assert kb.keyboard.text_of(k) == "веером "
+            assert !k.has_autocorrect
+            assert kb.keyboard.current_receipt(k) is .None
+            let log = k.log.drain_text()
+            assert log.contains("src=candidates ev=refresh")
+            assert log.contains("gate=\"no_words\"")
+        }
+
+        let secret = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut secret, .En)
+        kb.keyboard.set_input(mut secret, 1 | 128, 0, 0)
+        assert !secret.allows_words
+        assert !secret.allow_swipe
+        assert !cc_swipe_en_hello(mut secret)
+        assert secret.candidates.len() == 0
+
+        let learning = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut learning, .Ru)
+        kb.keyboard.set_input(mut learning, 1, 0, 16777216)
+        assert learning.allows_words
+        assert !learning.allows_learning
+        kb.keyboard.insert_text(mut learning, "веером")
+        assert learning.candidates.len() > 0
+        assert learning.candidates[0] == "вечером"
+        let _ = kb.keyboard.tap_key(mut learning, "space")
+        assert kb.keyboard.text_of(learning) == "вечером "
+        assert learning.has_autocorrect
+        assert learning.choices.counts.len() == 0
+        assert learning.choices.last.len() == 0
+    }
+}
+
+test "selection and autocorrect setting gate space commit and clear stale offers" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        kb.keyboard.insert_text(mut k, "веером")
+        assert k.candidates.len() > 0
+        assert k.candidates[0] == "вечером"
+        kb.keyboard.select_all(mut k)
+        assert k.editor.has_selection()
+        assert !kb.keyboard.commit_current_word(mut k)
+        kb.keyboard.refresh_candidates(mut k)
+        assert k.candidates.len() == 0
+        assert k.candidate_kind == .None
+        assert !kb.keyboard.choose_candidate(mut k, 0)
+        assert !kb.keyboard.cycle_candidate(mut k, 1)
+        let log = k.log.drain_text()
+        assert log.contains("src=candidates ev=refresh")
+        assert log.contains("gate=\"selection\"")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == " "
+        assert !k.editor.has_selection()
+        assert !k.has_autocorrect
+        assert kb.keyboard.current_receipt(k) is .None
+
+        let off = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut off, .Ru)
+        kb.keyboard.insert_text(mut off, "веером")
+        assert off.candidates.len() > 0
+        assert off.candidates[0] == "вечером"
+        off.settings.autocorrect = false
+        assert !kb.keyboard.commit_current_word(mut off)
+        let _ = kb.keyboard.tap_key(mut off, "space")
+        assert kb.keyboard.text_of(off) == "веером "
+        assert !off.has_autocorrect
+        assert kb.keyboard.current_receipt(off) is .None
+    }
+}
+
+test "ordered url shape and typo gates reject space commit with debug fields" {
+    provide { std.sys.Host } {
+        let ru = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut ru, .Ru)
+        kb.keyboard.set_incognito(mut ru, true)
+        kb.keyboard.enable_log(mut ru, .Debug, 1024)
+        let prefixes: Vec<str> = ["example.", "mail@", "dir/", "my_"]
+        for prefix in prefixes {
+            kb.keyboard.set_text(mut ru, "${prefix}веером")
+            assert ru.candidates.len() > 0
+            assert ru.candidates[0] == "вечером"
+            let _ = kb.keyboard.tap_key(mut ru, "space")
+            assert kb.keyboard.text_of(ru) == "${prefix}веером "
+            assert !ru.has_autocorrect
+            assert kb.keyboard.current_receipt(ru) is .None
+        }
+        let log = ru.log.drain_text()
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("typed=\"веером\"")
+        assert log.contains("accepted=false")
+        assert log.contains("gate=\"url_or_path\"")
+
+        // URL/path gate runs before the spatial tap-noise gate.
+        let noisy = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut noisy, .Ru)
+        kb.keyboard.set_incognito(mut noisy, true)
+        kb.keyboard.enable_log(mut noisy, .Debug, 512)
+        kb.keyboard.insert_text(mut noisy, "example.")
+        for c in "веером".chars() {
+            let _ = kb.keyboard.tap_key_at(mut noisy, std.text.from_scalar(c), 0.60, 0.0)
+        }
+        let _ = kb.keyboard.tap_key(mut noisy, "space")
+        assert kb.keyboard.text_of(noisy) == "example.веером "
+        assert !noisy.has_autocorrect
+        let noisy_log = noisy.log.drain_text()
+        assert noisy_log.contains("gate=\"url_or_path\"")
+        assert !noisy_log.contains("gate=\"spatial_gate\"")
+
+        // Shape guard runs before the user-fixed skip list.
+        let en = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut en, .En)
+        kb.keyboard.set_incognito(mut en, true)
+        kb.keyboard.enable_log(mut en, .Debug, 512)
+        assert kb.keyboard.remember_user_fixed(mut en, "helllo")
+        kb.keyboard.insert_text(mut en, "HeLLlo")
+        assert en.candidates.len() > 0
+        assert en.candidates[0] == "hello"
+        let _ = kb.keyboard.tap_key(mut en, "space")
+        assert kb.keyboard.text_of(en) == "HeLLlo "
+        assert !en.has_autocorrect
+        assert kb.keyboard.current_receipt(en) is .None
+        let en_log = en.log.drain_text()
+        assert en_log.contains("gate=\"mixed_case\"")
+        assert en_log.contains("accepted=false")
+        assert !en_log.contains("gate=\"user_kept\"")
+
+        let digit = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut digit, .En)
+        kb.keyboard.set_incognito(mut digit, true)
+        kb.keyboard.enable_log(mut digit, .Debug, 512)
+        kb.keyboard.insert_text(mut digit, "hello1")
+        let _ = kb.keyboard.tap_key(mut digit, "space")
+        assert kb.keyboard.text_of(digit) == "hello1 "
+        assert !digit.has_autocorrect
+        assert kb.keyboard.current_receipt(digit) is .None
+        let digit_log = digit.log.drain_text()
+        assert digit_log.contains("gate=\"digit\"")
+        assert digit_log.contains("accepted=false")
+
+        let one = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut one, .Ru)
+        kb.keyboard.set_incognito(mut one, true)
+        kb.keyboard.enable_log(mut one, .Debug, 512)
+        kb.keyboard.insert_text(mut one, "я")
+        let _ = kb.keyboard.tap_key(mut one, "space")
+        assert kb.keyboard.text_of(one) == "я "
+        assert !one.has_autocorrect
+        assert kb.keyboard.current_receipt(one) is .None
+        let one_log = one.log.drain_text()
+        assert one_log.contains("gate=\"typo_guard\"")
+        assert one_log.contains("accepted=false")
+
+        let one_off = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut one_off, .Ru)
+        kb.keyboard.set_incognito(mut one_off, true)
+        one_off.settings.typo_guard = false
+        kb.keyboard.enable_log(mut one_off, .Debug, 512)
+        kb.keyboard.insert_text(mut one_off, "я")
+        let _ = kb.keyboard.tap_key(mut one_off, "space")
+        assert kb.keyboard.text_of(one_off) == "я "
+        let off_log = one_off.log.drain_text()
+        assert !off_log.contains("gate=\"typo_guard\"")
+        assert off_log.contains("gate=\"known_common\"")
+    }
+}
+
+test "user-fixed spelling keeps space commit guarded while candidate stays an offer" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", cc_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+        cc_type(mut k, "веером")
+        assert k.candidates.len() > 0
+        assert k.candidates[0] == "вечером"
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "вечером "
+        assert kb.keyboard.toggle_current_word(mut k) == TOGGLE_REVERTED
+        assert kb.keyboard.text_of(k) == "веером "
+        assert is_user_fixed(k, "веером")
+        let _ = k.log.drain_text()
+
+        kb.keyboard.set_text(mut k, "")
+        cc_type(mut k, "веером")
+        assert cc_has_word(k.candidates, "вечером")
+        assert k.candidates[0] == "вечером"
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "веером "
+        assert !k.has_autocorrect
+        assert kb.keyboard.current_receipt(k) is .None
+        let log = k.log.drain_text()
+        assert log.contains("typed=\"веером\"")
+        assert log.contains("accepted=false")
+        assert log.contains("gate=\"user_kept\"")
+
+        // user-fixed runs before URL/path even when the token looks like a URL.
+        kb.keyboard.set_text(mut k, "example.веером")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "example.веером "
+        assert !k.has_autocorrect
+        assert kb.keyboard.current_receipt(k) is .None
+        let url_log = k.log.drain_text()
+        assert url_log.contains("gate=\"user_kept\"")
+        assert !url_log.contains("gate=\"url_or_path\"")
+    }
+}
