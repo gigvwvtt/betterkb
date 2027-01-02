@@ -78,7 +78,7 @@ pkg/kb/
                autocorrect_prefix, autocorrect_morphology, autocorrect_phrases,
                autocorrect_search,
                row_rules, editing, gestures, picker, dictionary_ops,
-               blocked_sync, learning, history, clipboard, preferences
+               blocked_sync, learning, autolearn_store, history, clipboard, preferences
   emoji/       emoji
   logging/     logging, metrics, observability, file_sink, std_log
   eval/        autocorrect_corpus, autocorrect_scorecard, swipe_corpus,
@@ -200,8 +200,9 @@ shared-хэндлом на время операции; `std.Log` не хран�
   pending-learn после изменения blocked-лексикона и очищает заблокированные
   слова из learned-пар, per-locale n-gram стора и pending-очереди n-граммов
   при блокировке, загрузке состояния и undo/redo. `learning` ведёт очередь
-  отложенного автозаучивания. `clipboard` и `preferences` изолируют историю
-  буфера и настройки, темы и расширения.
+  отложенного автозаучивания; `autolearn_store` добавляет opt-in буфер
+  повторного свидетельства и повышение слов в user-словарь. `clipboard` и
+  `preferences` изолируют историю буфера и настройки, темы и расширения.
 
 `pkg/kb/dictionary` разделён на типы и операции (`dictionary`), компактное
 хранение арены слов, кодов, частот и масок (`storage`), плоские CSR-индексы с

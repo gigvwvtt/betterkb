@@ -202,6 +202,48 @@ unified-строки содержат `feedback=`, legacy decision сохран�
 `betterkb eval feedback --data-dir fixtures/mini` (см. [eval.md](eval.md)),
 фикстура `pkg/kb/eval/fixtures/feedback_replay.tsv`.
 
+## Опциональное ограниченное автозаучивание (session buffer)
+
+`pkg/kb/keyboard/autolearn_store.blood` добавляет opt-in механизм, по
+умолчанию выключенный: `autolearn_store=false` в `kb.settings.Settings`
+(ключ сохраняется как обычный `setting\tautolearn_store\t0|1`). Механизм
+работает только когда одновременно включены `autolearn_store`, `auto_learn`
+и `can_learn(k)`; при выключенном `autolearn_store` поведение legacy
+(`maybe_learn_word` сразу добавляет слово) не меняется. Включение/выключение
+доступно через `set_autolearn_store_enabled(mut k, on)` или
+`set_setting(mut k, "autolearn_store", on)`; выключение очищает буфер.
+
+Временный буфер хранит только `(lang, lowercase word)` и счётчики
+`count`/`accepts` по текущему языку: размер ограничен
+`AUTOLEARN_MAX_ENTRIES=40`, длина слова `AUTOLEARN_MAX_WORD_CHARS=32`,
+счётчик `AUTOLEARN_MAX_COUNT=63`. Одно зафиксированное слово даёт +1 к
+`count`, явное принятие (`record_autolearn_acceptance`) даёт
+`AUTOLEARN_ACCEPT_WEIGHT=2`; повышение в обычный learned user-dictionary
+(`USER_LEARNED_WEIGHT=8000`, `learned_words`) происходит при
+`count >= AUTOLEARN_PROMOTE_AT=3` после нескольких свидетельств/принятий.
+Старое свидетельство затухает каждые `AUTOLEARN_DECAY_EVENTS=16` тиков
+(максимальный сдвиг `AUTOLEARN_MAX_DECAY_SHIFT=4`), при переполнении
+вытесняется LRU-запись по `last_tick`. Сырые предложения, история и
+координаты не хранятся; сам временный буфер session-only и не пишется в
+`kb.persist.serialize`, а повышенные слова сохраняются существующим путём
+`ru_user/en_user` и `learned_word`.
+
+Свидетельство очищается в incognito, при `allows_learning=false`
+(`IME_NO_PERSONALIZED_LEARNING`), выключении `auto_learn`/`autolearn_store`,
+смене языка, `trim_memory`, загрузке состояния (`kb.persist.apply`),
+`clear_learned_words`, блокировке/забывании слова (`blocked_sync`,
+`remove_user_word`, `remove_learned_word`, `forget_autolearn_word`) и
+ручном learn-toggle (который сам является явным принятием). Undo/redo
+последнего commit receipt восстанавливает снимок буфера и снимает/возвращает
+повышенные в этом коммите learned-слова.
+
+Наблюдаемость: debug-события `src=autolearn ev=store` (`enable`, `disable`,
+`evidence`, `accept`, `promote`, `evict`, `decay`, `reject`, `prune`,
+`clear`, `rollback`, `redo`) и метрики
+`autolearn.evidence|accept|promote|evict|decay|reject|prune|clear|rollback|redo`;
+в release и при выключенном debug логе события и метрики не пишутся. Тесты:
+`pkg/kb/keyboard/tests/autolearn_tests.blood`.
+
 ## Наблюдаемость
 
 События пишутся только в debug-лог через `src=tuning`: `ev=set`

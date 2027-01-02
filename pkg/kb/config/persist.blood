@@ -234,6 +234,7 @@ pub fn apply(mut k: kb.keyboard.Keyboard, text: str) -> bool {
     kb.keyboard.history_clear(mut k)
     kb.keyboard.clear_tap_bias(mut k, "state_load")
     kb.keyboard.clear_correction_feedback(mut k)
+    kb.keyboard.clear_autolearn_store(mut k, "state_load")
     let blocked_changed = false
     for line in text.lines() {
         if line.is_empty() || line.starts_with("#") {

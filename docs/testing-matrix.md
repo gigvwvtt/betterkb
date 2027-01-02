@@ -177,6 +177,7 @@ or non-permissive fixtures are copied.
 | `production_nextword_eval.blood` | Full production next-word pipeline metrics, source mix, fallback/OOV rates and authored personalization replay. |
 | `unified_scorecard.blood` | One-page text table and `betterkb.eval.unified.v1` JSON with per-language/per-family pass and protection rates. |
 | `autocorrect_feedback_eval.blood` | Report-only deterministic correction-feedback replay over `feedback_replay.tsv` for revert suppression, accepted boost, incognito/no-learning write isolation, decay/LRU bounds and empty-feedback parity in legacy and unified modes (`autocorrect_feedback_eval key=value`). |
+| `autolearn_tests.blood` | Deterministic bounded opt-in user auto-learn store tests: default-off legacy parity, repeated evidence/acceptance promotion, decay/LRU caps, privacy/block/forget/reset clearing, history rollback, persistence of setting and promoted word, and debug-only logs/metrics. |
 | `timing.blood` | In-process `kb.keyboard.load`/`load_lazy` cold-first/warm-median samples, clearly labelled as load approximations, not IME-window or device numbers. |
 | `golden.blood`, `golden_snapshots.blood` | Snapshot builders for autocorrect, candidate rows, swipe top-3, next-word and spatial gate outputs over `fixtures/mini/`, plus check/update plumbing. |
 
