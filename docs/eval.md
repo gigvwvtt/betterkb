@@ -240,6 +240,36 @@ length, cost, rank or distant-edit filters, 7 on `known_common`, 32 on
 `no_candidate`, and 6 on `rival_margin`. These are report-only counts, not a
 quality floor, and no production default changes with this measurement.
 
+### Report-only no_candidate coverage baseline
+
+The kept `no_candidate` target-coverage snapshot comes from CI run
+[`53273966109`](https://github.com/gigvwvtt/betterkb/actions/runs/53273966109)
+on `2027-01-02`, commit `a3c5caf` (check job `164980937870`, `external-eval.log`
+from the check job). It uses the same staged public CLI data and reproduces the
+57/32/25 kept `no_candidate` counts above.
+
+| Coverage field | `all` (57) | `kind:spelling` (32) | `kind:yo` (25) |
+|---|---:|---:|---:|
+| `target_present` | 23 | 9 | 14 |
+| `target_absent` | 34 | 23 | 11 |
+| `dist_1` / `dist_2` / `dist_3plus` | 49 / 7 / 1 | 24 / 7 / 1 | 25 / 0 / 0 |
+| `present_dist_1` / `present_dist_2` / `present_dist_3plus` | 19 / 3 / 1 | 5 / 3 / 1 | 14 / 0 / 0 |
+| `absent_dist_1` / `absent_dist_2` / `absent_dist_3plus` | 30 / 4 / 0 | 19 / 4 / 0 | 11 / 0 / 0 |
+| `same_len` / `target_longer` / `target_shorter` | 41 / 7 / 9 | 16 / 7 / 9 | 25 / 0 / 0 |
+| `typed_len_le4` / `typed_len_5_8` / `typed_len_ge9` | 1 / 19 / 37 | 1 / 8 / 23 | 0 / 11 / 14 |
+| `target_len_le4` / `target_len_5_8` / `target_len_ge9` | 0 / 19 / 38 | 0 / 8 / 24 | 0 / 11 / 14 |
+| `neighbor_eligible` | 14 | 0 | 14 |
+
+`dist_0`, `target_user`, `target_rare_only` and `target_zero_count` were `0` in
+every group. For the 32 kept spelling rows, 23 expected targets are absent from
+the active public dictionary and 9 are present (5 at distance 1, 3 at distance
+2, 1 at distance 3+); none of the 9 present targets satisfies the neighbor
+fallback preconditions (`neighbor_eligible=0`). All 25 kept `kind:yo` rows are
+same-length distance-1 pairs; 14 targets are present and neighbor-eligible. The
+`no_candidate` gate can be overwritten by an empty final `tier2` stage for typed
+length >= 9, so some of these rows may have had earlier candidates rejected
+instead of none generated. These are report-only counts, not a quality floor.
+
 ## Benchmarks
 
 Benchmark scripts use only the Python standard library and need a built CLI,
