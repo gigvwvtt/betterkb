@@ -1091,7 +1091,7 @@ fn make_trigram_rows_v3(p: Pass2, cfg: GenerateConfig, t: V3ClassTables, direct:
     (rows, entries_total)
 }
 
-fn build_v3_model(cfg: GenerateConfig, p2: Pass2, selected_words: Vec<str>, selected_flags: Vec<u8>, sentences_total: u64, sentences_train: u64, sentences_heldout: u64, sentences_validation: u64, tokens_train: u64, candidate_cap: u64, bigram_cap: u64, trigram_cap: u64, rss_limit: u64) -> V3BuildOut needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn build_v3_model(cfg: GenerateConfig, p2: Pass2, selected_words: Vec<str>, selected_counts: Vec<u64>, selected_flags: Vec<u8>, sentences_total: u64, sentences_train: u64, sentences_heldout: u64, sentences_validation: u64, tokens_train: u64, candidate_cap: u64, bigram_cap: u64, trigram_cap: u64, rss_limit: u64) -> V3BuildOut needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     guard_generator_rss(rss_limit)?
     let vocab_count = selected_words.len()
     let total_ids = vocab_count + SPECIAL_COUNT
@@ -1265,6 +1265,12 @@ fn build_v3_model(cfg: GenerateConfig, p2: Pass2, selected_words: Vec<str>, sele
     let bigram_rows_count = b_rows.len()
     let trigram_rows_count = t_rows.len()
 
+    let total_vocab: u64 = 0
+    let vi: u64 = 0
+    while vi < selected_counts.len() {
+        total_vocab += selected_counts[vi]
+        vi += 1
+    }
     let unigrams: Vec<UnigramEntry> = Vec.with_capacity(total_ids)
     let ui: u64 = 0
     while ui < total_ids {
@@ -1450,6 +1456,7 @@ pub fn generate_file(input_path: str, out_path: str, cfg: GenerateConfig) -> Gen
             cfg,
             p2,
             selected_words,
+            selected_counts,
             selected_flags,
             p1.sentences_total,
             p1.sentences_train,

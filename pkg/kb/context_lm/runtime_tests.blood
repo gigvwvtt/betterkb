@@ -1360,6 +1360,12 @@ test "q6 runtime v3 smoothing class backoff and OOV prior exact" {
     assert oov_fallback.oov_prior && oov_fallback.candidate_class == 0u8
     assert oov_fallback.probability > 0.001999 && oov_fallback.probability < 0.002001
 
+    // Production scoring passes the canonical key explicitly.
+    let oov_canonical = rm.score_canonical(.None, .Some(3u32), "testing")
+    assert oov_canonical.oov_prior && oov_canonical.candidate_known == false
+    assert oov_canonical.probability > 0.001999 && oov_canonical.probability < 0.002001
+    assert oov_canonical.candidate_class == 2u8
+
     let unknown_no_key = score_ids(rm.model, .None, .Some(3u32), .None)
     assert !unknown_no_key.candidate_known && !unknown_no_key.oov_prior
     assert unknown_no_key.probability == 0.0
