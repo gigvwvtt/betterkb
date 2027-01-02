@@ -1291,6 +1291,7 @@ fn commit_unknown_word_deferred(mut k: Keyboard, start: u64, end: u64, word: str
     let maxd1 = autocorrect_max_dist(wlen)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
     let typed = typed_word(k, lc)
+    let morph = morphology_guard(k, lc)
     let tier1 = autocorrect_tier1(mut k, lc)
     let tier1_hits = tier1.len()
     let shallow_edits = deferred_min_edits(typed.lc, tier1.clone())
