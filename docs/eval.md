@@ -329,6 +329,125 @@ up to at most 12000, with an upper bound of 10 kept rows (8 excluding
 negative-input effects; this PR remains report-only and changes no default,
 guard or calibration.
 
+### Report-only pre-accept policy census and sensitivity
+
+`betterkb eval external` also emits counts-only `ext_typo_policy_census`
+lines for the target-present kept `kind:spelling` rows and
+`ext_typo_policy_sensitivity` lines for bounded report-only policy variants.
+Both are computed only in the report-only probe/eval modules: no production
+default, hard guard, calibration table or ranking behavior changes, and no
+raw typed, expected or candidate text is emitted.
+
+`ext_typo_policy_census` breaks the target-present kept spelling rows down by
+probe decision reason and final kept gate, with axes for decision subtype,
+candidate stage/class, rank bucket, log-frequency bucket, cost bucket, edit
+distance, length delta, typed class, calibration class/reason, target count
+bucket, and the candidate's evidence/confidence buckets. The calibration
+class/reason and evidence/confidence buckets show whether a pre-accept-gate
+candidate would still hit calibration if the pre-accept gate were relaxed.
+
+`ext_typo_policy_sensitivity` simulates bounded policy variants without
+touching production behavior: rank floors `0.70`, `0.65`, `0.58`, `0.50`,
+`0.40`, log-frequency floors `0.25` and `0.20`, cost ceiling `+2`/`+4`,
+distant-edit average ratios `10.0`/`12.0`, length-diff cap `2`, short
+unknown-substitution allowed, `known_weak_kept` disabled, and the combined
+`rank_floor_058 + freq_floor_025` neighbor-floor variant, next to a `base`
+control. Each target variant reports newly accepted targets and newly
+pre-accept-passing targets still blocked by default calibration, split by
+policy-relaxable final gate vs guarded final gate and candidate reach stage.
+A bounded exposure probe replays production candidate scans for external
+spelling rows and authored RU protected negative inputs, applies the
+unchanged guard chain, and counts rows where a previously rejected candidate
+would become accepted, split into expected-target vs non-target (wrong-risk)
+and protected-negative exposure. Rival-margin and final selected-winner
+effects are not simulated; these counts are upper-bound exposure diagnostics,
+not a quality floor or a production policy change.
+
+### Report-only pre-accept policy baseline
+
+The pre-accept policy census snapshot comes from CI run
+[`53282059111`](https://github.com/gigvwvtt/betterkb/actions/runs/53282059111)
+on `2027-01-02`, commit `33856aa` (check job `165006798168`, `external-eval.log`
+from the check job), using staged public CLI data. It reproduces the PR #162
+baseline: of the 104 target-present kept `kind:spelling` rows, the probe base
+decision is `accepted` on 43, blocked on 59 and `not_generated` on 2. Blocked
+reasons are `rank_gate` 37, `distant_edits` 9, `known_valid` 7, `length_diff`
+4, `cost_limit` 1 and `known_weak_kept` 1.
+
+| Census axis | Blocked 59 row counts |
+|---|---|
+| `decision_subtype` | `rank_below_floor` 37, `known_common` 7, `avg_edit_cost` 5, `short_unknown_sub` 4, `length_delta_ge2` 4, `cost_over_ceiling` 1, `known_weak_kept` 1 |
+| `candidate_stage` | `deep` 23, `shallow` 19, `extended` 17 |
+| `rank_bucket` | `lt040` 10, `040_050` 6, `050_058` 10, `058_065` 2, `065_070` 5, `070_075` 6, `ge075` 20 |
+| `logfreq_bucket` | `lt020` 7, `020_025` 19, `025_030` 3, `030_042` 10, `ge042` 20 |
+| `cost_bucket` | `le6` 2, `le10` 43, `le20` 14 |
+| `edit_bucket` | `1` 44, `2` 15 |
+| `length_delta` | `same` 31, `target_longer_1` 17, `typed_longer_1` 7, `typed_longer_ge2` 3, `target_longer_ge2` 1 |
+| `typed_class` | `unknown` 50, `known_common` 7, `known_weak` 2 |
+| `calibration_class` | `oov_long` 32, `oov_extra_long` 8, `oov_medium` 6, `oov_short` 4, `known_long` 4, `known_medium` 4, `known_short` 1 |
+| `calibration_reason` | `acceptable` 34, `weak_evidence` 25 |
+| `target_count_bucket` | `le25` 25, `gt2000` 18, `026_100` 8, `101_500` 6, `501_2000` 2 |
+| `evidence_bucket` | `lt040` 14, `040_050` 12, `050_060` 7, `060_070` 7, `ge070` 19 |
+| `confidence_bucket` | `lt025` 10, `025_035` 11, `035_045` 13, `045_055` 8, `ge055` 17 |
+
+`rank_gate` rows are mostly deep or extended probe reach (`deep` 20,
+`extended` 16, `shallow` 1) and low log frequency (`lt020` 7, `020_025` 18,
+`025_030` 3, `030_042` 9); 24 of the 37 would still hit calibration
+`weak_evidence` if the rank gate were relaxed. By contrast `distant_edits` (8
+shallow, 1 deep), `length_diff` (3 shallow, 1 deep), `known_valid` (6 shallow,
+1 extended), `cost_limit` (1 shallow) and `known_weak_kept` (1 deep) are
+mostly shallow-reach candidates with calibration `acceptable`. Final kept
+gates over the 59 blocked rows are `length_diff` 12, `cost_limit` 10,
+`rank_gate` 9, `known_common` 7, `no_candidate` 7, `morphology_guard` 5,
+`distant_edits` 3, `rival_margin` 3, `morph_known_keep` 1, `multiword_guard` 1
+and `phrase_guard` 1, so relaxing one pre-accept filter often still leaves an
+unchanged later guard in the path.
+
+| Policy variant | New accepted targets | New calibration-blocked | Non-target spelling rows (kept/corrected/wrong) | RU negative rows |
+|---|---:|---:|---|---:|
+| `base` | 0 | 0 | 0/0/0 | 0 |
+| `rank_floor_070` | 3 | 0 | 2/9/3 | 0 |
+| `rank_floor_065` | 6 | 0 | 2/12/3 | 0 |
+| `rank_floor_058` | 6 | 0 | 2/12/3 | 0 |
+| `rank_floor_050` | 6 | 0 | 2/12/3 | 0 |
+| `rank_floor_040` | 6 | 0 | 2/12/3 | 0 |
+| `freq_floor_025` | 0 | 0 | 0/0/0 | 0 |
+| `freq_floor_020` | 0 | 0 | 0/0/0 | 0 |
+| `cost_ceiling_plus2` | 0 | 0 | 6/22/2 | 1 |
+| `cost_ceiling_plus4` | 0 | 0 | 10/25/2 | 1 |
+| `distant_ratio_100` | 5 | 0 | 34/107/18 | 1 |
+| `distant_ratio_120` | 5 | 0 | 34/107/18 | 1 |
+| `length_diff_2` | 3 | 0 | 7/44/9 | 0 |
+| `short_sub_allowed` | 4 | 0 | 4/0/0 | 0 |
+| `known_weak_off` | 1 | 0 | 2/0/0 | 1 |
+| `rank058_freq025` | 8 | 0 | 4/19/4 | 0 |
+
+`new accepted targets` counts the 104 target-present kept rows whose base
+probe rejected the target and the variant accepts it (`policy`/`guarded` final
+gate split in the emitted lines; `rank058_freq025` is 5 policy and 3 guarded,
+`rank_floor_*` are 3 policy and 3 guarded, `length_diff_2` is 1 policy and 2
+guarded, `short_sub_allowed` is 1 policy and 3 guarded, `known_weak_off` is 1
+guarded). None of the variants turned a previously pre-accept-blocked target
+into a calibration-blocked target. Non-target spelling rows count upper-bound
+exposure over all external spelling rows where the variant accepts a
+previously rejected non-target candidate under unchanged guards; no rival
+margin or final winner simulation is applied, and the negative column counts
+authored RU protected negative rows where the variant accepts any newly
+rejected candidate.
+
+The largest target gain is `rank058_freq025` at 8 rows, but it exposes 27
+non-target rows across kept/corrected/wrong spelling rows; the rank-floor
+variants gain 3 to 6 rows with 14 to 17 non-target rows; `short_sub_allowed`
+gains 4 rows with 4 non-target kept rows; `known_weak_off` gains 1 guarded row
+with 2 non-target kept rows and 1 RU negative; `distant_ratio` variants gain 5
+with 159 non-target rows and 1 negative; `cost_ceiling` variants gain 0 with
+30 to 37 non-target rows and 1 negative; `length_diff_2` gains 3 with 60
+non-target rows; frequency floors gain 0. No bounded policy variant improves
+target recovery without exceeding wrong-risk or negative exposure, so no
+production policy change or follow-up policy PR is recommended. These are
+report-only counts; no production default, guard, calibration or ranking
+behavior changes.
+
 ### Report-only no_candidate coverage baseline
 
 The kept `no_candidate` target-coverage snapshot comes from CI run

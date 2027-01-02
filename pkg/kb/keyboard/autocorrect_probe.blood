@@ -9,6 +9,28 @@ namespace kb.keyboard
 pub const AUTOCORRECT_PROBE_SCAN_LIMIT: u64 = 32000
 pub const AUTOCORRECT_PROBE_CANDIDATE_LIMIT: u64 = 64
 
+pub struct AutocorrectProbeVariant {
+    pub variant: str
+    pub reason: str
+}
+
+pub struct AutocorrectRiskVariant {
+    pub variant: str
+    pub target_new: bool
+    pub other_new: bool
+}
+
+pub struct ReportPolicyVariant {
+    pub name: str
+    pub rank_floor: f64
+    pub freq_floor: f64
+    pub cost_extra: u64
+    pub distant_ratio: f64
+    pub length_diff_max: u64
+    pub allow_short_sub: bool
+    pub known_weak_kept: bool
+}
+
 pub struct AutocorrectTargetProbe {
     pub in_dict: bool
     pub rare_only: bool
@@ -19,6 +41,13 @@ pub struct AutocorrectTargetProbe {
     pub typed_len: u64
     pub target_len: u64
     pub typed_known: bool
+    pub typed_class: str
+    pub calibration_class: str
+    pub calibration_reason: str
+    pub evidence: f64
+    pub confidence: f64
+    pub spatial_cost: f64
+    pub class_cost: f64
     pub in_tier1_shallow: bool
     pub in_tier1_deep: bool
     pub in_tier1_extended: bool
@@ -34,6 +63,42 @@ pub struct AutocorrectTargetProbe {
     pub rank_score: f64
     pub log_freq: f64
     pub decision_reason: str
+    pub decision_subtype: str
+    pub variants: Vec<AutocorrectProbeVariant>
+}
+
+fn probe_make_variant(name: str, rank_floor: f64, freq_floor: f64, cost_extra: u64, distant_ratio: f64, length_diff_max: u64, allow_short_sub: bool, known_weak_kept: bool) -> ReportPolicyVariant {
+    ReportPolicyVariant {
+        name: name.clone()
+        rank_floor: rank_floor
+        freq_floor: freq_floor
+        cost_extra: cost_extra
+        distant_ratio: distant_ratio
+        length_diff_max: length_diff_max
+        allow_short_sub: allow_short_sub
+        known_weak_kept: known_weak_kept
+    }
+}
+
+pub fn autocorrect_probe_variants() -> Vec<ReportPolicyVariant> {
+    let out: Vec<ReportPolicyVariant> = []
+    out.push(probe_make_variant("base", AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("rank_floor_070", 0.70, AUTOCORRECT_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("rank_floor_065", 0.65, AUTOCORRECT_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("rank_floor_058", AUTOCORRECT_NEIGHBOR_RANK_FLOOR, AUTOCORRECT_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("rank_floor_050", 0.50, AUTOCORRECT_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("rank_floor_040", 0.40, AUTOCORRECT_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("freq_floor_025", AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_NEIGHBOR_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("freq_floor_020", AUTOCORRECT_RANK_FLOOR, 0.20, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("cost_ceiling_plus2", AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_LOG_FREQ_FLOOR, 2, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("cost_ceiling_plus4", AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_LOG_FREQ_FLOOR, 4, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out.push(probe_make_variant("distant_ratio_100", AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_LOG_FREQ_FLOOR, 0, 10.0, 1, false, true))
+    out.push(probe_make_variant("distant_ratio_120", AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_LOG_FREQ_FLOOR, 0, 12.0, 1, false, true))
+    out.push(probe_make_variant("length_diff_2", AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 2, false, true))
+    out.push(probe_make_variant("short_sub_allowed", AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, true, true))
+    out.push(probe_make_variant("known_weak_off", AUTOCORRECT_RANK_FLOOR, AUTOCORRECT_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, false))
+    out.push(probe_make_variant("rank058_freq025", AUTOCORRECT_NEIGHBOR_RANK_FLOOR, AUTOCORRECT_NEIGHBOR_LOG_FREQ_FLOOR, 0, AUTOCORRECT_MAX_AVG_EDIT_COST, 1, false, true))
+    out
 }
 
 fn probe_target_matches(c: CorrectCandidate, target_lc: str, display_lc: str) -> bool {
@@ -88,32 +153,305 @@ fn probe_neighbors_with_limit(mut k: Keyboard, lc: str, max_results: u64) -> Vec
     out
 }
 
+fn probe_neighbor_eligible(cand: CandidateWord, typed: TypedWord) -> bool {
+    cand.neighbor && !cand.split
+        && typed.len == cand.len
+        && kb.text.char_count(cand.lc.clone()) == typed.len
+        && plain_edit_count(typed.lc.clone(), cand.lc.clone()) == 1
+}
+
+fn probe_typed_class(typed: TypedWord) -> str {
+    if !typed.known {
+        return "unknown"
+    }
+    if typed.user {
+        return "known_user"
+    }
+    if typed.count == 0 {
+        return "known_zero"
+    }
+    if typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
+        return "known_common"
+    }
+    "known_weak"
+}
+
+fn probe_calibration_reason_name(r: CalibrationReason) -> str {
+    match r {
+        .Acceptable => "acceptable"
+        .WeakEvidence => "weak_evidence"
+        .LowConfidence => "low_confidence"
+    }
+}
+
+fn probe_variant_base_decision(cfg: CalibrationConfig, cand: CandidateWord, typed: TypedWord, lang: kb.lang.Lang, variant: ReportPolicyVariant) -> Decision {
+    let delta = if typed.len > cand.len {
+        typed.len - cand.len
+    } else {
+        cand.len - typed.len
+    }
+    if delta > variant.length_diff_max && !cand.elongation {
+        return Decision { reason: .LengthDiff, confidence: 0.0 }
+    }
+    if cand.cost > max_weighted_cost(typed.len) + variant.cost_extra {
+        return Decision { reason: .CostLimit, confidence: 0.0 }
+    }
+    if !cand.user {
+        let neighbor = probe_neighbor_eligible(cand.clone(), typed.clone())
+        let rank_floor = if neighbor {
+            AUTOCORRECT_NEIGHBOR_RANK_FLOOR
+        } else if cand.split {
+            if cand.cost == AUTOCORRECT_COST_SPLIT_BOUNDARY {
+                AUTOCORRECT_SPLIT_BOUNDARY_RANK_FLOOR
+            } else {
+                AUTOCORRECT_SPLIT_CLEAN_RANK_FLOOR
+            }
+        } else {
+            variant.rank_floor
+        }
+        let freq_floor = if neighbor {
+            AUTOCORRECT_NEIGHBOR_LOG_FREQ_FLOOR
+        } else if cand.split {
+            if cand.cost == AUTOCORRECT_COST_SPLIT_BOUNDARY {
+                AUTOCORRECT_SPLIT_BOUNDARY_LOG_FREQ_FLOOR
+            } else {
+                AUTOCORRECT_SPLIT_CLEAN_LOG_FREQ_FLOOR
+            }
+        } else {
+            variant.freq_floor
+        }
+        if cand.count == 0 || cand.rank_score < rank_floor {
+            return Decision { reason: .CandidateRank, confidence: 0.0 }
+        }
+        if cand.log_freq < freq_floor {
+            return Decision { reason: .CandidateFrequency, confidence: 0.0 }
+        }
+    }
+    if !cand.elongation && !cand.split {
+        let edits = plain_edit_count(typed.lc.clone(), cand.lc.clone())
+        if edits >= 2 && cand.cost.to_f64() > edits.to_f64() * variant.distant_ratio {
+            return Decision { reason: .DistantEdits, confidence: 0.0 }
+        }
+    }
+    if !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST && !variant.allow_short_sub {
+        return Decision { reason: .DistantEdits, confidence: 0.0 }
+    }
+    let features = calibration_features(lang, typed, cand)
+    let cal = calibrate_candidate(cfg, features)
+    match cal.reason {
+        .Acceptable => Decision { reason: .Acceptable, confidence: cal.confidence }
+        .WeakEvidence => Decision { reason: .WeakEvidence, confidence: cal.confidence }
+        .LowConfidence => Decision { reason: .LowConfidence, confidence: cal.confidence }
+    }
+}
+
+fn probe_variant_decision(cfg: CalibrationConfig, cand: CandidateWord, typed: TypedWord, lang: kb.lang.Lang, variant: ReportPolicyVariant) -> Decision {
+    if typed.known {
+        if typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
+            return Decision { reason: .KnownValid, confidence: 0.0 }
+        }
+        if typed.len <= AUTOCORRECT_KNOWN_SHORT_KEEP_LEN {
+            return Decision { reason: .KnownShortKept, confidence: 0.0 }
+        }
+        let base = probe_variant_base_decision(cfg, cand.clone(), typed.clone(), lang, variant.clone())
+        if base.reason != .Acceptable {
+            return base
+        }
+        if cand.cost > SPATIAL_NORMAL_COST
+                || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7) {
+            return Decision { reason: .CostLimit, confidence: base.confidence }
+        }
+        if variant.known_weak_kept && typed.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
+            return Decision { reason: .KnownWeakKept, confidence: base.confidence }
+        }
+        if cand.count < typed.count.saturating_mul(AUTOCORRECT_RARE_RATIO) {
+            return Decision { reason: .KnownRareKept, confidence: base.confidence }
+        }
+        return base
+    }
+    probe_variant_base_decision(cfg, cand, typed, lang, variant)
+}
+
+fn probe_variant_results(cfg: CalibrationConfig, cand: CandidateWord, typed: TypedWord, lang: kb.lang.Lang) -> Vec<AutocorrectProbeVariant> {
+    let out: Vec<AutocorrectProbeVariant> = []
+    for variant in autocorrect_probe_variants() {
+        let dec = probe_variant_decision(cfg, cand, typed, lang, variant)
+        out.push(AutocorrectProbeVariant {
+            variant: variant.name.clone()
+            reason: keep_reason_name(dec.reason)
+        })
+    }
+    out
+}
+
+fn probe_decision_subtype(reason: KeepReason, typed: TypedWord, cand: CandidateWord) -> str {
+    match reason {
+        .Acceptable => "accepted"
+        .CandidateRank => if cand.count == 0 { "rank_zero_count" } else { "rank_below_floor" }
+        .CandidateFrequency => "freq_below_floor"
+        .DistantEdits => if !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
+            "short_unknown_sub"
+        } else {
+            "avg_edit_cost"
+        }
+        .LengthDiff => "length_delta_ge2"
+        .CostLimit => "cost_over_ceiling"
+        .KnownValid => if typed.user {
+            "known_user"
+        } else if typed.count == 0 {
+            "known_zero"
+        } else {
+            "known_common"
+        }
+        .KnownWeakKept => "known_weak_kept"
+        .KnownRareKept => "known_rare"
+        .KnownShortKept => "known_short"
+        .WeakEvidence => "calibration_weak_evidence"
+        .LowConfidence => "calibration_low_confidence"
+        .RivalMargin => "rival_margin"
+        _ => "other"
+    }
+}
+
+fn probe_risk_candidates(mut k: Keyboard, typed_lc: str, known: bool) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    if known {
+        for c in autocorrect_known_candidates(mut k, typed_lc.clone(), 8) {
+            out.push(c.clone())
+        }
+        return out
+    }
+    for c in autocorrect_tier1(mut k, typed_lc.clone()) {
+        out.push(c.clone())
+    }
+    for c in autocorrect_tier1_deep(mut k, typed_lc.clone()) {
+        out.push(c.clone())
+    }
+    for c in autocorrect_neighbor_candidates(mut k, typed_lc.clone()) {
+        out.push(c.clone())
+    }
+    for c in autocorrect_split_candidates(k, typed_lc.clone()) {
+        out.push(c.clone())
+    }
+    for c in autocorrect_tier2(mut k, typed_lc.clone()) {
+        out.push(c.clone())
+    }
+    out
+}
+
+/// Report-only exposure probe. It replays bounded production candidate scans
+/// for one typed token, applies the unchanged production guard chain, and
+/// records for each bounded policy variant whether a previously rejected
+/// candidate would become policy- and calibration-accepted. No candidate text
+/// leaves this module.
+pub fn autocorrect_risk_variants(mut k: Keyboard, typed_orig: str, typed_lc: str, expected_lc: str) -> Vec<AutocorrectRiskVariant> {
+    let flags: Vec<AutocorrectRiskVariant> = []
+    for variant in autocorrect_probe_variants() {
+        flags.push(AutocorrectRiskVariant {
+            variant: variant.name.clone()
+            target_new: false
+            other_new: false
+        })
+    }
+    if word_shape_guard(typed_orig.clone()) != .Acceptable {
+        return flags
+    }
+    if kb.text.char_count(typed_lc.clone()) == 0 {
+        return flags
+    }
+    let typed = typed_word(k, typed_lc.clone())
+    let morph = morphology_guard(k, typed_lc.clone())
+    if !typed.known && morph.protected && morph.reason != kb.morphology.Reason.Inflection {
+        return flags
+    }
+    let cfg = default_calibration_config()
+    let variants = autocorrect_probe_variants()
+    let base_variant = variants[0].clone()
+    let guard_ctx = guard_context(k, typed_lc.clone(), typed.known)
+    let typed_morph = morph.clone()
+    let candidates = probe_risk_candidates(mut k, typed_lc.clone(), typed.known)
+    for raw in candidates {
+        if !word_allowed(k, raw.word.clone()) {
+            continue
+        }
+        let cand = candidate_word(raw.clone())
+        if candidate_guard(guard_ctx, typed_lc, cand.lc.clone(), cand.count) != .Acceptable {
+            continue
+        }
+        if prefix_loss_guard(k.lang, typed_lc, cand.lc.clone()) != .Acceptable {
+            continue
+        }
+        if phrase_candidate_guard(k, typed_lc, cand.lc.clone(), "") != .Acceptable {
+            continue
+        }
+        if typed.known && known_morph_keep(k, typed_morph, cand.lc.clone()) {
+            continue
+        }
+        if !typed.known && morph.protected && !morphology_allows_correction(k, typed_lc, cand.lc.clone(), morph) {
+            continue
+        }
+        let base = probe_variant_decision(cfg, cand, typed, k.lang, base_variant)
+        if base.reason == .Acceptable {
+            continue
+        }
+        if !typed.known && proper_like_oov_guard(typed_lc, cand.lc.clone(), cand.cost) != .Acceptable {
+            continue
+        }
+        if !typed.known && short_length_edit_guard(typed_lc, cand.lc.clone(), cand.elongation) != .Acceptable {
+            continue
+        }
+        let is_target = !expected_lc.is_empty() && (cand.lc == expected_lc || kb.text.lower(cand.word.clone()) == expected_lc)
+        let vi: u64 = 1
+        while vi < variants.len() {
+            let dec = probe_variant_decision(cfg, cand, typed, k.lang, variants[vi].clone())
+            if dec.reason == .Acceptable {
+                if is_target {
+                    flags[vi].target_new = true
+                } else {
+                    flags[vi].other_new = true
+                }
+            }
+            vi += 1
+        }
+    }
+    flags
+}
+
 pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) -> AutocorrectTargetProbe {
     let probe = AutocorrectTargetProbe {
-        in_dict: false,
-        rare_only: false,
-        entry_count: 0,
-        bucket_found: false,
-        bucket_pos: 0,
-        plain_edits: 0,
-        typed_len: 0,
-        target_len: 0,
-        typed_known: false,
-        in_tier1_shallow: false,
-        in_tier1_deep: false,
-        in_tier1_extended: false,
-        in_neighbor: false,
-        in_neighbor_extended: false,
-        in_split: false,
-        in_tier2: false,
-        in_tier2_extended: false,
-        candidate_found: false,
-        candidate_cost: 0,
-        candidate_neighbor: false,
-        candidate_split: false,
-        rank_score: 0.0,
-        log_freq: 0.0,
-        decision_reason: "no_dict",
+        in_dict: false
+        rare_only: false
+        entry_count: 0
+        bucket_found: false
+        bucket_pos: 0
+        plain_edits: 0
+        typed_len: 0
+        target_len: 0
+        typed_known: false
+        typed_class: "unknown"
+        calibration_class: "oov_short"
+        calibration_reason: "unavailable"
+        evidence: 0.0
+        confidence: 0.0
+        spatial_cost: 0.0
+        class_cost: 0.0
+        in_tier1_shallow: false
+        in_tier1_deep: false
+        in_tier1_extended: false
+        in_neighbor: false
+        in_neighbor_extended: false
+        in_split: false
+        in_tier2: false
+        in_tier2_extended: false
+        candidate_found: false
+        candidate_cost: 0
+        candidate_neighbor: false
+        candidate_split: false
+        rank_score: 0.0
+        log_freq: 0.0
+        decision_reason: "no_dict"
+        decision_subtype: "no_dict"
+        variants: []
     }
     let d = match k.lang {
         .Ru => k.ru_dict,
@@ -123,6 +461,7 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
         .Some(v) => v,
         .None => {
             probe.decision_reason = "no_dict"
+            probe.decision_subtype = "no_dict"
             return probe
         }
     }
@@ -136,6 +475,10 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
     probe.plain_edits = plain_edit_count(typed_lc.clone(), target_lc.clone())
     let typed_info = typed_word(k, typed_lc.clone())
     probe.typed_known = typed_info.known
+    probe.typed_class = probe_typed_class(typed_info.clone())
+    let cfg = default_calibration_config()
+    let cal_class = if probe.typed_known { "known" } else { "oov" }
+    probe.calibration_class = "${cal_class}_${kb.keyboard.bucket_name(kb.keyboard.calibration_bucket(cfg.clone(), probe.typed_len))}"
     let display_lc = kb.text.lower(d.display_of_id(id))
 
     let bucket_total: u64 = if probe.target_len < d.by_len_count() {
@@ -302,28 +645,39 @@ pub fn autocorrect_target_probe(mut k: Keyboard, typed_lc: str, target_lc: str) 
     probe.candidate_split = mut_candidate_split
     if probe.rare_only || probe.entry_count == 0 {
         probe.decision_reason = "rare_or_zero"
+        probe.decision_subtype = "rare_or_zero"
     } else if probe.candidate_found {
         let cand = CandidateWord {
-            word: target_lc.clone(),
-            lc: target_lc.clone(),
-            len: probe.target_len,
-            cost: probe.candidate_cost,
-            count: probe.entry_count,
-            rank_score: probe.rank_score,
-            log_freq: probe.log_freq,
-            user: false,
-            elongation: false,
-            neighbor: probe.candidate_neighbor,
-            split: probe.candidate_split,
+            word: target_lc.clone()
+            lc: target_lc.clone()
+            len: probe.target_len
+            cost: probe.candidate_cost
+            count: probe.entry_count
+            rank_score: probe.rank_score
+            log_freq: probe.log_freq
+            user: false
+            elongation: false
+            neighbor: probe.candidate_neighbor
+            split: probe.candidate_split
         }
+        let features = calibration_features(k.lang, typed_info.clone(), cand.clone())
+        probe.evidence = features.evidence
+        probe.confidence = features.confidence
+        probe.spatial_cost = features.spatial_cost
+        probe.class_cost = features.class_cost
+        let cal = calibrate_candidate(cfg.clone(), features)
+        probe.calibration_reason = probe_calibration_reason_name(cal.reason)
         let dec = if probe.typed_known {
-            evaluate_known_candidate_for(typed_info, cand, k.lang)
+            evaluate_known_candidate_for(typed_info.clone(), cand.clone(), k.lang)
         } else {
-            evaluate_unknown_candidate_for(typed_info, cand, k.lang)
+            evaluate_unknown_candidate_for(typed_info.clone(), cand.clone(), k.lang)
         }
         probe.decision_reason = keep_reason_name(dec.reason)
+        probe.decision_subtype = probe_decision_subtype(dec.reason, typed_info.clone(), cand.clone())
+        probe.variants = probe_variant_results(cfg.clone(), cand.clone(), typed_info.clone(), k.lang)
     } else {
         probe.decision_reason = "not_generated"
+        probe.decision_subtype = "not_generated"
     }
     probe
 }

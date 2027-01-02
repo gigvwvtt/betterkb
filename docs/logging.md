@@ -228,8 +228,12 @@ enabled, structured events flow through `kb.logging`:
   defaults or emitting text. Kept `no_candidate` rows with an absent expected
   target also emit counts-only `ext_typo_absent_source_eval` classifications
   against the open morphology lexicon, morphology guard rules and loaded Q6
-  vocabulary, with categories and `q6_model=present|absent`. No raw typed,
-  expected or candidate text leaves the eval. Silent when logging is off.
+  vocabulary, with categories and `q6_model=present|absent`. The same eval
+  also emits counts-only `ext_typo_policy_census` axis/bucket counts and
+  `ext_typo_policy_sensitivity` bounded policy-variant counts (`scope`,
+  `outcome`, `variant`, `gate`, `reason`, `probe`, `metric`, `count`) with
+  calibration/class and guard-stage splits. No raw typed, expected or
+  candidate text leaves the eval. Silent when logging is off.
 - `src=autocorrect ev=morph_guard` (debug only, release-silent) — guarded
   block attribution with bounded metadata and no word or candidate text:
   `lang`, `gate` (`morphology_guard`/`morph_known_keep`), `point`
