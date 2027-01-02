@@ -585,6 +585,9 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
     let max_len = measure * 1.7
     let can_prefilter = d.alphabet == l.alphabet && d.n_alpha < 65535 && l.max_dist > 0.0
     let packed_direct = d.is_packed() && !d.has_bucket_extra_ids()
+    let ids_delta = d.pack_has_ids_delta()
+    let mut_id_block = [0u32; 128]
+    let mut_loaded_block: u64 = std.u64.MAX
     let packed_spatial_off: [u8] = d.pack_section_bytes(kb.dictionary.PK_SPATIAL_OFF)
     let packed_spatial_ids: [u8] = d.pack_section_bytes(kb.dictionary.PK_SPATIAL_IDS)
     let mut_word_shape = ws
@@ -617,7 +620,17 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
             let mut_id_index: u64 = 0
             while mut_id_index < mut_total_ids {
                 let id = if packed_direct {
-                    std.bytes.load_u32_le(packed_spatial_ids, (mut_bucket_lo + mut_id_index) * 4u64)
+                    let gid = mut_bucket_lo + mut_id_index
+                    if ids_delta {
+                        let blk = gid / kb.dictionary.PACK_ID_BLOCK_SIZE
+                        if blk != mut_loaded_block {
+                            let _ = kb.dictionary.pack_decode_id_block_into(packed_spatial_ids, blk, mut mut_id_block)
+                            mut_loaded_block = blk
+                        }
+                        mut_id_block[gid % kb.dictionary.PACK_ID_BLOCK_SIZE]
+                    } else {
+                        std.bytes.load_u32_le(packed_spatial_ids, gid * 4u64)
+                    }
                 } else {
                     d.buckets_at(bi, mut_id_index)
                 }

@@ -1,0 +1,410 @@
+namespace kb.dictionary
+
+// Deterministic BKD2 column codecs. Compressed CSR id columns use 128-id
+// blocks with an absolute first id, an 8-bit zigzag gap width and LSB-first
+// packed signed deltas. CODES uses 6-bit LSB-first codes with sentinel 63 when
+// the alphabet has at most 63 letters. See docs/dictionary-pack-format.md.
+
+pub fn pack_zigzag(value: i64) -> u64 {
+    if value >= 0i64 {
+        (value * 2i64).to_u64()
+    } else {
+        ((-value * 2i64) - 1i64).to_u64()
+    }
+}
+
+pub fn pack_unzigzag(value: u64) -> i64 {
+    let base = (value >> 1u64).to_i64()
+    if (value & 1u64) == 0u64 {
+        base
+    } else {
+        -(base + 1i64)
+    }
+}
+
+fn pack_bit_width(value: u64) -> u8 {
+    let mut_x = value
+    let width: u64 = 0u64
+    while mut_x > 0u64 {
+        width += 1u64
+        mut_x = mut_x >> 1u64
+    }
+    width.to_u8()
+}
+
+pub fn pack_read_bits(bytes: [u8], start: u64, limit: u64, bit_pos: u64, bits: u64) -> Option<u64> {
+    if bits == 0u64 {
+        return .Some(0u64)
+    }
+    if bits > 64u64 || start > limit || limit > bytes.len {
+        return .None
+    }
+    let end_bytes = (bit_pos + bits + 7u64) / 8u64
+    if end_bytes > limit - start {
+        return .None
+    }
+    let mut_value: u64 = 0u64
+    let mut_got: u64 = 0u64
+    let mut_byte_i = bit_pos / 8u64
+    let mut_off = bit_pos % 8u64
+    while mut_got < bits {
+        let avail = 8u64 - mut_off
+        let remain = bits - mut_got
+        let take = if remain < avail { remain } else { avail }
+        let mask = if take >= 8u64 { 0xFFu64 } else { (1u64 << take) - 1u64 }
+        let byte_val = bytes[start + mut_byte_i].to_u64()
+        let chunk = (byte_val >> mut_off) & mask
+        mut_value = mut_value | (chunk << mut_got)
+        mut_got += take
+        mut_byte_i += 1u64
+        mut_off = 0u64
+    }
+    .Some(mut_value)
+}
+
+/// Encode one flat CSR id column as BKD2 delta/bit-packed blocks.
+pub fn pack_encode_id_column(ids: [u32]) -> std.bytes.Bytes {
+    let n = ids.len
+    let block_count = if n == 0u64 { 0u64 } else { (n + PACK_ID_BLOCK_SIZE - 1u64) / PACK_ID_BLOCK_SIZE }
+    let table_bytes = PACK_ID_COL_HEADER + (block_count + 1u64) * 4u64
+    let data = std.bytes.Bytes.new()
+    let offsets: Vec<u32> = []
+    let mut_start: u64 = 0u64
+    while mut_start < n {
+        let end = if mut_start + PACK_ID_BLOCK_SIZE < n { mut_start + PACK_ID_BLOCK_SIZE } else { n }
+        offsets.push((table_bytes + data.len()).to_u32())
+        let first = ids[mut_start]
+        data.push_u32_le(first)
+        let mut_max_zz: u64 = 0u64
+        let mut_prev = first.to_i64()
+        let k = mut_start + 1u64
+        while k < end {
+            let cur = ids[k].to_i64()
+            let zz = pack_zigzag(cur - mut_prev)
+            if zz > mut_max_zz {
+                mut_max_zz = zz
+            }
+            mut_prev = cur
+            k += 1u64
+        }
+        let width = pack_bit_width(mut_max_zz)
+        data.push_byte(width)
+        if width > 0u8 {
+            let mut_acc: u64 = 0u64
+            let mut_nbits: u64 = 0u64
+            let mut_prev2 = first.to_i64()
+            let k2 = mut_start + 1u64
+            while k2 < end {
+                let cur2 = ids[k2].to_i64()
+                let zz2 = pack_zigzag(cur2 - mut_prev2)
+                mut_acc = mut_acc | (zz2 << mut_nbits)
+                mut_nbits += width.to_u64()
+                while mut_nbits >= 8u64 {
+                    data.push_byte((mut_acc & 0xFFu64).to_u8())
+                    mut_acc = mut_acc >> 8u64
+                    mut_nbits -= 8u64
+                }
+                mut_prev2 = cur2
+                k2 += 1u64
+            }
+            if mut_nbits > 0u64 {
+                data.push_byte((mut_acc & 0xFFu64).to_u8())
+            }
+        }
+        mut_start = end
+    }
+    offsets.push((table_bytes + data.len()).to_u32())
+    let out = std.bytes.Bytes.with_capacity(table_bytes + data.len())
+    out.push_u32_le(n.to_u32())
+    out.push_u32_le(block_count.to_u32())
+    for off in offsets {
+        out.push_u32_le(off)
+    }
+    out.push_bytes(data.view_of())
+    out
+}
+
+/// Random access into a validated BKD2 compressed id column section.
+pub fn pack_id_column_at(section: [u8], idx: u64) -> Option<u32> {
+    let len = section.len
+    if len < PACK_ID_COL_HEADER {
+        return .None
+    }
+    let id_count = std.bytes.load_u32_le(section, 0u64).to_u64()
+    let block_count = std.bytes.load_u32_le(section, 4u64).to_u64()
+    if idx >= id_count || block_count == 0u64 {
+        return .None
+    }
+    let expected_blocks = (id_count + PACK_ID_BLOCK_SIZE - 1u64) / PACK_ID_BLOCK_SIZE
+    if block_count != expected_blocks {
+        return .None
+    }
+    let table_end = PACK_ID_COL_HEADER + (block_count + 1u64) * 4u64
+    if table_end > len {
+        return .None
+    }
+    let block = idx / PACK_ID_BLOCK_SIZE
+    let within = idx % PACK_ID_BLOCK_SIZE
+    let table_off = PACK_ID_COL_HEADER + block * 4u64
+    let block_off = std.bytes.load_u32_le(section, table_off).to_u64()
+    let block_end = std.bytes.load_u32_le(section, table_off + 4u64).to_u64()
+    if block_off < table_end || block_off > len || block_end > len || block_end < block_off + PACK_ID_BLOCK_HEADER {
+        return .None
+    }
+    let first = std.bytes.load_u32_le(section, block_off)
+    let width = section[block_off + 4u64].to_u64()
+    if width > PACK_ID_MAX_GAP_WIDTH {
+        return .None
+    }
+    let mut_value = first.to_i64()
+    if within > 0u64 && width > 0u64 {
+        let data_start = block_off + PACK_ID_BLOCK_HEADER
+        let k: u64 = 1u64
+        while k <= within {
+            let bit_pos = (k - 1u64) * width
+            let zz = match pack_read_bits(section, data_start, block_end, bit_pos, width) {
+                .Some(v) => v,
+                .None => return .None,
+            }
+            mut_value += pack_unzigzag(zz)
+            k += 1u64
+        }
+    }
+    if mut_value < 0i64 || mut_value > 4294967295i64 {
+        return .None
+    }
+    .Some(mut_value.to_u32())
+}
+
+/// Decode one complete 128-id block into a reusable fixed buffer. Returns the
+/// number of ids written (0 on malformed input). This gives sequential scans
+/// one bit-packed pass per block instead of random-access decoding per id.
+pub fn pack_decode_id_block_into(section: [u8], block: u64, mut out: [u32]) -> u64 {
+    let len = section.len
+    if len < PACK_ID_COL_HEADER || out.len < PACK_ID_BLOCK_SIZE {
+        return 0u64
+    }
+    let id_count = std.bytes.load_u32_le(section, 0u64).to_u64()
+    let block_count = std.bytes.load_u32_le(section, 4u64).to_u64()
+    let expected_blocks = if id_count == 0u64 { 0u64 } else { (id_count + PACK_ID_BLOCK_SIZE - 1u64) / PACK_ID_BLOCK_SIZE }
+    if block_count != expected_blocks || block >= block_count {
+        return 0u64
+    }
+    let table_end = PACK_ID_COL_HEADER + (block_count + 1u64) * 4u64
+    let table_off = PACK_ID_COL_HEADER + block * 4u64
+    if table_off + 8u64 > len || table_end > len {
+        return 0u64
+    }
+    let block_off = std.bytes.load_u32_le(section, table_off).to_u64()
+    let block_end = std.bytes.load_u32_le(section, table_off + 4u64).to_u64()
+    if block_off < table_end || block_off > len || block_end > len || block_end < block_off + PACK_ID_BLOCK_HEADER {
+        return 0u64
+    }
+    let remain = id_count - block * PACK_ID_BLOCK_SIZE
+    let count = if remain < PACK_ID_BLOCK_SIZE { remain } else { PACK_ID_BLOCK_SIZE }
+    if count == 0u64 {
+        return 0u64
+    }
+    let first = std.bytes.load_u32_le(section, block_off)
+    let width = section[block_off + 4u64].to_u64()
+    if width > PACK_ID_MAX_GAP_WIDTH {
+        return 0u64
+    }
+    let expected_bytes = PACK_ID_BLOCK_HEADER + ((count - 1u64) * width + 7u64) / 8u64
+    if block_end - block_off != expected_bytes {
+        return 0u64
+    }
+    let mut_value = first.to_i64()
+    out[0] = first
+    if width == 0u64 {
+        let z: u64 = 1u64
+        while z < count {
+            out[z] = first
+            z += 1u64
+        }
+        return count
+    }
+    let data_start = block_off + PACK_ID_BLOCK_HEADER
+    let mut_byte = data_start
+    let mut_acc: u64 = 0u64
+    let mut_nbits: u64 = 0u64
+    let mask = (1u64 << width) - 1u64
+    let k: u64 = 1u64
+    while k < count {
+        while mut_nbits < width && mut_byte < block_end {
+            mut_acc = mut_acc | (section[mut_byte].to_u64() << mut_nbits)
+            mut_nbits += 8u64
+            mut_byte += 1u64
+        }
+        if mut_nbits < width {
+            return 0u64
+        }
+        let zz = mut_acc & mask
+        mut_acc = mut_acc >> width
+        mut_nbits -= width
+        mut_value += pack_unzigzag(zz)
+        if mut_value < 0i64 || mut_value > 4294967295i64 {
+            return 0u64
+        }
+        out[k] = mut_value.to_u32()
+        k += 1u64
+    }
+    count
+}
+
+/// Validate a BKD2 compressed id column section and its block checkpoints.
+pub fn pack_validate_id_column(section: [u8], max_ids: u64, max_id_exclusive: u64) -> bool {
+    let len = section.len
+    if len < PACK_ID_COL_HEADER {
+        return false
+    }
+    let id_count = std.bytes.load_u32_le(section, 0u64).to_u64()
+    let block_count = std.bytes.load_u32_le(section, 4u64).to_u64()
+    if id_count > max_ids {
+        return false
+    }
+    let expected_blocks = if id_count == 0u64 {
+        0u64
+    } else {
+        (id_count + PACK_ID_BLOCK_SIZE - 1u64) / PACK_ID_BLOCK_SIZE
+    }
+    if block_count != expected_blocks {
+        return false
+    }
+    let table_end = PACK_ID_COL_HEADER + (block_count + 1u64) * 4u64
+    if table_end > len {
+        return false
+    }
+    let first_off = std.bytes.load_u32_le(section, PACK_ID_COL_HEADER).to_u64()
+    if first_off != table_end {
+        return false
+    }
+    let mut_bi: u64 = 0u64
+    let mut_expected = table_end
+    while mut_bi < block_count {
+        let table_off = PACK_ID_COL_HEADER + mut_bi * 4u64
+        let block_off = std.bytes.load_u32_le(section, table_off).to_u64()
+        let block_end = std.bytes.load_u32_le(section, table_off + 4u64).to_u64()
+        if block_off != mut_expected || block_off > len || block_end > len || block_end < block_off + PACK_ID_BLOCK_HEADER {
+            return false
+        }
+        mut_expected = block_end
+        let remain = id_count - mut_bi * PACK_ID_BLOCK_SIZE
+        let count = if remain < PACK_ID_BLOCK_SIZE { remain } else { PACK_ID_BLOCK_SIZE }
+        if count == 0u64 {
+            return false
+        }
+        let first = std.bytes.load_u32_le(section, block_off).to_u64()
+        if first >= max_id_exclusive {
+            return false
+        }
+        let width = section[block_off + 4u64].to_u64()
+        if width > PACK_ID_MAX_GAP_WIDTH {
+            return false
+        }
+        let expected_bytes = PACK_ID_BLOCK_HEADER + ((count - 1u64) * width + 7u64) / 8u64
+        if block_end - block_off != expected_bytes {
+            return false
+        }
+        let mut_cursor = first.to_i64()
+        if width > 0u64 {
+            let data_start = block_off + PACK_ID_BLOCK_HEADER
+            let k: u64 = 1u64
+            while k < count {
+                let bit_pos = (k - 1u64) * width
+                let zz = match pack_read_bits(section, data_start, block_end, bit_pos, width) {
+                    .Some(v) => v,
+                    .None => return false,
+                }
+                mut_cursor += pack_unzigzag(zz)
+                if mut_cursor < 0i64 || mut_cursor >= max_id_exclusive.to_i64() {
+                    return false
+                }
+                k += 1u64
+            }
+        }
+        mut_bi += 1u64
+    }
+    let last_off = std.bytes.load_u32_le(section, PACK_ID_COL_HEADER + block_count * 4u64).to_u64()
+    last_off == len
+}
+
+/// Pack codes into a BKD2 6-bit section: u32 code count plus LSB-first codes
+/// with sentinel 63 for invalid/hyphen positions.
+pub fn pack_encode_codes_6bit(codes: [u8], n_alpha: u64) -> Option<std::bytes.Bytes> {
+    if n_alpha > 63u64 || codes.len > 4294967295u64 {
+        return .None
+    }
+    let out = std.bytes.Bytes.with_capacity(4u64 + (codes.len * 6u64 + 7u64) / 8u64)
+    out.push_u32_le(codes.len.to_u32())
+    let mut_acc: u64 = 0u64
+    let mut_nbits: u64 = 0u64
+    let i: u64 = 0u64
+    while i < codes.len {
+        let raw = codes[i].to_u64()
+        let value = if raw == 255u64 {
+            PACK_CODE_6BIT_SENTINEL
+        } else if raw < n_alpha {
+            raw
+        } else {
+            return .None
+        }
+        mut_acc = mut_acc | (value << mut_nbits)
+        mut_nbits += 6u64
+        while mut_nbits >= 8u64 {
+            out.push_byte((mut_acc & 0xFFu64).to_u8())
+            mut_acc = mut_acc >> 8u64
+            mut_nbits -= 8u64
+        }
+        i += 1u64
+    }
+    if mut_nbits > 0u64 {
+        out.push_byte((mut_acc & 0xFFu64).to_u8())
+    }
+    .Some(out)
+}
+
+pub fn pack_decode_code_6bit(section: [u8], idx: u64) -> Option<u8> {
+    if section.len < 4u64 {
+        return .None
+    }
+    let count = std.bytes.load_u32_le(section, 0u64).to_u64()
+    if idx >= count {
+        return .None
+    }
+    let bit_pos = idx * 6u64
+    let value = match pack_read_bits(section, 4u64, section.len, bit_pos, 6u64) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    if value == PACK_CODE_6BIT_SENTINEL {
+        return .Some(255u8)
+    }
+    .Some(value.to_u8())
+}
+
+pub fn pack_validate_codes_6bit(section: [u8], max_codes: u64, n_alpha: u64) -> bool {
+    if n_alpha > 63u64 || section.len < 4u64 {
+        return false
+    }
+    let count = std.bytes.load_u32_le(section, 0u64).to_u64()
+    if count > max_codes {
+        return false
+    }
+    let expected = 4u64 + (count * 6u64 + 7u64) / 8u64
+    if section.len != expected {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < count {
+        let value = match pack_read_bits(section, 4u64, section.len, i * 6u64, 6u64) {
+            .Some(v) => v,
+            .None => return false,
+        }
+        if value >= n_alpha && value != PACK_CODE_6BIT_SENTINEL {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}

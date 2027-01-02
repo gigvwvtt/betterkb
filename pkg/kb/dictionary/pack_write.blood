@@ -17,7 +17,33 @@ fn pack_push_u32_vec(mut out: std.bytes.Bytes, v: Vec<u32>) {
     }
 }
 
+fn pack_ids_section(compressed: bool, v: Vec<u32>) -> std.bytes.Bytes {
+    if compressed {
+        let ids: [u32] = v.view_of()
+        pack_encode_id_column(ids)
+    } else {
+        let out = std.bytes.Bytes.with_capacity(v.len() * 4u64)
+        pack_push_u32_vec(mut out, v)
+        out
+    }
+}
+
+/// Legacy BKD1 encoder kept for compatibility tests and older callers.
 pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std.Malformed } {
+    generate_pack_bytes_format(lang, text, PACK_FORMAT_BKD1, false)
+}
+
+/// Current BKD2 encoder with compressed CSR id columns and 6-bit codes when
+/// the alphabet has at most 63 letters.
+pub fn generate_pack_bytes_v2(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std.Malformed } {
+    generate_pack_bytes_format(lang, text, PACK_FORMAT_BKD2, true)
+}
+
+pub fn generate_pack_bytes_format(lang: kb.lang.Lang, text: str, format: u8, prefer_6bit: bool) -> Vec<u8> fails { std.Malformed } {
+    let is_bkd2 = format == PACK_FORMAT_BKD2
+    if format != PACK_FORMAT_BKD1 && !is_bkd2 {
+        fail pack_write_bad()
+    }
     let d = load_text(lang, text)
     if d.packed || !d.weight_mode || d.code_mode != CODE_MODE_U8 || !d.mask_mode {
         fail pack_write_bad()
@@ -25,6 +51,7 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
     if d.alphabet != lang.alphabet() {
         fail pack_write_bad()
     }
+    let codes_6bit = is_bkd2 && prefer_6bit && d.n_alpha <= 63u64
     if d.base_count != d.entries.len() || d.base_count == 0u64 || d.base_count > PACK_MAX_WORDS {
         fail pack_write_bad()
     }
@@ -120,8 +147,16 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
         }
     }
 
-    let codes_sec = std.bytes.Bytes.with_capacity(codes_len)
-    codes_sec.push_bytes(d.codes.view_of())
+    let codes_sec = if codes_6bit {
+        match pack_encode_codes_6bit(d.codes.view_of(), d.n_alpha) {
+            .Some(v) => v,
+            .None => fail pack_write_bad(),
+        }
+    } else {
+        let out = std.bytes.Bytes.with_capacity(codes_len)
+        out.push_bytes(d.codes.view_of())
+        out
+    }
 
     let mask_pack_sec = std.bytes.Bytes.with_capacity(n * 8u64)
     let mask_hi_sec = std.bytes.Bytes.with_capacity(n)
@@ -149,20 +184,16 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
 
     let prefix2_off_sec = std.bytes.Bytes.with_capacity(d.by_prefix2_off.len() * 4u64)
     pack_push_u32_vec(mut prefix2_off_sec, d.by_prefix2_off)
-    let prefix2_ids_sec = std.bytes.Bytes.with_capacity(d.by_prefix2_ids.len() * 4u64)
-    pack_push_u32_vec(mut prefix2_ids_sec, d.by_prefix2_ids)
+    let prefix2_ids_sec = pack_ids_section(is_bkd2, d.by_prefix2_ids)
     let spatial_off_sec = std.bytes.Bytes.with_capacity(d.buckets_off.len() * 4u64)
     pack_push_u32_vec(mut spatial_off_sec, d.buckets_off)
-    let spatial_ids_sec = std.bytes.Bytes.with_capacity(d.buckets_ids.len() * 4u64)
-    pack_push_u32_vec(mut spatial_ids_sec, d.buckets_ids)
+    let spatial_ids_sec = pack_ids_section(is_bkd2, d.buckets_ids)
     let first_off_sec = std.bytes.Bytes.with_capacity(d.by_first_off.len() * 4u64)
     pack_push_u32_vec(mut first_off_sec, d.by_first_off)
-    let first_ids_sec = std.bytes.Bytes.with_capacity(d.by_first_ids.len() * 4u64)
-    pack_push_u32_vec(mut first_ids_sec, d.by_first_ids)
+    let first_ids_sec = pack_ids_section(is_bkd2, d.by_first_ids)
     let len_off_sec = std.bytes.Bytes.with_capacity(d.by_len_off.len() * 4u64)
     pack_push_u32_vec(mut len_off_sec, d.by_len_off)
-    let len_ids_sec = std.bytes.Bytes.with_capacity(d.by_len_ids.len() * 4u64)
-    pack_push_u32_vec(mut len_ids_sec, d.by_len_ids)
+    let len_ids_sec = pack_ids_section(is_bkd2, d.by_len_ids)
 
     let yo_sec = std.bytes.Bytes.new()
     let yo_keys = d.yo_forms.keys()
@@ -254,12 +285,14 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
     let flags = PACK_FLAG_WEIGHT_U8
         | (if order_is_id { PACK_FLAG_ORDER_IS_ID } else { 0u16 })
         | (if eligible_prefix { PACK_FLAG_ELIGIBLE_PREFIX } else { 0u16 })
+        | (if is_bkd2 { PACK_FLAG_IDS_DELTA } else { 0u16 })
+        | (if codes_6bit { PACK_FLAG_CODES_6BIT } else { 0u16 })
     let hdr = std.bytes.Bytes.with_capacity(header_len)
     hdr.push_byte(PACK_MAGIC_0)
     hdr.push_byte(PACK_MAGIC_1)
     hdr.push_byte(PACK_MAGIC_2)
-    hdr.push_byte(PACK_MAGIC_3)
-    hdr.push_u16_le(PACK_VERSION)
+    hdr.push_byte(if is_bkd2 { PACK_MAGIC_BKD2_3 } else { PACK_MAGIC_3 })
+    hdr.push_u16_le(if is_bkd2 { PACK_VERSION_BKD2 } else { PACK_VERSION_BKD1 })
     hdr.push_u16_le(flags)
     hdr.push_u32_le(header_len.to_u32())
     hdr.push_u32_le(file_len.to_u32())
@@ -298,7 +331,7 @@ pub fn generate_pack_bytes(lang: kb.lang.Lang, text: str) -> Vec<u8> fails { std
 }
 
 pub fn write_pack_file(path: str, lang: kb.lang.Lang, text: str) -> PackWriteSummary needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let bytes = generate_pack_bytes(lang, text)?
+    let bytes = generate_pack_bytes_v2(lang, text)?
     let path_out = path.clone()
     let len = bytes.len()
     std.sys.Fs.write(path_out.clone(), bytes)?

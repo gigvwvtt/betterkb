@@ -106,10 +106,23 @@ pub fn Dict.suggest_prefix(d: Dict, prefix: str, max: u64) -> Vec<str> {
                 let meta_rec = d.pack_meta_record_bytes()
                 let meta_weight_rel = if d.pack_meta_order_is_id() { 4u64 } else { 8u64 }
                 let has_rare_override = d.pack_has_rare_override()
+                let ids_delta = d.pack_has_ids_delta()
+                let mut_id_block = [0u32; 128]
+                let mut_loaded_block: u64 = std.u64.MAX
                 let n = hi_idx - lo_idx
                 let mut_i: u64 = 0
                 while mut_i < n {
-                    let id = std.bytes.load_u32_le(bids, (lo_idx + mut_i) * 4u64)
+                    let gid = lo_idx + mut_i
+                    let id = if ids_delta {
+                        let blk = gid / PACK_ID_BLOCK_SIZE
+                        if blk != mut_loaded_block {
+                            let _ = pack_decode_id_block_into(bids, blk, mut mut_id_block)
+                            mut_loaded_block = blk
+                        }
+                        mut_id_block[gid % PACK_ID_BLOCK_SIZE]
+                    } else {
+                        std.bytes.load_u32_le(bids, gid * 4u64)
+                    }
                     let id64 = id.to_u64()
                     let mut_rare = false
                     if has_rare_override {
@@ -361,6 +374,9 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
         let meta_rec = d.pack_meta_record_bytes()
         let meta_weight_rel = if d.pack_meta_order_is_id() { 4u64 } else { 8u64 }
         let has_rare_override = d.pack_has_rare_override()
+        let ids_delta = d.pack_has_ids_delta()
+        let mut_id_block = [0u32; 128]
+        let mut_loaded_block: u64 = std.u64.MAX
         let mut_l = lo
         while mut_l <= mut_hi {
             let mut_bucket_off: u64 = 0u64
@@ -380,8 +396,18 @@ pub fn Dict.suggest_fuzzy(d: Dict, word: str, max: u64, max_dist: u64, scan_limi
             }
             let bi: u64 = 0
             while bi < mut_bucket_n {
+                let gid = mut_bucket_off + bi
                 let id = if packed_direct {
-                    std.bytes.load_u32_le(packed_len_ids, (mut_bucket_off + bi) * 4u64)
+                    if ids_delta {
+                        let blk = gid / PACK_ID_BLOCK_SIZE
+                        if blk != mut_loaded_block {
+                            let _ = pack_decode_id_block_into(packed_len_ids, blk, mut mut_id_block)
+                            mut_loaded_block = blk
+                        }
+                        mut_id_block[gid % PACK_ID_BLOCK_SIZE]
+                    } else {
+                        std.bytes.load_u32_le(packed_len_ids, gid * 4u64)
+                    }
                 } else {
                     d.by_len_at(mut_l, bi)
                 }

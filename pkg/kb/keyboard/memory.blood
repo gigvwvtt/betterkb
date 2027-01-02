@@ -82,6 +82,11 @@ fn push_dict_memory(mut out: str, prefix: str, m: kb.dictionary.DictMemory) {
     out.push("${prefix}_packed=${m.packed}\n")
     out.push("${prefix}_pack_bytes=${m.pack_bytes}\n")
     out.push("${prefix}_mapped_bytes=${m.mapped_bytes}\n")
+    out.push("${prefix}_pack_version=${m.pack_version}\n")
+    out.push("${prefix}_pack_ids_bytes=${m.pack_ids_bytes}\n")
+    out.push("${prefix}_pack_codes_bytes=${m.pack_codes_bytes}\n")
+    out.push("${prefix}_pack_ids_encoding=${m.pack_ids_encoding}\n")
+    out.push("${prefix}_pack_codes_encoding=${m.pack_codes_encoding}\n")
 }
 
 fn push_q6_memory(mut out: str, prefix: str, loaded: bool, checked: bool, m: kb.context_lm.ContextModelMemory) {
@@ -134,7 +139,11 @@ pub fn log_memory_report(mut k: Keyboard, gate: str) {
         kb.logging.flag("q6_ru_loaded", m.q6_ru_loaded),
         kb.logging.flag("q6_en_loaded", m.q6_en_loaded),
         kb.logging.uint("dict_bytes", m.dict_bytes),
+        kb.logging.uint("dict_heap_bytes", if m.dict_bytes >= m.dict_mapped_bytes { m.dict_bytes - m.dict_mapped_bytes } else { 0u64 }),
         kb.logging.uint("dict_mapped_bytes", m.dict_mapped_bytes),
+        kb.logging.uint("dict_pack_bytes", m.ru_dict.pack_bytes + m.en_dict.pack_bytes),
+        kb.logging.uint("dict_pack_ids_bytes", m.ru_dict.pack_ids_bytes + m.en_dict.pack_ids_bytes),
+        kb.logging.uint("dict_pack_codes_bytes", m.ru_dict.pack_codes_bytes + m.en_dict.pack_codes_bytes),
         kb.logging.uint("q6_bytes", m.q6_bytes),
         kb.logging.uint("model_bytes", m.model_bytes),
         kb.logging.uint("rss_bytes", m.rss_bytes),

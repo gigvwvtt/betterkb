@@ -1,14 +1,18 @@
 namespace betterkb
 
-// Host CLI generator for immutable binary dictionary packs (BKD1).
+// Host CLI generator for immutable binary dictionary packs.
 // Usage: betterkb gen-dict-pack --lang ru|en --in FREQUENCY.txt --out PACK.bkdict
+//        [--format bkd2|bkd1] [--codes auto|6bit|u8]
 
 fn gen_dict_pack_usage() -> str {
     let s = ""
     s.push("usage: betterkb gen-dict-pack --lang ru|en --in FILE --out FILE\n")
+    s.push("       [--format bkd2|bkd1] [--codes auto|6bit|u8]\n")
     s.push("\n")
     s.push("Builds a versioned immutable dictionary pack from a public tab-weight\n")
     s.push("frequency text file. The text file stays the authoring/fallback source.\n")
+    s.push("Default: BKD2 with delta/bit-packed id columns and 6-bit codes when the\n")
+    s.push("alphabet has at most 63 letters; --codes u8 keeps raw 8-bit codes.\n")
     s
 }
 
@@ -17,6 +21,8 @@ pub fn cmd_gen_dict_pack(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio
     let lang_s = ""
     let input = ""
     let output = ""
+    let format_s = "bkd2"
+    let codes_s = "auto"
     while i < args.len() {
         let a = args[i].clone()
         if a == "--help" || a == "-h" {
@@ -43,6 +49,20 @@ pub fn cmd_gen_dict_pack(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio
             }
             output = args[i + 1].clone()
             i += 2
+        } else if a == "--format" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("gen-dict-pack: --format expects bkd2 or bkd1")
+                return 2
+            }
+            format_s = kb.text.lower(args[i + 1].clone())
+            i += 2
+        } else if a == "--codes" {
+            if i + 1 >= args.len() {
+                std.sys.Stdio.eprintln("gen-dict-pack: --codes expects auto, 6bit or u8")
+                return 2
+            }
+            codes_s = kb.text.lower(args[i + 1].clone())
+            i += 2
         } else {
             std.sys.Stdio.eprintln("gen-dict-pack: unknown option: ${a}")
             out(gen_dict_pack_usage())?
@@ -62,12 +82,30 @@ pub fn cmd_gen_dict_pack(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio
         std.sys.Stdio.eprintln("gen-dict-pack: language must be ru or en")
         return 2
     }
+    let format = if format_s == "bkd2" {
+        kb.dictionary.PACK_FORMAT_BKD2
+    } else if format_s == "bkd1" {
+        kb.dictionary.PACK_FORMAT_BKD1
+    } else {
+        std.sys.Stdio.eprintln("gen-dict-pack: format must be bkd2 or bkd1")
+        return 2
+    }
+    let prefer_6bit = codes_s == "auto" || codes_s == "6bit"
+    if codes_s != "auto" && codes_s != "6bit" && codes_s != "u8" {
+        std.sys.Stdio.eprintln("gen-dict-pack: codes must be auto, 6bit or u8")
+        return 2
+    }
     let text = std.sys.Fs.read_text(input)?
-    let bytes = kb.dictionary.generate_pack_bytes(lang, text)?
+    let bytes = kb.dictionary.generate_pack_bytes_format(lang, text, format, prefer_6bit)?
     let n = bytes.len()
+    let flags = std.bytes.load_u16_le(bytes.view_of(), kb.dictionary.PACK_HDR_FLAGS)
+    let codes_6bit = (flags & kb.dictionary.PACK_FLAG_CODES_6BIT) != 0u16
+    let format_out = if format == kb.dictionary.PACK_FORMAT_BKD2 { "bkd2" } else { "bkd1" }
+    let ids_out = if (flags & kb.dictionary.PACK_FLAG_IDS_DELTA) != 0u16 { "delta128" } else { "u32" }
+    let codes_out = if codes_6bit { "u6" } else { "u8" }
     let sha = kb.public_pack.sha256_hex(bytes.view_of())
     std.sys.Fs.write(output.clone(), bytes)?
     out("[output] path=${output} bytes=${n} sha256=${sha}\n")?
-    out("SUMMARY: gen_dict_pack status=OK lang=${lang.code()} bytes=${n} sha256=${sha}\n")?
+    out("SUMMARY: gen_dict_pack status=OK lang=${lang.code()} format=${format_out} ids_encoding=${ids_out} codes_encoding=${codes_out} bytes=${n} sha256=${sha}\n")?
     0
 }

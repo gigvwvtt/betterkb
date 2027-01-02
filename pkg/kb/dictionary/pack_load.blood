@@ -12,6 +12,10 @@ pub struct PackLoad {
     pub read_us: u64,
     pub validate_us: u64,
     pub crc_us: u64,
+    pub ids_encoding: str,
+    pub codes_encoding: str,
+    pub ids_bytes: u64,
+    pub codes_bytes: u64,
 }
 
 fn pack_missing(status: str, bytes: u64, mapped: bool) -> PackLoad {
@@ -27,6 +31,10 @@ fn pack_missing(status: str, bytes: u64, mapped: bool) -> PackLoad {
         read_us: 0u64,
         validate_us: 0u64,
         crc_us: 0u64,
+        ids_encoding: "u32",
+        codes_encoding: "u8",
+        ids_bytes: 0u64,
+        codes_bytes: 0u64,
     }
 }
 
@@ -44,6 +52,10 @@ fn pack_fail(mut d: Dict, reason: str, mapped: bool, bytes: u64, words: u64, met
         read_us: 0u64,
         validate_us: 0u64,
         crc_us: 0u64,
+        ids_encoding: "u32",
+        codes_encoding: "u8",
+        ids_bytes: 0u64,
+        codes_bytes: 0u64,
     }
 }
 
@@ -161,13 +173,49 @@ fn pack_parse_spellings(d: Dict, sec_len: u64) -> Option<Map<str, str>> {
     .Some(mut_spellings)
 }
 
-fn pack_check_off_bounds(d: Dict, sec: u64, buckets: u64) -> bool {
-    let ids_len = pack_section_len(d, sec + 1u64) / 4u64
-    let off_len = pack_section_len(d, sec)
-    if (buckets + 1u64) * 4u64 != off_len {
+fn pack_ids_column_count(d: Dict, sec: u64) -> Option<u64> {
+    if d.pack_ids_delta {
+        let col: [u8] = d.pack_section_bytes(sec)
+        if col.len < PACK_ID_COL_HEADER {
+            return .None
+        }
+        return .Some(std.bytes.load_u32_le(col, 0u64).to_u64())
+    }
+    let len = pack_section_len(d, sec)
+    if len % 4u64 != 0u64 {
+        return .None
+    }
+    .Some(len / 4u64)
+}
+
+fn pack_check_meta_codes(d: Dict, word_count: u64, meta_rec: u64, code_count: u64) -> bool {
+    let meta: [u8] = d.pack_section_bytes(PK_META)
+    if meta.len != word_count * meta_rec {
         return false
     }
-    if pack_section_len(d, sec + 1u64) % 4u64 != 0u64 {
+    let code_rel = if d.pack_order_is_id { 0u64 } else { 4u64 }
+    let packed_rel = if d.pack_order_is_id { 4u64 } else { 8u64 }
+    let i: u64 = 0u64
+    while i < word_count {
+        let base = i * meta_rec
+        let code_off = std.bytes.load_u32_le(meta, base + code_rel).to_u64()
+        let packed = std.bytes.load_u32_le(meta, base + packed_rel)
+        let code_len = (packed & 0xFFu32).to_u64()
+        if code_off + code_len > code_count {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+fn pack_check_off_bounds(d: Dict, sec: u64, buckets: u64) -> bool {
+    let ids_len = match pack_ids_column_count(d, sec + 1u64) {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let off_len = pack_section_len(d, sec)
+    if (buckets + 1u64) * 4u64 != off_len {
         return false
     }
     let offs: [u8] = d.pack_section_bytes(sec)
@@ -218,17 +266,30 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang, read_us: u64) ->
     if !pack_copy_at(dct, 0u64, mut small[0u64..72u64]) {
         return pack_fail(mut dct, "bounds", mapped, file_len, 0u64, 0u64, 0u64)
     }
-    if small[0] != PACK_MAGIC_0 || small[1] != PACK_MAGIC_1 || small[2] != PACK_MAGIC_2 || small[3] != PACK_MAGIC_3 {
+    let magic_base = small[0] == PACK_MAGIC_0 && small[1] == PACK_MAGIC_1 && small[2] == PACK_MAGIC_2
+    let magic_bkd1 = magic_base && small[3] == PACK_MAGIC_3
+    let magic_bkd2 = magic_base && small[3] == PACK_MAGIC_BKD2_3
+    if !magic_bkd1 && !magic_bkd2 {
         return pack_fail(mut dct, "bad_magic", mapped, file_len, 0u64, 0u64, 0u64)
     }
     let version = std.bytes.load_u16_le(small, PACK_HDR_VERSION).to_u64()
-    if version != PACK_VERSION.to_u64() {
+    let expected_version = if magic_bkd2 { PACK_VERSION_BKD2 } else { PACK_VERSION_BKD1 }
+    if version != expected_version.to_u64() {
         return pack_fail(mut dct, "unsupported_version", mapped, file_len, 0u64, 0u64, version)
     }
     let flags = std.bytes.load_u16_le(small, PACK_HDR_FLAGS)
-    if (flags | PACK_FLAGS_SUPPORTED) != PACK_FLAGS_SUPPORTED || (flags & PACK_FLAG_WEIGHT_U8) == 0u16 {
+    let supported_flags = if magic_bkd2 { PACK_FLAGS_SUPPORTED_V2 } else { PACK_FLAGS_SUPPORTED }
+    if (flags | supported_flags) != supported_flags || (flags & PACK_FLAG_WEIGHT_U8) == 0u16 {
         return pack_fail(mut dct, "unsupported_flags", mapped, file_len, 0u64, 0u64, version)
     }
+    let ids_delta = (flags & PACK_FLAG_IDS_DELTA) != 0u16
+    let codes_6bit = (flags & PACK_FLAG_CODES_6BIT) != 0u16
+    if magic_bkd2 && !ids_delta {
+        return pack_fail(mut dct, "unsupported_flags", mapped, file_len, 0u64, 0u64, version)
+    }
+    dct.pack_version = expected_version
+    dct.pack_ids_delta = ids_delta
+    dct.pack_codes_6bit = codes_6bit
     let header_len = std.bytes.load_u32_le(small, PACK_HDR_HEADER_LEN).to_u64()
     let header_file_len = std.bytes.load_u32_le(small, PACK_HDR_FILE_LEN).to_u64()
     if header_len < PACK_HEADER_FIXED || header_len > 1024u64 || header_len > file_len || header_file_len != file_len {
@@ -330,6 +391,14 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang, read_us: u64) ->
     } else {
         0u64
     }
+    let ids_shape_bad = if ids_delta {
+        false
+    } else {
+        pack_section_len(dct, PK_PREFIX2_IDS) % 4u64 != 0u64
+            || pack_section_len(dct, PK_SPATIAL_IDS) % 4u64 != 0u64
+            || pack_section_len(dct, PK_BY_FIRST_IDS) % 4u64 != 0u64
+            || pack_section_len(dct, PK_BY_LEN_IDS) % 4u64 != 0u64
+    }
     if by_len_bucket_count == 0u64
         || pack_section_len(dct, PK_META) != word_count * meta_rec
         || pack_section_len(dct, PK_WORDS) == 0u64
@@ -339,13 +408,39 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang, read_us: u64) ->
         || pack_section_len(dct, PK_MASK_HI) != word_count
         || pack_section_len(dct, PK_HASH_TAG) != hash_slots * 2u64
         || pack_section_len(dct, PK_HASH_ID) != hash_slots * 4u64
-        || pack_section_len(dct, PK_PREFIX2_IDS) % 4u64 != 0u64
-        || pack_section_len(dct, PK_SPATIAL_IDS) % 4u64 != 0u64
-        || pack_section_len(dct, PK_BY_FIRST_IDS) % 4u64 != 0u64
-        || pack_section_len(dct, PK_BY_LEN_IDS) % 4u64 != 0u64
+        || ids_shape_bad
         || pack_section_len(dct, PK_ELIGIBLE) % 4u64 != 0u64
     {
         return pack_fail(mut dct, "bounds", mapped, file_len, word_count, meta_rec, version)
+    }
+    if ids_delta {
+        let p2: [u8] = dct.pack_section_bytes(PK_PREFIX2_IDS)
+        let sp: [u8] = dct.pack_section_bytes(PK_SPATIAL_IDS)
+        let bf: [u8] = dct.pack_section_bytes(PK_BY_FIRST_IDS)
+        let bl: [u8] = dct.pack_section_bytes(PK_BY_LEN_IDS)
+        if !pack_validate_id_column(p2, word_count, word_count)
+            || !pack_validate_id_column(sp, word_count, word_count)
+            || !pack_validate_id_column(bf, word_count, word_count)
+            || !pack_validate_id_column(bl, word_count, word_count)
+        {
+            return pack_fail(mut dct, "malformed", mapped, file_len, word_count, meta_rec, version)
+        }
+    }
+    if codes_6bit {
+        let codes_sec: [u8] = dct.pack_section_bytes(PK_CODES)
+        let max_codes = (PACK_MAX_BYTES * 8u64) / 6u64 + 1u64
+        if !pack_validate_codes_6bit(codes_sec, max_codes, dct.n_alpha) {
+            return pack_fail(mut dct, "malformed", mapped, file_len, word_count, meta_rec, version)
+        }
+    }
+    let code_count = if codes_6bit {
+        let codes_sec: [u8] = dct.pack_section_bytes(PK_CODES)
+        std.bytes.load_u32_le(codes_sec, 0u64).to_u64()
+    } else {
+        pack_section_len(dct, PK_CODES)
+    }
+    if !pack_check_meta_codes(dct, word_count, meta_rec, code_count) {
+        return pack_fail(mut dct, "malformed", mapped, file_len, word_count, meta_rec, version)
     }
     if !pack_check_off_bounds(dct, PK_PREFIX2_OFF, n2)
         || !pack_check_off_bounds(dct, PK_SPATIAL_OFF, n2)
@@ -391,6 +486,10 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang, read_us: u64) ->
     }
     dct.yo_forms = yo_forms
     dct.spellings = spellings
+    let ids_encoding = dct.pack_ids_encoding_name()
+    let codes_encoding = dct.pack_codes_encoding_name()
+    let ids_bytes = dct.pack_ids_section_bytes()
+    let codes_bytes = dct.pack_codes_section_bytes()
     // Keep the base dictionary immutable and mapped; user entries append to
     // dct.entries (overlay), dct.codes and dct.mask arrays.
     PackLoad {
@@ -405,6 +504,10 @@ fn pack_load_from_buffer(move buf: Vec<u8>, lang: kb.lang.Lang, read_us: u64) ->
         read_us: read_us,
         validate_us: (std.perf.now_ns() - t_validate) / 1000u64,
         crc_us: crc_us,
+        ids_encoding: ids_encoding,
+        codes_encoding: codes_encoding,
+        ids_bytes: ids_bytes,
+        codes_bytes: codes_bytes,
     }
 }
 

@@ -245,6 +245,9 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
     let qb = q[1]
     let n = d.n_alpha
     let packed_direct = d.is_packed() && !d.has_prefix2_extra_ids()
+    let ids_delta = d.pack_has_ids_delta()
+    let mut_id_block = [0u32; 128]
+    let mut_loaded_block: u64 = std.u64.MAX
     let p2_off_sec: [u8] = d.pack_section_bytes(kb.dictionary.PK_PREFIX2_OFF)
     let p2_ids_sec: [u8] = d.pack_section_bytes(kb.dictionary.PK_PREFIX2_IDS)
     let packed_meta: [u8] = d.pack_section_bytes(kb.dictionary.PK_META)
@@ -267,8 +270,17 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
                 if boff + 8u64 <= p2_off_sec.len() {
                     let lo = std.bytes.load_u32_le(p2_off_sec, boff).to_u64()
                     let hi = std.bytes.load_u32_le(p2_off_sec, boff + 4u64).to_u64()
-                    if hi > lo && (lo + 1u64) * 4u64 <= p2_ids_sec.len() {
-                        mut_first_id = std.bytes.load_u32_le(p2_ids_sec, lo * 4u64).to_i64()
+                    if hi > lo {
+                        if ids_delta {
+                            let blk = lo / kb.dictionary.PACK_ID_BLOCK_SIZE
+                            if blk != mut_loaded_block {
+                                let _ = kb.dictionary.pack_decode_id_block_into(p2_ids_sec, blk, mut mut_id_block)
+                                mut_loaded_block = blk
+                            }
+                            mut_first_id = mut_id_block[lo % kb.dictionary.PACK_ID_BLOCK_SIZE].to_i64()
+                        } else if (lo + 1u64) * 4u64 <= p2_ids_sec.len() {
+                            mut_first_id = std.bytes.load_u32_le(p2_ids_sec, lo * 4u64).to_i64()
+                        }
                     }
                 }
             } else if d.prefix2_len(bucket_index) > 0 {
@@ -322,7 +334,17 @@ priv fn fuzzy_prefix_suggest_matrix(d: kb.dictionary.Dict, mat: SpatialMatrix, w
         let bucket_scan: u64 = 0
         while bucket_scan < bucket_cap && bucket_scan < mut_bucket_n && trace.scanned < FUZZY_PREFIX_SCAN_CAP {
             let id = if packed_direct {
-                std.bytes.load_u32_le(p2_ids_sec, (mut_bucket_lo + bucket_scan) * 4u64)
+                let gid = mut_bucket_lo + bucket_scan
+                if ids_delta {
+                    let blk = gid / kb.dictionary.PACK_ID_BLOCK_SIZE
+                    if blk != mut_loaded_block {
+                        let _ = kb.dictionary.pack_decode_id_block_into(p2_ids_sec, blk, mut mut_id_block)
+                        mut_loaded_block = blk
+                    }
+                    mut_id_block[gid % kb.dictionary.PACK_ID_BLOCK_SIZE]
+                } else {
+                    std.bytes.load_u32_le(p2_ids_sec, gid * 4u64)
+                }
             } else {
                 d.prefix2_at(bucket_index, bucket_scan)
             }

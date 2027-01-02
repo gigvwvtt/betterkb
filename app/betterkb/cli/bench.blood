@@ -98,6 +98,10 @@ fn bench_dict_memory_suffix(m: kb.dictionary.DictMemory) -> str {
     s.push("\tdict_other_bytes=${m.other_bytes}")
     s.push("\tdict_packed=${if m.packed { 1u64 } else { 0u64 }}")
     s.push("\tdict_pack_bytes=${m.pack_bytes}\tdict_mapped_bytes=${m.mapped_bytes}")
+    s.push("\tdict_pack_version=${m.pack_version}")
+    s.push("\tdict_pack_ids_bytes=${m.pack_ids_bytes}\tdict_pack_codes_bytes=${m.pack_codes_bytes}")
+    s.push("\tdict_pack_ids_delta=${if m.pack_ids_delta { 1u64 } else { 0u64 }}")
+    s.push("\tdict_pack_codes_6bit=${if m.pack_codes_6bit { 1u64 } else { 0u64 }}")
     s
 }
 

@@ -20,6 +20,13 @@ pub struct DictMemory {
     pub mapped_bytes: u64,
     pub pack_bytes: u64,
     pub packed: bool,
+    pub pack_version: u64,
+    pub pack_ids_bytes: u64,
+    pub pack_codes_bytes: u64,
+    pub pack_ids_delta: bool,
+    pub pack_codes_6bit: bool,
+    pub pack_ids_encoding: str,
+    pub pack_codes_encoding: str,
 }
 
 fn extra_map_bytes(m: Map<u32, Vec<u32>>) -> u64 {
@@ -118,5 +125,12 @@ pub fn Dict.memory_bytes(d: Dict) -> DictMemory {
         mapped_bytes: mapped_bytes,
         pack_bytes: d.pack_file_bytes(),
         packed: d.packed,
+        pack_version: d.pack_format_version(),
+        pack_ids_bytes: d.pack_ids_section_bytes(),
+        pack_codes_bytes: d.pack_codes_section_bytes(),
+        pack_ids_delta: d.pack_has_ids_delta(),
+        pack_codes_6bit: d.pack_has_codes_6bit(),
+        pack_ids_encoding: d.pack_ids_encoding_name(),
+        pack_codes_encoding: d.pack_codes_encoding_name(),
     }
 }
