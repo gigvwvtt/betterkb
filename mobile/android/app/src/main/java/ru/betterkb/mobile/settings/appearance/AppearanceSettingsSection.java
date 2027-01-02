@@ -26,6 +26,7 @@ import java.util.List;
 
 import ru.betterkb.mobile.R;
 import ru.betterkb.mobile.engine.Engine;
+import ru.betterkb.mobile.settings.StripMotionSettings;
 import ru.betterkb.mobile.settings.core.Screen;
 import ru.betterkb.mobile.settings.ui.MiniKeyboardPreview;
 import ru.betterkb.mobile.settings.ui.SegmentControl;
@@ -348,6 +349,154 @@ public final class AppearanceSettingsSection extends SettingsSection {
         parent.addView(iconSegment, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         anchor("control:icon_style", iconSegment);
+
+        addSection(parent, getString(R.string.variant_final_strip_motion_title));
+        MaterialCardView stripCard = ui.card();
+        LinearLayout stripCol = ui.column();
+        stripCol.setPadding(dp(16f), dp(10f), dp(16f), dp(14f));
+        TextView stripSub = ui.body(getString(R.string.variant_final_strip_motion_sub), 12.5f,
+                palette.muted);
+        LinearLayout.LayoutParams stripSubLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stripSubLp.bottomMargin = dp(2f);
+        stripCol.addView(stripSub, stripSubLp);
+        StripMotionSettings.Values savedMotion = StripMotionSettings.load(prefs);
+        final int[] motionValues = {savedMotion.durationMs, savedMotion.slideDp,
+                savedMotion.easePercent};
+        final boolean[] updatingMotion = {false};
+
+        LinearLayout durationBox = ui.column();
+        durationBox.setPadding(0, dp(10f), 0, dp(8f));
+        LinearLayout durationHead = ui.row();
+        durationHead.addView(ui.heading(getString(R.string.variant_final_strip_duration_title),
+                15.5f, palette.ink), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView durationPill = ui.pill(getString(R.string.variant_final_strip_duration_value,
+                motionValues[0]), palette.accentSoft, palette.accentText);
+        durationHead.addView(durationPill);
+        durationBox.addView(durationHead);
+        final Slider durationSlider = ui.slider(StripMotionSettings.MIN_DURATION_MS,
+                StripMotionSettings.MAX_DURATION_MS, StripMotionSettings.DURATION_STEP_MS,
+                motionValues[0]);
+        durationSlider.setLabelFormatter(v -> getString(
+                R.string.variant_final_strip_duration_value, Math.round(v)));
+        durationSlider.setContentDescription(getString(
+                R.string.variant_final_strip_duration_title));
+        durationSlider.addOnChangeListener((slider, value, fromUser) -> {
+            if (updatingMotion[0]) return;
+            int v = StripMotionSettings.clampDuration(Math.round(value));
+            motionValues[0] = v;
+            durationPill.setText(getString(R.string.variant_final_strip_duration_value, v));
+            applyStripMotionValues(motionValues[0], motionValues[1], motionValues[2], "live");
+        });
+        durationBox.addView(durationSlider);
+        stripCol.addView(durationBox);
+        anchor("slider:strip_duration", durationBox);
+        ui.addDivider(stripCol, 16f);
+
+        LinearLayout slideBox = ui.column();
+        slideBox.setPadding(0, dp(10f), 0, dp(8f));
+        LinearLayout slideHead = ui.row();
+        slideHead.addView(ui.heading(getString(R.string.variant_final_strip_slide_title),
+                15.5f, palette.ink), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView slidePill = ui.pill(getString(R.string.variant_final_strip_slide_value,
+                motionValues[1]), palette.accentSoft, palette.accentText);
+        slideHead.addView(slidePill);
+        slideBox.addView(slideHead);
+        final Slider slideSlider = ui.slider(StripMotionSettings.MIN_SLIDE_DP,
+                StripMotionSettings.MAX_SLIDE_DP, StripMotionSettings.SLIDE_STEP_DP,
+                motionValues[1]);
+        slideSlider.setLabelFormatter(v -> getString(
+                R.string.variant_final_strip_slide_value, Math.round(v)));
+        slideSlider.setContentDescription(getString(R.string.variant_final_strip_slide_title));
+        slideSlider.addOnChangeListener((slider, value, fromUser) -> {
+            if (updatingMotion[0]) return;
+            int v = StripMotionSettings.clampSlide(Math.round(value));
+            motionValues[1] = v;
+            slidePill.setText(getString(R.string.variant_final_strip_slide_value, v));
+            applyStripMotionValues(motionValues[0], motionValues[1], motionValues[2], "live");
+        });
+        slideBox.addView(slideSlider);
+        stripCol.addView(slideBox);
+        anchor("slider:strip_slide", slideBox);
+        ui.addDivider(stripCol, 16f);
+
+        LinearLayout easeBox = ui.column();
+        easeBox.setPadding(0, dp(10f), 0, dp(8f));
+        LinearLayout easeHead = ui.row();
+        easeHead.addView(ui.heading(getString(R.string.variant_final_strip_ease_title),
+                15.5f, palette.ink), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView easePill = ui.pill(getString(R.string.variant_final_strip_ease_value,
+                motionValues[2]), palette.accentSoft, palette.accentText);
+        easeHead.addView(easePill);
+        easeBox.addView(easeHead);
+        final Slider easeSlider = ui.slider(StripMotionSettings.MIN_EASE_PERCENT,
+                StripMotionSettings.MAX_EASE_PERCENT, StripMotionSettings.EASE_STEP_PERCENT,
+                motionValues[2]);
+        easeSlider.setLabelFormatter(v -> getString(
+                R.string.variant_final_strip_ease_value, Math.round(v)));
+        easeSlider.setContentDescription(getString(R.string.variant_final_strip_ease_title));
+        easeSlider.addOnChangeListener((slider, value, fromUser) -> {
+            if (updatingMotion[0]) return;
+            int v = StripMotionSettings.clampEase(Math.round(value));
+            motionValues[2] = v;
+            easePill.setText(getString(R.string.variant_final_strip_ease_value, v));
+            applyStripMotionValues(motionValues[0], motionValues[1], motionValues[2], "live");
+        });
+        easeBox.addView(easeSlider);
+        stripCol.addView(easeBox);
+        anchor("slider:strip_ease", easeBox);
+
+        MaterialButton resetMotion = ui.button(getString(R.string.variant_final_strip_reset),
+                SettingsUiKit.BUTTON_OUTLINED);
+        resetMotion.setMinimumHeight(dp(40f));
+        resetMotion.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        resetMotion.setPadding(dp(8f), dp(6f), dp(8f), dp(6f));
+        resetMotion.setOnClickListener(v -> {
+            StripMotionSettings.Values defaults = StripMotionSettings.defaults();
+            motionValues[0] = defaults.durationMs;
+            motionValues[1] = defaults.slideDp;
+            motionValues[2] = defaults.easePercent;
+            updatingMotion[0] = true;
+            durationSlider.setValue(defaults.durationMs);
+            slideSlider.setValue(defaults.slideDp);
+            easeSlider.setValue(defaults.easePercent);
+            updatingMotion[0] = false;
+            durationPill.setText(getString(R.string.variant_final_strip_duration_value,
+                    defaults.durationMs));
+            slidePill.setText(getString(R.string.variant_final_strip_slide_value,
+                    defaults.slideDp));
+            easePill.setText(getString(R.string.variant_final_strip_ease_value,
+                    defaults.easePercent));
+            applyStripMotionValues(defaults.durationMs, defaults.slideDp, defaults.easePercent,
+                    "reset");
+        });
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        resetLp.topMargin = dp(10f);
+        stripCol.addView(resetMotion, resetLp);
+        stripCard.addView(stripCol, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addCard(parent, stripCard, 0f);
+        anchor("control:strip_motion", stripCard);
+    }
+
+    private void applyStripMotionValues(int durationMs, int slideDp, int easePercent, String gate) {
+        StripMotionSettings.Values values = StripMotionSettings.normalize(
+                durationMs, slideDp, easePercent);
+        KeyboardView keyboard = keyboard();
+        if (keyboard != null) {
+            keyboard.setStripMotion(values.durationMs, values.slideDp, values.easePercent);
+        } else {
+            StripMotionSettings.save(prefs, values.durationMs, values.slideDp, values.easePercent);
+        }
+        notifyService();
+        trace("appearance.strip_motion", "gate=" + gate
+                + " duration_ms=" + values.durationMs
+                + " slide_dp=" + values.slideDp
+                + " ease_pct=" + values.easePercent);
     }
 
     MaterialCardView buildThemeCard(Engine.Theme theme, Engine.Theme display,
