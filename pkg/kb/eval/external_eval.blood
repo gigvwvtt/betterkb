@@ -865,10 +865,10 @@ fn ext_build_attribution(attrs: Vec<ExtKeptAttr>) -> (Vec<ExtGateCount>, Vec<Ext
     let stage_rows: Vec<ExtStageCount> = []
     let labels: Vec<str> = ["all", "kind:spelling", "kind:yo"]
     for label in labels {
-        for row in ext_gate_counts_for(label, attrs.clone()) {
+        for row in ext_gate_counts_for(label, attrs) {
             gate_rows.push(row.clone())
         }
-        for row in ext_stage_counts_for(label, attrs.clone()) {
+        for row in ext_stage_counts_for(label, attrs) {
             stage_rows.push(row.clone())
         }
     }
@@ -879,7 +879,7 @@ fn ext_build_morph_guard_attribution(attrs: Vec<ExtKeptAttr>) -> Vec<ExtMorphGua
     let morph_rows: Vec<ExtMorphGuardCount> = []
     let labels: Vec<str> = ["all", "kind:spelling", "kind:yo"]
     for label in labels {
-        for row in ext_morph_guard_counts_for(label, attrs.clone()) {
+        for row in ext_morph_guard_counts_for(label, attrs) {
             morph_rows.push(row.clone())
         }
     }
