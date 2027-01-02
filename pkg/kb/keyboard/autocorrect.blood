@@ -415,7 +415,20 @@ fn log_context_resolution(mut k: Keyboard, typed: str, original: str, cand: str,
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "context_resolution", fields);
 }
 
-fn log_neighbor_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accepted: bool) {
+fn fallback_keeps_prior_reason(reason: KeepReason) -> bool {
+    match reason {
+        .ProperLikeOov => true
+        .ShortLengthEdit => true
+        .Blocked => true
+        .PrefixDropped => true
+        .MultiWordProtected => true
+        .PhraseGuarded => true
+        .MorphologyProtected => true
+        _ => false
+    }
+}
+
+fn log_neighbor_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accepted: bool, reason: str) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -433,10 +446,41 @@ fn log_neighbor_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accept
         kb.logging.text("cand", cand),
         kb.logging.flag("accepted", accepted),
         kb.logging.text("gate", gate),
+        kb.logging.text("reason", reason),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "neighbor_search", fields);
     if accepted {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.neighbor_search.accepted")
+    } else if hits > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.neighbor_search.rejected")
+    }
+}
+
+fn log_split_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accepted: bool, reason: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let gate = if accepted {
+        "split"
+    } else if hits == 0 {
+        "no_split"
+    } else {
+        "split_rejected"
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("typed", typed),
+        kb.logging.uint("hits", hits),
+        kb.logging.text("cand", cand),
+        kb.logging.flag("accepted", accepted),
+        kb.logging.text("gate", gate),
+        kb.logging.text("reason", reason),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "split_search", fields);
+    if accepted {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.split_search.accepted")
+    } else if hits > 0 {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.split_search.rejected")
     }
 }
 
@@ -596,6 +640,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let mut_accepted: Vec<CandidateWord> = p1.accepted
     let mut_context_resolved = p1.context_resolved
     let mut_maxd = maxd1
+    let mut_gate = "fuzzy"
     let shallow_word = match mut_best {
         .Some(b) => b.word.clone(),
         .None => "",
@@ -628,11 +673,59 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
         }
     }
+    if mut_best is .None && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
+        let splits = autocorrect_split_candidates(k, lc)
+        let split_hits = splits.len()
+        let ps = pick_correction(mut k, typed, lc, splits, false, log_on, context_before, .Confidence)
+        let split_accepted = ps.best is .Some(_)
+        let split_last_word = ps.last_word.clone()
+        let split_reason = if split_accepted {
+            "accepted"
+        } else if split_hits == 0 {
+            "no_candidate"
+        } else {
+            keep_reason_name(ps.last_reason)
+        }
+        if split_accepted {
+            mut_best = ps.best
+            mut_reason = ps.last_reason
+            mut_word = ps.last_word
+            mut_count = ps.last_count
+            mut_cost = ps.last_cost
+            mut_accepted = ps.accepted
+            mut_context_resolved = ps.context_resolved
+            mut_gate = "split"
+        } else if split_hits > 0 && !fallback_keeps_prior_reason(mut_reason) {
+            mut_reason = ps.last_reason
+            mut_word = split_last_word.clone()
+            mut_count = ps.last_count
+            mut_cost = ps.last_cost
+            mut_accepted = ps.accepted
+            mut_context_resolved = ps.context_resolved
+        }
+        let split_word = if split_accepted {
+            match mut_best {
+                .Some(b) => b.word.clone(),
+                .None => "",
+            }
+        } else {
+            split_last_word.clone()
+        }
+        log_split_search(mut k, word, split_hits, split_word, split_accepted, split_reason)
+    }
     if mut_best is .None && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
         let neighbors = autocorrect_neighbor_candidates(mut k, lc)
         let neighbor_hits = neighbors.len()
         let pn = pick_correction(mut k, typed, lc, neighbors, false, log_on, context_before, .Confidence)
         let neighbor_accepted = pn.best is .Some(_)
+        let neighbor_last_word = pn.last_word.clone()
+        let neighbor_reason = if neighbor_accepted {
+            "accepted"
+        } else if neighbor_hits == 0 {
+            "no_candidate"
+        } else {
+            keep_reason_name(pn.last_reason)
+        }
         if neighbor_accepted {
             mut_best = pn.best
             mut_reason = pn.last_reason
@@ -641,12 +734,24 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             mut_cost = pn.last_cost
             mut_accepted = pn.accepted
             mut_context_resolved = pn.context_resolved
+            mut_gate = "same_length_neighbor"
+        } else if neighbor_hits > 0 && !fallback_keeps_prior_reason(mut_reason) {
+            mut_reason = pn.last_reason
+            mut_word = neighbor_last_word.clone()
+            mut_count = pn.last_count
+            mut_cost = pn.last_cost
+            mut_accepted = pn.accepted
+            mut_context_resolved = pn.context_resolved
         }
-        let neighbor_word = match mut_best {
-            .Some(b) => b.word.clone(),
-            .None => "",
+        let neighbor_word = if neighbor_accepted {
+            match mut_best {
+                .Some(b) => b.word.clone(),
+                .None => "",
+            }
+        } else {
+            neighbor_last_word.clone()
         }
-        log_neighbor_search(mut k, word, neighbor_hits, neighbor_word, neighbor_accepted)
+        log_neighbor_search(mut k, word, neighbor_hits, neighbor_word, neighbor_accepted, neighbor_reason)
     }
     if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         let tier2 = autocorrect_tier2(mut k, lc)
@@ -659,6 +764,9 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         mut_accepted = p2.accepted
         mut_context_resolved = p2.context_resolved
         mut_maxd = 3
+        if mut_best is .Some(_) {
+            mut_gate = "fuzzy"
+        }
     }
     match mut_best {
         .Some(best) => {
@@ -706,7 +814,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             let accepted_gate = if mut_context_resolved {
                 "context_resolved"
             } else {
-                "fuzzy"
+                mut_gate
             }
             log_autocorrect(mut k, word, false, 0, mut_maxd, mut_chosen.word, mut_chosen.count, mut_chosen.cost, true, accepted_gate)
             apply_correction(mut k, start, end, word, lc, mut_chosen.word, true, context_before)

@@ -1,0 +1,275 @@
+namespace kb.keyboard
+
+// Regressions for missing-space split recovery and low-rank same-length
+// neighbor evidence, with debug-only observability contracts.
+
+fn sn_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn sn_cand(word: str, lc: str, rank_score: f64, log_freq: f64, neighbor: bool, split: bool) -> CandidateWord {
+    CandidateWord {
+        word: word.clone()
+        lc: lc.clone()
+        len: kb.text.char_count(lc)
+        cost: 10
+        count: 38
+        rank_score: rank_score
+        log_freq: log_freq
+        user: false
+        elongation: false
+        neighbor: neighbor
+        split: split
+    }
+}
+
+test "neighbor policy relaxes only flagged same-length one-edit candidates" {
+    let typed = TypedWord {
+        lc: "полкчше"
+        len: 7
+        known: false
+        count: 0
+        rank_score: 0.0
+        log_freq: 0.0
+        user: false
+    }
+    let flagged = sn_cand("получше", "получше", 0.6191, 0.2686, true, false)
+    assert evaluate_unknown_candidate(typed, flagged).reason == .Acceptable
+    let unflagged = sn_cand("получше", "получше", 0.6191, 0.2686, false, false)
+    assert evaluate_unknown_candidate(typed, unflagged).reason == .CandidateRank
+    let dubious = sn_cand("получше", "получше", 0.57, 0.26, true, false)
+    assert evaluate_unknown_candidate(typed, dubious).reason == .CandidateRank
+    let thin_freq = sn_cand("получше", "получше", 0.62, 0.24, true, false)
+    assert evaluate_unknown_candidate(typed, thin_freq).reason == .CandidateFrequency
+    let split_flagged = sn_cand("получше", "получше", 0.6191, 0.2686, true, true)
+    assert evaluate_unknown_candidate(typed, split_flagged).reason == .CandidateRank
+
+    assert AUTOCORRECT_RANK_FLOOR == 0.75
+    assert AUTOCORRECT_LOG_FREQ_FLOOR == 0.30
+    assert AUTOCORRECT_NEIGHBOR_RANK_FLOOR < AUTOCORRECT_RANK_FLOOR
+    assert AUTOCORRECT_NEIGHBOR_LOG_FREQ_FLOOR < AUTOCORRECT_LOG_FREQ_FLOOR
+    assert split_candidate_clean("можетбыть", "может быть")
+    assert !split_candidate_clean("утромтначал", "утром начал")
+    assert split_candidate_boundary_edit("утромтначал", "утром начал")
+    assert !split_candidate_boundary_edit("можетбыть", "может быть")
+    assert !split_candidate_boundary_edit("пример-текст", "пример текст")
+}
+
+test "owner neighbor examples reach получше with accepted logs and metrics" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", sn_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 8192)
+
+        k.editor.set_text("полкчше")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "получше"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=neighbor_search")
+        assert log.contains("typed=\"полкчше\"")
+        assert log.contains("cand=\"получше\"")
+        assert log.contains("accepted=true")
+        assert log.contains("gate=\"same_length_neighbor\"")
+        assert log.contains("reason=\"accepted\"")
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("gate=\"same_length_neighbor\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.neighbor_search count=1")
+        assert metrics.contains("metric name=autocorrect.neighbor_search.accepted count=1")
+
+        k.editor.set_text("полусше")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "получше"
+        let log2 = k.log.drain_text()
+        assert log2.contains("typed=\"полусше\"")
+        assert log2.contains("cand=\"получше\"")
+        assert log2.contains("accepted=true")
+        assert log2.contains("gate=\"same_length_neighbor\"")
+
+        k.editor.set_text("сдклай")
+        let _ = kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text != "сделай"
+
+        let mini = kb.keyboard.load("fixtures/mini", sn_settings())?
+        kb.keyboard.set_language(mut mini, .Ru)
+        kb.keyboard.set_incognito(mut mini, true)
+        mini.editor.set_text("сдклай")
+        assert !kb.keyboard.commit_current_word(mut mini)
+        assert mini.editor.text == "сдклай"
+    }
+}
+
+test "neighbor rejection logs actual candidate and keeps dubious input" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", sn_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+        kb.keyboard.block_word(mut k, "получше")
+
+        k.editor.set_text("полкчше")
+        assert !kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "полкчше"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=neighbor_search")
+        assert log.contains("typed=\"полкчше\"")
+        assert log.contains("cand=\"получше\"")
+        assert log.contains("accepted=false")
+        assert log.contains("gate=\"neighbor_rejected\"")
+        assert log.contains("reason=\"blocked\"")
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("cand=\"получше\"")
+        assert log.contains("gate=\"blocked\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.neighbor_search.rejected count=1")
+    }
+}
+
+test "owner missing-space splits commit and stay visible in suggestion row" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", sn_settings())?
+        k.morph = kb.morphology.load_pack("data/open_morphology")
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 16384)
+
+        k.editor.set_text("можетбыть")
+        kb.keyboard.refresh_candidates(mut k)
+        let found = false
+        for c in k.candidates {
+            if c == "может быть" {
+                found = true
+            }
+        }
+        assert found
+        assert k.candidates.len() <= 6
+        let rlog = k.log.drain_text()
+        assert rlog.contains("src=candidates ev=refresh")
+        assert rlog.contains("typed=\"можетбыть\"")
+        assert rlog.contains("split=1")
+        assert k.log.metrics_snapshot().contains("metric name=candidates.split_shown")
+
+        k.editor.set_text("можетбыть")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "может быть"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=split_search")
+        assert log.contains("typed=\"можетбыть\"")
+        assert log.contains("cand=\"может быть\"")
+        assert log.contains("accepted=true")
+        assert log.contains("gate=\"split\"")
+        assert log.contains("reason=\"accepted\"")
+        assert log.contains("src=autocorrect ev=decision")
+        assert log.contains("gate=\"split\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.split_search")
+        assert metrics.contains("metric name=autocorrect.split_search.accepted")
+
+        k.editor.set_text("утромтначал")
+        kb.keyboard.refresh_candidates(mut k)
+        let bfound = false
+        for c in k.candidates {
+            if c == "утром начал" {
+                bfound = true
+            }
+        }
+        assert bfound
+        k.log.drain_text()
+        k.editor.set_text("утромтначал")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "утром начал"
+        let boundary_log = k.log.drain_text()
+        assert boundary_log.contains("src=autocorrect ev=split_search")
+        assert boundary_log.contains("cand=\"утром начал\"")
+        assert boundary_log.contains("accepted=true")
+        assert boundary_log.contains("gate=\"split\"")
+
+        k.editor.set_text("можнобыть")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "можно быть"
+
+        k.editor.set_text("можнотбыть")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "можно быть"
+    }
+}
+
+test "split recovery keeps concatenated negatives and blocked parts" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", sn_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 16384)
+
+        for word in ["можеття", "приветмир", "переехална", "какдела"] {
+            k.editor.set_text(word)
+            let changed = kb.keyboard.commit_current_word(mut k)
+            assert !changed
+            assert k.editor.text == word
+        }
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=split_search")
+        assert log.contains("typed=\"приветмир\"")
+        assert log.contains("cand=\"привет мир\"")
+        assert log.contains("gate=\"split_rejected\"")
+        assert log.contains("reason=\"phrase_guard\"")
+        assert log.contains("typed=\"можеття\"")
+        assert log.contains("gate=\"no_split\"")
+
+        k.editor.set_text("переехална")
+        kb.keyboard.refresh_candidates(mut k)
+        let offered = false
+        for c in k.candidates {
+            if c == "переехал на" {
+                offered = true
+            }
+        }
+        assert offered
+
+        k.editor.set_text("можеття")
+        kb.keyboard.refresh_candidates(mut k)
+        for c in k.candidates {
+            assert c != "может я"
+        }
+
+        let k2 = kb.keyboard.load("data/public", sn_settings())?
+        kb.keyboard.set_language(mut k2, .Ru)
+        kb.keyboard.set_incognito(mut k2, true)
+        kb.keyboard.block_word(mut k2, "быть")
+        k2.editor.set_text("можетбыть")
+        assert !kb.keyboard.commit_current_word(mut k2)
+        assert k2.editor.text == "можетбыть"
+        kb.keyboard.refresh_candidates(mut k2)
+        for c in k2.candidates {
+            assert c != "может быть"
+        }
+    }
+}
+
+test "split and neighbor diagnostics stay silent when debug logging is off" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("data/public", sn_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+
+        k.editor.set_text("полкчше")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "получше"
+        k.editor.set_text("можетбыть")
+        kb.keyboard.refresh_candidates(mut k)
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "может быть"
+        k.editor.set_text("утромтначал")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "утром начал"
+        k.editor.set_text("можеття")
+        assert !kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "можеття"
+        assert k.log.pending() == 0
+        assert k.log.metrics_snapshot().is_empty()
+    }
+}

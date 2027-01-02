@@ -100,6 +100,8 @@ test "known limitation sdk stays kept by existing frequency floors" {
             log_freq: 0.8
             user: false
             elongation: false
+            neighbor: false
+            split: false
         }
         assert evaluate_unknown_candidate(typed, low_rank).reason == .CandidateRank
         let low_freq = CandidateWord {
@@ -112,6 +114,8 @@ test "known limitation sdk stays kept by existing frequency floors" {
             log_freq: 0.2
             user: false
             elongation: false
+            neighbor: false
+            split: false
         }
         assert evaluate_unknown_candidate(typed, low_freq).reason == .CandidateFrequency
 

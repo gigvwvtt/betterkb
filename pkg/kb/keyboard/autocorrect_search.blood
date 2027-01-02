@@ -9,6 +9,7 @@ pub const AUTOCORRECT_TIER2_SCAN_LIMIT: u64 = 4000
 pub const AUTOCORRECT_DEEP_SCAN_LIMIT: u64 = 12000
 pub const AUTOCORRECT_WIDE_MIN_LEN: u64 = 9
 pub const AUTOCORRECT_NEIGHBOR_MIN_LEN: u64 = 5
+pub const AUTOCORRECT_SPLIT_MAX_CANDIDATES: u64 = 8
 const AUTOCORRECT_CANDIDATE_LIMIT: u64 = 12
 
 pub struct CorrectCandidate {
@@ -20,6 +21,15 @@ pub struct CorrectCandidate {
     pub log_freq: f64
     pub user: bool
     pub elongation: bool
+    pub neighbor: bool
+    pub split: bool
+}
+
+pub struct SplitWordCandidate {
+    pub word: str
+    pub first: str
+    pub second: str
+    pub boundary: bool
 }
 
 pub fn autocorrect_max_dist(len: u64) -> u64 {
@@ -77,6 +87,8 @@ fn candidate_in_dict(d: kb.dictionary.Dict, word: str, lc: str, cost: u64, elong
                 log_freq: d.entry_log_freq(id)
                 user: e.user
                 elongation: elongation
+                neighbor: false
+                split: false
             })
         }
         .None => .None
@@ -102,6 +114,8 @@ fn add_candidate(mut out: Vec<CorrectCandidate>, c: CorrectCandidate) {
                 out[i].log_freq = c.log_freq
                 out[i].user = c.user
                 out[i].elongation = c.elongation
+                out[i].neighbor = c.neighbor
+                out[i].split = c.split
             }
             return
         }
@@ -235,7 +249,117 @@ pub fn autocorrect_neighbor_candidates(mut k: Keyboard, lc: str) -> Vec<CorrectC
             continue
         }
         match candidate_for(k, pair.0, pair_lc, pair.1, false) {
-            .Some(c) => add_candidate(mut out, c)
+            .Some(c) => {
+                c.neighbor = true
+                add_candidate(mut out, c)
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+fn push_split_word(mut out: Vec<SplitWordCandidate>, first: str, second: str, boundary: bool) {
+    if out.len() >= AUTOCORRECT_SPLIT_MAX_CANDIDATES {
+        return
+    }
+    if kb.text.char_count(first) < 2 || kb.text.char_count(second) < 2 {
+        return
+    }
+    let word = "${first} ${second}"
+    for c in out {
+        if c.word == word {
+            return
+        }
+    }
+    out.push(SplitWordCandidate {
+        word: word
+        first: first.clone()
+        second: second.clone()
+        boundary: boundary
+    })
+}
+
+/// Bounded Russian missing-space split candidates: clean concatenations plus
+/// one extra character at the join (утромтначал -> утром начал). Both halves
+/// must already be dictionary-common words; defaults stay conservative.
+pub fn autocorrect_split_words(k: Keyboard, lc: str) -> Vec<SplitWordCandidate> {
+    let out: Vec<SplitWordCandidate> = []
+    if k.lang != .Ru {
+        return out
+    }
+    let n = kb.text.char_count(lc)
+    if n < AUTOCORRECT_MULTIWORD_MIN_LEN {
+        return out
+    }
+    let pos: u64 = 2
+    while pos <= n - 2 {
+        let a = kb.text.char_slice(lc, 0, pos)
+        let b = kb.text.char_slice(lc, pos, n)
+        if k.ru_dict.is_common(a) && k.ru_dict.is_common(b) {
+            push_split_word(mut out, a, b, false)
+        }
+        pos += 1
+    }
+    let skip: u64 = 2
+    while skip <= n - 3 {
+        if kb.text.is_letter_cp(kb.text.cp_index(lc, skip)) {
+            let a = kb.text.char_slice(lc, 0, skip)
+            let b = kb.text.char_slice(lc, skip + 1, n)
+            if k.ru_dict.is_common(a) && k.ru_dict.is_common(b) {
+                push_split_word(mut out, a, b, true)
+            }
+        }
+        skip += 1
+    }
+    out
+}
+
+/// Strong split candidates for the commit path. They carry the weaker half's
+/// dictionary evidence so phrase and calibration guards see one candidate.
+pub fn autocorrect_split_candidates(k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
+    let out: Vec<CorrectCandidate> = []
+    for c in autocorrect_split_words(k, lc) {
+        if !source_word_allowed(k, c.first) || !source_word_allowed(k, c.second)
+                || !source_word_allowed(k, c.word) {
+            continue
+        }
+        let first_lc = kb.text.lower(c.first.clone())
+        let second_lc = kb.text.lower(c.second.clone())
+        match k.ru_dict.lookup(first_lc) {
+            .Some(first_id) => {
+                match k.ru_dict.lookup(second_lc) {
+                    .Some(second_id) => {
+                        let first_count = k.ru_dict.entry_count(first_id)
+                        let second_count = k.ru_dict.entry_count(second_id)
+                        let first_rank = k.ru_dict.entry_rank_score(first_id)
+                        let second_rank = k.ru_dict.entry_rank_score(second_id)
+                        let first_log = k.ru_dict.entry_log_freq(first_id)
+                        let second_log = k.ru_dict.entry_log_freq(second_id)
+                        let count = if first_count < second_count { first_count } else { second_count }
+                        let rank_score = if first_rank < second_rank { first_rank } else { second_rank }
+                        let log_freq = if first_log < second_log { first_log } else { second_log }
+                        let cost = if c.boundary {
+                            AUTOCORRECT_COST_SPLIT_BOUNDARY
+                        } else {
+                            AUTOCORRECT_COST_SPLIT_CLEAN
+                        }
+                        out.push(CorrectCandidate {
+                            word: c.word.clone()
+                            lc: c.word.clone()
+                            cost: cost
+                            count: count
+                            rank_score: rank_score
+                            log_freq: log_freq
+                            user: false
+                            elongation: false
+                            neighbor: false
+                            split: true
+                        })
+                    }
+                    .None => {}
+                }
+            }
             .None => {}
         }
     }
@@ -264,5 +388,7 @@ pub fn candidate_word(c: CorrectCandidate) -> CandidateWord {
         log_freq: c.log_freq
         user: c.user
         elongation: c.elongation
+        neighbor: c.neighbor
+        split: c.split
     }
 }

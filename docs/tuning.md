@@ -168,10 +168,16 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
 `gate="proper_like_oov"` / `gate="short_length_edit"` и считает
 `autocorrect.guard.all_caps_abbrev` / `autocorrect.guard.proper_like_oov` /
 `autocorrect.guard.short_length_edit`. Fallback соседних слов той же длины
-пишет `ev=neighbor_search` (`gate="same_length_neighbor"`) и метрики
-`autocorrect.neighbor_search` / `.accepted`; разрешение near-tie контекстом
-пишет `gate="context_resolved"` / `ev=context_resolution` и метрику
-`autocorrect.context_resolution`. В release лог и метрики остаются выключенными.
+пишет `ev=neighbor_search` (`gate="same_length_neighbor"`,
+`gate="no_neighbor"` или `gate="neighbor_rejected"`, плюс `reason=`) и
+метрики `autocorrect.neighbor_search` / `.accepted` / `.rejected`. Поиск
+разделения слитного слова пишет `ev=split_search` (`gate="split"`,
+`gate="no_split"` или `gate="split_rejected"`, плюс `cand=`/`reason=`) и
+метрики `autocorrect.split_search` / `.accepted` / `.rejected`; refresh
+кандидатов пишет `split=` и метрику `candidates.split_shown`. Разрешение
+near-tie контекстом пишет `gate="context_resolved"` /
+`ev=context_resolution` и метрику `autocorrect.context_resolution`. В release
+лог и метрики остаются выключенными.
 
 ## Отложенное: clipboard_suggestions
 
@@ -192,6 +198,7 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
   флагов/профилей, поведение on/off каждого из четырёх флагов, профили,
   персистентность/сброс/старые состояния, debug-события и метрики,
   независимость жёстких guard-ов от всех флагов.
+- `pkg/kb/keyboard/tests/autocorrect_split_neighbor_tests.blood`: сосед `полкчше`/`полусше` -> `получше` и отказ `сдклай`, разделение `можетбыть`/`утромтначал`/`можнотбыть`, сохранение `можеття`/`приветмир`/`переехална`/`какдела` и blocked-частей, логи/метрики `split_search`/`neighbor_search` и debug-off тишина.
 - `pkg/kb/keyboard/tests/autocorrect_known_morph_tests.blood`: защита
   известных словоформ `предположим`/`ТЕЛЕФОНЕ` (включая регистр),
   `gate="morph_known_keep"` и метрика, сохранение положительного recall
@@ -220,7 +227,7 @@ margin на 0.005, при ≤ 10% опускаются на столько же,
 | Числовая калибровка | 54 параметра `calibration.*` (длины 3, таблицы порогов 6×2×4, релифы 3) | `autocorrect_calibration.blood`, `tuning.blood` | Инженерный API и будущий UI; стабильные ключи, безопасные границы, пресеты и персистентность; значения по умолчанию закреплены `autocorrect_contract_tests.blood` |
 | Экспериментальные механики | 4 флага (`deep_scan`, `known_weak_kept`, `verb_guard`, `ru_yo_fold`), профили `legacy`/`safe`/`balanced`/`custom`, debug-раздел Developer | `autocorrect_features.blood`, `tuning.blood`, FFI/JNI, Android Developer | Только debug-сборка; в release принудительно `balanced`; персистентны только отличия от умолчания |
 | Адаптивный тюнер | Агрегатные сигналы и явный `apply_tuner`; по умолчанию выключен | `tuner.blood`, `tuning.blood` | Инженерный, opt-in, privacy-gated; сброс и границы стабильны |
-| Жёсткие защиты | Форма/регистр/цифры/короткие аббревиатуры, длина и стоимость, rank/log-freq полы, distant-edit, `proper_like_oov`, `short_length_edit`, `prefix_guard`, multiword/phrase, URL/путь, spatial gate 0.35, known short/valid/rare/morph, morphology, blocked/user-fixed, incognito и политика поля | `autocorrect_policy.blood`, `autocorrect_guards.blood`, `autocorrect_prefix.blood`, `autocorrect_morphology.blood`, `autocorrect_phrases.blood`, `spatial_gate.blood` | Не отключаются флагами и профилями; пороги закреплены контрактным тестом |
+| Жёсткие защиты | Форма/регистр/цифры/короткие аббревиатуры, длина и стоимость, rank/log-freq полы, distant-edit, `proper_like_oov`, `short_length_edit`, `prefix_guard`, multiword/phrase, пороги разделения слитного слова (clean rank `0.995`/log `0.85`, boundary rank `0.96`/log `0.75`; вторая половина не предлог/префикс), URL/путь, spatial gate 0.35, known short/valid/rare/morph, morphology, blocked/user-fixed, incognito и политика поля; для fallback соседей той же длины действуют отдельные полы `AUTOCORRECT_NEIGHBOR_RANK_FLOOR=0.58`, `AUTOCORRECT_NEIGHBOR_LOG_FREQ_FLOOR=0.25` и boost `0.06` только при `neighbor=true` и ровно одной правке той же длины | `autocorrect_policy.blood`, `autocorrect_guards.blood`, `autocorrect_prefix.blood`, `autocorrect_morphology.blood`, `autocorrect_phrases.blood`, `autocorrect_search.blood`, `spatial_gate.blood` | Не отключаются флагами и профилями; пороги закреплены контрактным тестом |
 
 ### Что удалено или свёрнуто аудитом
 

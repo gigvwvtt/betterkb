@@ -101,6 +101,42 @@ pub fn ru_split_allowed(first_lc: str, second_lc: str) -> bool {
     ru_split_kind(first_lc, second_lc) != .Rejected
 }
 
+/// True when the candidate is exactly the typed word with one space inserted
+/// between two non-empty parts (a clean missing-space split).
+pub fn split_candidate_clean(typed_lc: str, cand_lc: str) -> bool {
+    let parts = kb.text.split_ws(cand_lc)
+    if parts.len() != 2 {
+        return false
+    }
+    let joined = "${kb.text.lower(parts[0].clone())}${kb.text.lower(parts[1].clone())}"
+    joined == kb.text.lower(typed_lc)
+}
+
+/// True when the candidate removes one boundary character from the typed word
+/// and inserts the missing space there (утромтначал -> утром начал).
+pub fn split_candidate_boundary_edit(typed_lc: str, cand_lc: str) -> bool {
+    let parts = kb.text.split_ws(cand_lc)
+    if parts.len() != 2 {
+        return false
+    }
+    let first = kb.text.lower(parts[0].clone())
+    let second = kb.text.lower(parts[1].clone())
+    let tl = kb.text.lower(typed_lc)
+    let typed_len = kb.text.char_count(tl)
+    let first_len = kb.text.char_count(first)
+    let second_len = kb.text.char_count(second)
+    if first_len < 2 || second_len < 2 {
+        return false
+    }
+    if typed_len != first_len + second_len + 1 {
+        return false
+    }
+    if !kb.text.is_letter_cp(kb.text.cp_index(tl, first_len)) {
+        return false
+    }
+    tl.starts_with(first) && tl.ends_with(second)
+}
+
 pub struct PhraseGuardInput {
     pub typed_lc: str
     pub cand_lc: str
