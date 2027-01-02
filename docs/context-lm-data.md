@@ -361,7 +361,10 @@ or model is committed:
 3. `betterkb gen-ngrams` trains a BKLM v3 model on the train split with
    `--holdout-mod 0`. `betterkb eval q6 --corpus heldout.txt` scores that model
    and the committed `data/public/q6/q6_ru.bin` baseline on the same held-out
-   sentences.
+   sentences. Both eval commands run under `/usr/bin/time -v`; the artifact
+   includes their timing files and `out/eval-metrics.txt` with concise
+   `ev=newsru.eval` lines for peak RSS, wall time, model bytes, load/eval time,
+   and quality metrics.
 
 Dispatch inputs `slice_years`, `slice_per_year`, `slice_sleep` and
 `slice_holdout_mod` control the sample; the `q6-newsru-slice` artifact contains
