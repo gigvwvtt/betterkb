@@ -89,6 +89,14 @@ Public CI builds the debug and release APKs and checks the built APK asset list.
 The check fails if a required public/license asset is missing or if a known
 non-public data asset is present.
 
+`androidResources.noCompress 'bkdict', 'txt', 'ttf'` in
+`mobile/android/app/build.gradle` stores the staged public dictionaries,
+frequency text fallbacks and keyboard fonts uncompressed in the APK; other
+asset types remain compressed. Public CI also verifies that the required
+`ru_frequency.bkdict`, `en_frequency.bkdict`, `ru_frequency.txt`,
+`en_frequency.txt` and `Manrope-Medium.ttf` entries in both debug and release
+APKs are `ZIP_STORED` and fails the asset check when any of them is compressed.
+
 ## Debug data profiles (public / private local data)
 
 Debug builds can choose between two data profiles. Release builds always use

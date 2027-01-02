@@ -325,6 +325,53 @@ current против `compare_ref` в одном job и `trend.json`.
 `python3 tools/ci/bench_trend.py --threshold-pct 15 --gate` на стабильном
 runner'е.
 
+### Startup-профиль холодного запуска (`StartupProfileBenchTest`)
+
+`StartupProfileBenchTest` профилирует публичный RU-старт: прямые чтения
+ассетов через `AssetManager`, холодный и тёплый `EngineData.ensureForStartup`,
+холодный `Q6`, `NativeEngine` и `Engine` open, `KeyboardView`, а также
+`EngineHolder` на первом запуске, холодном и тёплом сценариях. Debug-метрики
+фаз открытия и staging записываются как `startup_holder_*` и
+`startup_native_phase_*`; сырые сэмплы уходят в logcat как `BKB_BENCH`.
+
+```bash
+gh workflow run android-bench.yml --ref <branch> \
+  -f bench_class=ru.betterkb.mobile.bench.StartupProfileBenchTest \
+  -f compare_ref=dev
+```
+
+Замер [53285715474](https://github.com/gigvwvtt/betterkb/actions/runs/53285715474)
+на head `43f4fc6` с `compare_ref=dev` в одном job (артефакт
+`betterkb-android-bench-results`, `trend.json`):
+
+| Сценарий | dev median | ветка median | delta |
+|---|---:|---:|---:|
+| `android.startup_asset_read_bkdict_ru` | 57127.48 us | 5491.48 us | -90.4% |
+| `android.startup_asset_read_txt_ru` | 13987.30 us | 554.11 us | -96.0% |
+| `android.startup_asset_read_font_ru` | 513.73 us | 76.43 us | -85.1% |
+| `android.startup_asset_read_q6_ru` (контроль) | 32434.36 us | 63525.35 us | +95.9% |
+| `android.startup_holder_cold_ru` | 247754.23 us | 157982.35 us | -36.2% |
+
+Фазы `startup_holder_cold` в том же замере: `stage_ms` 152 -> 102 ms,
+`stage_copy_ms` 143 -> 80 ms, `open_ms` 246 -> 152 ms. Контрольный
+`q6_ru.bin` не входит в `noCompress` и подорожал почти вдвое, то есть текущий
+APK измерялся вторым в более медленном состоянии эмулятора. Обратный порядок в
+run [53284960404](https://github.com/gigvwvtt/betterkb/actions/runs/53284960404)
+дал такой же перекос на контроле (`q6_stage_cold` +91.8% и
+`data_stage_cold` +104.8% при текущем APK первым). Поэтому абсолютные дельты
+одиночных сценариев `first_launch`, `data_stage_cold` и `q6_stage_cold` шумные
+и здесь не трактуются как эффект оптимизации; основной сигнал дают прямые
+чтения ассетов, где целевые файлы ускорились на 85-96%.
+
+Память в run
+[53285733303](https://github.com/gigvwvtt/betterkb/actions/runs/53285733303)
+с `MemoryBenchTest` и `compare_ref=dev`: `memory.open_total_pss` 83603 ->
+83265 kB (-0.4%), `memory.open_native_pss` 26326 -> 26105 kB (-0.8%),
+`memory.open_native_heap_alloc` 32197.97 -> 32207.11 kB (0.0%), `trimmed`
+total PSS 81920 -> 81282 kB (-0.8%). Рост `open_total_shared_dirty` на 14.2%
+остаётся ниже floor 4096 kB и объясняется общими страницами кода на
+эмуляторе.
+
 ## BKD1 dictionary pack load (engine bench)
 
 Замер `Bench` run [53187580780](https://github.com/gigvwvtt/betterkb/actions/runs/53187580780) на ветке `perf/dict-binary-pack` с `suite=engine`, `repeats=7`, `warmup=1`, `compare_ref=dev` в одном job. `trend.json` имеет `status=ok`, 0 срабатываний порога +50%. Отрицательная дельта это ускорение или уменьшение памяти.
