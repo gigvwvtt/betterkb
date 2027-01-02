@@ -666,9 +666,11 @@ def generate_states(
                 for idx, raw_state in enumerate(raw_states):
                     if not isinstance(raw_state, dict):
                         raise SpecError("selected state must be an object")
-                    overrides = normalize_assignments(registry, raw_state)
+                    raw_label = raw_state.get("label")
+                    overrides_raw = {k: v for k, v in raw_state.items() if k != "label"}
+                    overrides = normalize_assignments(registry, overrides_raw)
                     st = make_state(bname, base, overrides, registry, plan_name, {
-                        "label": str(raw_state.get("label", f"{label_prefix}:selected{idx}")) if isinstance(raw_state.get("label", None), str) else f"{label_prefix}:selected{idx}",
+                        "label": raw_label if isinstance(raw_label, str) else f"{label_prefix}:selected{idx}",
                         "change": overrides,
                     })
                     push(plan_name, st)
@@ -2713,6 +2715,17 @@ def _run_self_test() -> int:
     # deterministic regeneration
     states2, _ = generate_states(spec, registry)
     assert [s["spec_string"] for s in states] == [s["spec_string"] for s in states2]
+    selected_spec = {
+        "name": "selftest-selected",
+        "baselines": {"legacy": {"scoring_mode": "legacy"}},
+        "max_states": 4,
+        "plans": [
+            {"name": "sel", "mode": "selected", "baseline": "legacy", "states": [{"ctx_weight": 0.5, "label": "custom-label"}]},
+        ],
+    }
+    selected_states, _ = generate_states(selected_spec, registry)
+    assert selected_states[0]["label"] == "custom-label"
+    assert selected_states[0]["assignments"] == {"scoring_mode": "legacy", "ctx_weight": "0.5"}
     # guard ablation includes loo and add-back chain
     assert any(st.get("loo_guard") == "morphology_guard" for st in states)
     assert any(st.get("ablation") == "all_off" for st in states)
