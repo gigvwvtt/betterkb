@@ -175,8 +175,10 @@ are marked rare (`weight == 0`) rather than dropped.
 
 - Base entry ids, load order, raw word bytes, metadata, frequencies, masks,
   codes, hash slots and CSR buckets come from the pack and are read through
-  bounds-checked direct views. `entry_bytes` and `entry_text` return the
-  pack-buffer slice directly without decoding. BKD2 decodes one 128-id block at
+  bounds-checked direct views. `entry_bytes` returns a borrowed byte slice
+  from the pack buffer or user overlay without decoding. `entry_text` checks
+  UTF-8 and returns an owned copied `str`, not a pack-buffer slice. Both
+  require `id < entries_len()`. BKD2 decodes one 128-id block at
   a time in hot prefix, fuzzy, spatial and swipe scans; when flag bit 4 is set
   it decodes 6-bit codes on demand, while public packs with raw `u8` codes use
   the direct byte path. Random access through the compressed id columns decodes
@@ -212,12 +214,16 @@ are marked rare (`weight == 0`) rather than dropped.
 Blood 0.0.30 exposes `std.sys.Fs.mmap_ro_os` and `mmap_ro_fd` as linear
 `std.ReadMap` handles. `std.MmapTableBacking` is a non-linear read-only view
 built with `from_map`; it wraps the internal `std.rt.ReadView`, which is hidden
-from `std.sig`, and exposes no public `close`, `slice` or `view_of`. Public
-zero-copy access is linear only. Because `Dict` is shared and lends borrowed
-`[u8]` and `str` slices, the loader reads the pack once into an owned flat
-buffer and serves reads through the same bounds-checked `pack_*` accessors.
-`packed=true`, `mapped=false` and `mapped_bytes=0` make that explicit; pack
-bytes are counted in `pack_bytes` and in heap `total_bytes`. The on-disk layout
-is flat and section-addressed, so adopting mapping requires a view-owning or
-copy-on-read accessor redesign, or a public non-linear handle; the format does
-not need to change.
+from `std.sig`, and exposes no public read, `close`, `slice` or `view_of`
+operation. `std.SharedReadMap` is a public safe read-only handle, but it is
+linear as well and uses `MAP_SHARED` live-mapping semantics for files another
+process may modify. Because `Dict` is shared and
+returns borrowed `[u8]` slices while copying `str` text, the loader reads the
+pack once into an owned flat buffer and serves reads through the same
+bounds-checked `pack_*` accessors. `packed=true`, `mapped=false` and
+`mapped_bytes=0` make that explicit; pack bytes are counted in `pack_bytes`
+and in heap `total_bytes`. The on-disk layout is flat and section-addressed,
+so adopting mapping requires a safe view-owning or copy-on-read accessor
+redesign and non-linear ownership; the format does not need to change. The
+ownership, accessor, and migration contract is recorded in
+[decisions/0001-dictionary-pack-mapping-ownership.md](decisions/0001-dictionary-pack-mapping-ownership.md).
