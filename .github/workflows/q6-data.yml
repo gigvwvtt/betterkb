@@ -53,6 +53,26 @@ on:
         description: "Experiment eval suggestion limit"
         type: string
         default: "10"
+      kn_discount_bigram:
+        description: "Kneser-Ney bigram discount (0 = count-of-counts estimate)"
+        type: string
+        default: "0"
+      kn_discount_trigram:
+        description: "Kneser-Ney trigram discount (0 = count-of-counts estimate)"
+        type: string
+        default: "0"
+      class_weight_bigram:
+        description: "Class bigram interpolation weight (0..1)"
+        type: string
+        default: "0.35"
+      class_weight_trigram:
+        description: "Class trigram interpolation weight (0..1)"
+        type: string
+        default: "0.45"
+      class_oov_mass:
+        description: "Bounded OOV class prior mass (0..1)"
+        type: string
+        default: "0.02"
 
 permissions: {}
 
@@ -79,8 +99,14 @@ jobs:
       MAX_BIGRAM_ENTRIES: ${{ inputs.max_bigram_entries }}
       MAX_TRIGRAM_ENTRIES: ${{ inputs.max_trigram_entries }}
       MAX_BYTES: ${{ inputs.max_bytes }}
-      RU_FORMAT_VERSION: "2"
-      EN_FORMAT_VERSION: "1"
+      RU_FORMAT_VERSION: "3"
+      EN_FORMAT_VERSION: "3"
+      KN_DISCOUNT_BIGRAM: ${{ inputs.kn_discount_bigram }}
+      KN_DISCOUNT_TRIGRAM: ${{ inputs.kn_discount_trigram }}
+      CLASS_WEIGHT_BIGRAM: ${{ inputs.class_weight_bigram }}
+      CLASS_WEIGHT_TRIGRAM: ${{ inputs.class_weight_trigram }}
+      CLASS_OOV_MASS: ${{ inputs.class_oov_mass }}
+      MORPHOLOGY_DIR: data/open_morphology
     steps:
       - uses: actions/checkout@v7
 
@@ -101,6 +127,18 @@ jobs:
             value=${pair#*=}
             case "$value" in
               ''|*[!0-9]*) echo "invalid $name: $value" >&2; exit 2 ;;
+            esac
+          done
+          for pair in \
+            "kn_discount_bigram=$KN_DISCOUNT_BIGRAM" \
+            "kn_discount_trigram=$KN_DISCOUNT_TRIGRAM" \
+            "class_weight_bigram=$CLASS_WEIGHT_BIGRAM" \
+            "class_weight_trigram=$CLASS_WEIGHT_TRIGRAM" \
+            "class_oov_mass=$CLASS_OOV_MASS"; do
+            name=${pair%%=*}
+            value=${pair#*=}
+            case "$value" in
+              ''|*[!0-9.]*|*.*.*) echo "invalid $name: $value" >&2; exit 2 ;;
             esac
           done
 
@@ -130,7 +168,7 @@ jobs:
           snapshot=$(awk -F '\t' '$1 == "snapshot" { print $2; exit }' pkg/kb/corpus_prep/tatoeba.lock)
           lock_sha=$(sha256sum pkg/kb/corpus_prep/tatoeba.lock | awk '{ print $1 }')
           echo "source= Tatoeba snapshot=${snapshot} lock_sha256=${lock_sha}"
-          echo "config= ru_vocab_size=${RU_VOCAB_SIZE} ru_top_k_bigram=${RU_TOP_K_BIGRAM} ru_top_k_trigram=${RU_TOP_K_TRIGRAM} en_vocab_size=${EN_VOCAB_SIZE} en_top_k_bigram=${EN_TOP_K_BIGRAM} en_top_k_trigram=${EN_TOP_K_TRIGRAM} ru_format_version=${RU_FORMAT_VERSION} en_format_version=${EN_FORMAT_VERSION} holdout_mod=${HOLDOUT_MOD} holdout_salt=${HOLDOUT_SALT} max_bigram_entries=${MAX_BIGRAM_ENTRIES} max_trigram_entries=${MAX_TRIGRAM_ENTRIES} max_bytes=${MAX_BYTES}"
+          echo "config= ru_vocab_size=${RU_VOCAB_SIZE} ru_top_k_bigram=${RU_TOP_K_BIGRAM} ru_top_k_trigram=${RU_TOP_K_TRIGRAM} en_vocab_size=${EN_VOCAB_SIZE} en_top_k_bigram=${EN_TOP_K_BIGRAM} en_top_k_trigram=${EN_TOP_K_TRIGRAM} ru_format_version=${RU_FORMAT_VERSION} en_format_version=${EN_FORMAT_VERSION} holdout_mod=${HOLDOUT_MOD} holdout_salt=${HOLDOUT_SALT} max_bigram_entries=${MAX_BIGRAM_ENTRIES} max_trigram_entries=${MAX_TRIGRAM_ENTRIES} max_bytes=${MAX_BYTES} kn_discount_bigram=${KN_DISCOUNT_BIGRAM} kn_discount_trigram=${KN_DISCOUNT_TRIGRAM} class_weight_bigram=${CLASS_WEIGHT_BIGRAM} class_weight_trigram=${CLASS_WEIGHT_TRIGRAM} class_oov_mass=${CLASS_OOV_MASS} morphology_dir=${MORPHOLOGY_DIR}"
           echo "license= CC-BY-2.0-FR attribution=data/licenses/Tatoeba-CC-BY-2.0-FR.txt"
 
       - name: Fetch and prepare pinned Tatoeba RU/EN
@@ -204,6 +242,12 @@ jobs:
               --max-bigram-entries "$MAX_BIGRAM_ENTRIES" \
               --max-trigram-entries "$MAX_TRIGRAM_ENTRIES" \
               --max-bytes "$MAX_BYTES" \
+              --kn-discount-bigram "$KN_DISCOUNT_BIGRAM" \
+              --kn-discount-trigram "$KN_DISCOUNT_TRIGRAM" \
+              --class-weight-bigram "$CLASS_WEIGHT_BIGRAM" \
+              --class-weight-trigram "$CLASS_WEIGHT_TRIGRAM" \
+              --class-oov-mass "$CLASS_OOV_MASS" \
+              --morphology-dir "$MORPHOLOGY_DIR" \
               --meta "corpus=Tatoeba" \
               --meta "source_snapshot=${snapshot}" \
               --meta "source_lock_sha256=${lock_sha}" \
@@ -287,6 +331,12 @@ jobs:
             --arg max_bigram_entries "$MAX_BIGRAM_ENTRIES" \
             --arg max_trigram_entries "$MAX_TRIGRAM_ENTRIES" \
             --arg max_bytes "$MAX_BYTES" \
+            --arg kn_discount_bigram "$KN_DISCOUNT_BIGRAM" \
+            --arg kn_discount_trigram "$KN_DISCOUNT_TRIGRAM" \
+            --arg class_weight_bigram "$CLASS_WEIGHT_BIGRAM" \
+            --arg class_weight_trigram "$CLASS_WEIGHT_TRIGRAM" \
+            --arg class_oov_mass "$CLASS_OOV_MASS" \
+            --arg morphology_dir "$MORPHOLOGY_DIR" \
             --arg ru_bin_bytes "$ru_bin_bytes" \
             --arg en_bin_bytes "$en_bin_bytes" \
             --arg ru_bin_sha "$ru_bin_sha" \
@@ -312,7 +362,7 @@ jobs:
             '$ARGS.named as $a | {
               pack: "betterkb-q6-public-data",
               version: 1,
-              format: "BKLM v1/v2",
+              format: "BKLM v3 (with v1/v2 readers retained)",
               generated_by: ".github/workflows/q6-data.yml",
               generated_for: "betterkb",
               public_sources_only: true,
@@ -326,7 +376,7 @@ jobs:
                 source_page: "https://tatoeba.org/en/downloads",
                 attribution_files: ["attribution-ru.txt", "attribution-en.txt"],
                 attribution_policy: "Each attribution-<lang>.txt file starts with three # notice lines, then lists the sorted unique Tatoeba sentence-author usernames for that language in UTF-8 byte order. The \\N placeholder for unknown or deleted owners is excluded and counted in outputs.<lang>.unknown_author_sentences. The full per-sentence sentence_id<TAB>username mapping stays in the workflow artifact q6-eval-data and is not committed.",
-                changes: "prepare-corpus filtered to target-language rows with valid ascending IDs, non-empty authors, and non-empty control-free text; sentence text is otherwise verbatim. gen-ngrams tokenized sentences (Unicode lowercase, RU yo-to-e folding), counted unigrams/bigrams/trigrams, applied deterministic pruning and top-K truncation, held out every 20th line by salted hash, and encoded pruned BKLM models using generator.config.<lang>.format_version (BKLM v1 or v2 packed format). No raw corpus text or held-out sentences are committed."
+                changes: "prepare-corpus filtered to target-language rows with valid ascending IDs, non-empty authors, and non-empty control-free text; sentence text is otherwise verbatim. gen-ngrams tokenized sentences (Unicode lowercase, RU yo-to-e folding), counted unigrams/bigrams/trigrams, applied deterministic pruning and top-K truncation, held out every 20th line by salted hash, applied interpolated absolute-discount Kneser-Ney smoothing with continuation-count unigrams and morphology/suffix class backoff sourced only from the authored open_morphology rule tables, and encoded BKLM v3 models using generator.config.<lang>.format_version. No raw corpus text or held-out sentences are committed."
               },
               source: {
                 corpus: "Tatoeba",
@@ -386,7 +436,13 @@ jobs:
                   holdout_salt: $a.holdout_salt,
                   max_bigram_entries: ($a.max_bigram_entries | tonumber),
                   max_trigram_entries: ($a.max_trigram_entries | tonumber),
-                  max_bytes: ($a.max_bytes | tonumber)
+                  max_bytes: ($a.max_bytes | tonumber),
+                  kn_discount_bigram: ($a.kn_discount_bigram | tonumber),
+                  kn_discount_trigram: ($a.kn_discount_trigram | tonumber),
+                  class_weight_bigram: ($a.class_weight_bigram | tonumber),
+                  class_weight_trigram: ($a.class_weight_trigram | tonumber),
+                  class_oov_mass: ($a.class_oov_mass | tonumber),
+                  morphology_dir: $a.morphology_dir
                 },
                 auto_caps: {
                   ru: {
@@ -418,8 +474,8 @@ jobs:
                 pipeline_commands: [
                   "tools/fetch_tatoeba.sh --lang ru --out build/q6/ru/sentences.txt --attribution build/q6/ru/attribution.tsv --meta build/q6/ru/meta.json --betterkb ./build/betterkb",
                   "tools/fetch_tatoeba.sh --lang en --out build/q6/en/sentences.txt --attribution build/q6/en/attribution.tsv --meta build/q6/en/meta.json --betterkb ./build/betterkb",
-                  "./build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru --out build/q6/ru/q6_ru.bin --format-version \($a.ru_format_version) --vocab-size \($a.ru_vocab_size) --top-k-bigram \($a.ru_top_k_bigram) --top-k-trigram \($a.ru_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/ru/heldout-ru.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org",
-                  "./build/betterkb gen-ngrams --input build/q6/en/sentences.txt --lang en --out build/q6/en/q6_en.bin --format-version \($a.en_format_version) --vocab-size \($a.en_vocab_size) --top-k-bigram \($a.en_top_k_bigram) --top-k-trigram \($a.en_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/en/heldout-en.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org"
+                  "./build/betterkb gen-ngrams --input build/q6/ru/sentences.txt --lang ru --out build/q6/ru/q6_ru.bin --format-version \($a.ru_format_version) --vocab-size \($a.ru_vocab_size) --top-k-bigram \($a.ru_top_k_bigram) --top-k-trigram \($a.ru_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/ru/heldout-ru.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --kn-discount-bigram \($a.kn_discount_bigram) --kn-discount-trigram \($a.kn_discount_trigram) --class-weight-bigram \($a.class_weight_bigram) --class-weight-trigram \($a.class_weight_trigram) --class-oov-mass \($a.class_oov_mass) --morphology-dir \($a.morphology_dir) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org",
+                  "./build/betterkb gen-ngrams --input build/q6/en/sentences.txt --lang en --out build/q6/en/q6_en.bin --format-version \($a.en_format_version) --vocab-size \($a.en_vocab_size) --top-k-bigram \($a.en_top_k_bigram) --top-k-trigram \($a.en_top_k_trigram) --holdout-mod \($a.holdout_mod) --holdout-salt \($a.holdout_salt) --holdout-out build/q6/en/heldout-en.txt --max-bigram-entries \($a.max_bigram_entries) --max-trigram-entries \($a.max_trigram_entries) --max-bytes \($a.max_bytes) --kn-discount-bigram \($a.kn_discount_bigram) --kn-discount-trigram \($a.kn_discount_trigram) --class-weight-bigram \($a.class_weight_bigram) --class-weight-trigram \($a.class_weight_trigram) --class-oov-mass \($a.class_oov_mass) --morphology-dir \($a.morphology_dir) --meta corpus=Tatoeba --meta source_snapshot=\($snapshot) --meta source_lock_sha256=\($lock_sha) --meta source_license=CC-BY-2.0-FR --meta attribution_url=https://tatoeba.org"
                 ]
               },
               outputs: {

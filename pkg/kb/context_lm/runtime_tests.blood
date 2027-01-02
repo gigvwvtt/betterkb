@@ -51,6 +51,7 @@ fn rt_tiny_model() -> BkLmModel {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: trigram_rows,
+        classes: empty_class_model(),
     }
 }
 
@@ -76,6 +77,7 @@ fn rt_empty_model() -> BkLmModel {
         unigrams: unigrams,
         bigram_rows: new_bigram_rows(),
         trigram_rows: new_trigram_rows(),
+        classes: empty_class_model(),
     }
 }
 
@@ -434,7 +436,7 @@ test "q6 runtime memory report covers retained source image and compact indexes"
     assert m.metadata_bytes > 0
     assert m.top_unigram_bytes > 0
     assert m.total_bytes == m.source_bytes + m.vocabulary_bytes + m.unigram_bytes
-        + m.bigram_bytes + m.trigram_bytes + m.metadata_bytes + m.top_unigram_bytes
+        + m.bigram_bytes + m.trigram_bytes + m.metadata_bytes + m.class_bytes + m.top_unigram_bytes
 }
 
 test "generator rss guard classifies limits before passes" {
@@ -600,6 +602,11 @@ priv fn rt_ref_score_ids(m: BkLmModel, prev2: Option<u32>, prev1: Option<u32>, c
         bigram_direct: mut_bigram_direct,
         trigram_backoff_q8: mut_trigram_backoff,
         bigram_backoff_q8: mut_bigram_backoff,
+        candidate_class: 255u8,
+        class_applied: false,
+        class_backoff: 0.0,
+        class_within: 0.0,
+        oov_prior: false,
     }
 }
 
@@ -1038,6 +1045,7 @@ test "q6 compact runtime falls back to u32 ids above 65535 total ids" {
         unigrams: unigrams,
         bigram_rows: new_bigram_rows(),
         trigram_rows: new_trigram_rows(),
+        classes: empty_class_model(),
     }
     let bytes = encode_bytes_v2(wide)
     let outcome = load_bytes_checked(move bytes, "en")
@@ -1087,6 +1095,7 @@ test "q6 runtime retains bounded top unigram cache and candidate union" {
         unigrams: unigrams,
         bigram_rows: new_bigram_rows(),
         trigram_rows: new_trigram_rows(),
+        classes: empty_class_model(),
     }
     let outcome = load_bytes_checked(encode_bytes(model), "en")
     assert outcome.status == .Loaded

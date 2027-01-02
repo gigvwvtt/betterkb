@@ -54,6 +54,7 @@ fn tiny_model() -> BkLmModel {
         unigrams: unigrams,
         bigram_rows: brows,
         trigram_rows: trows,
+        classes: empty_class_model(),
     }
 }
 
@@ -91,6 +92,7 @@ fn tiny_model_v2() -> BkLmModel {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: trigram_rows,
+        classes: empty_class_model(),
     }
 }
 
@@ -111,6 +113,7 @@ fn empty_rows_model() -> BkLmModel {
         unigrams: unigrams,
         bigram_rows: new_bigram_rows(),
         trigram_rows: new_trigram_rows(),
+        classes: empty_class_model(),
     }
 }
 
@@ -404,6 +407,7 @@ test "malformed truncated checksum directory and ordering cases are rejected" {
         unigrams: unigrams,
         bigram_rows: new_bigram_rows(),
         trigram_rows: new_trigram_rows(),
+        classes: empty_class_model(),
     }
     assert decode_bytes(encode_bytes(bad_order)) is .None
 }

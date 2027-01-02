@@ -37,6 +37,7 @@ fn q6_tiny_en_model() -> kb.context_lm.BkLmModel {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: kb.context_lm.new_trigram_rows(),
+        classes: kb.context_lm.empty_class_model(),
     }
 }
 
@@ -362,6 +363,7 @@ fn q6_context_override_model() -> Option<kb.context_lm.RuntimeModel> {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: kb.context_lm.new_trigram_rows(),
+        classes: empty_class_model(),
     }
     kb.context_lm.wrap_model(model, "en")
 }
@@ -399,6 +401,7 @@ fn q6_unknown_context_model() -> Option<kb.context_lm.RuntimeModel> {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: trigram_rows,
+        classes: kb.context_lm.empty_class_model(),
     }
     kb.context_lm.wrap_model(model, "en")
 }

@@ -744,6 +744,7 @@ pub fn ensure_q6(mut k: Keyboard, lang: kb.lang.Lang) -> bool needs { std.sys.Fs
             kb.logging.uint("unigram_bytes", mem.unigram_bytes),
             kb.logging.uint("bigram_bytes", mem.bigram_bytes),
             kb.logging.uint("trigram_bytes", mem.trigram_bytes),
+            kb.logging.uint("class_bytes", mem.class_bytes),
             kb.logging.uint("words", counts.1),
             kb.logging.uint("bigram_rows", counts.2),
             kb.logging.uint("trigram_rows", counts.3),

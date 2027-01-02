@@ -30,6 +30,7 @@ fn pnw_model() -> kb.context_lm.BkLmModel {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: kb.context_lm.new_trigram_rows(),
+        classes: kb.context_lm.empty_class_model(),
     }
 }
 
