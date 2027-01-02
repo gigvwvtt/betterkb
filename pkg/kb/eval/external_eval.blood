@@ -3362,7 +3362,7 @@ fn ext_funnel_signals_from_audit(outcome: str, a: kb.keyboard.AutocorrectGenerat
         decision_subtype: a.decision_subtype.clone()
         trace_verdict: "none"
         trace_reason: "none"
-        final_gate: final_gate
+        final_gate: final_gate.clone()
         trace_any_accepted: false
         trace_winner_is_target: false
     }
