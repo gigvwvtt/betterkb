@@ -387,18 +387,22 @@ enabled, structured events flow through `kb.logging`:
   per-key tap geometry decision for the spatial gate: `gate="spatial_gate"`,
   `reason` (`applied`/`cold`), typed word, `labels` (letter positions with
   active per-key evidence), `fallback_labels`, summed `samples`, weighted
-  `bias_x`/`bias_y`, `bias_prior=8`, `scatter_x`/`scatter_y`, `threshold=0.35`,
-  `raw_dist2`/`dist2`, `raw_allowed`, `allowed`, `saved`, `blocked` and `lang`;
+  `bias_x`/`bias_y`, `scatter_x`/`scatter_y`, `threshold=0.35`,
+  `raw_dist2`/`dist2`, `raw_allowed`, `allowed`, `envelope`, `saved`,
+  `blocked` and `lang`;
   metrics `autocorrect.tap_geometry_apply`,
-  `autocorrect.tap_geometry_apply.applied|cold|saved|blocked`. Cold states use
-  the exact legacy distance and log reason `cold`. Emitted only when
+  `autocorrect.tap_geometry_apply.applied|cold|envelope|saved|blocked`. Cold
+  states use the exact legacy distance and log reason `cold`; `envelope=true`
+  means baseline-scatter per-key geometry fell back to the closer legacy
+  aggregate distance so adaptation never becomes stricter than the cold
+  fallback. Emitted only when
   `Keyboard.tap_geometry_enabled` is on; silent when logging is off and in
   release.
 - `src=spatial ev=tap_geometry_apply` (debug only, opt-in adaptation) —
   cached spatial key-cost matrix build decision: `gate="spatial_cost"`,
   `reason` (`applied`/`cold`), active `labels`, `samples`, weighted
-  `bias_x`/`bias_y`, `bias_prior=8`, `scatter_x`/`scatter_y`, `max_bias`,
-  `max_scatter`, `adjacent_cost=6`, `normal_cost=10` and `lang`; metrics
+  `bias_x`/`bias_y`, `scatter_x`/`scatter_y`, `max_bias`, `max_scatter`,
+  `adjacent_cost=6`, `normal_cost=10` and `lang`; metrics
   `spatial.tap_geometry_apply` and
   `spatial.tap_geometry_apply.applied|cold`. The matrix rebuilds only on
   layout/mode/variant changes, geometry revision changes or explicit cache
@@ -438,14 +442,12 @@ enabled, structured events flow through `kb.logging`:
   `tap_geometry.observe` and `tap_geometry.clear` (debug only, opt-in
   adaptation enabled) record the bounded per-key-label model: observe carries
   `gate="tap_geometry"`, `accepted`, `labels`, `active_labels`, `samples`,
-  `bias_x`/`bias_y`, `bias_prior=8`, `scatter_x`/`scatter_y`, `active` and `lang`; clear
+  `bias_x`/`bias_y`, `scatter_x`/`scatter_y`, `active` and `lang`; clear
   carries `reason` (`incognito`, `input_policy`, `state_load`, `language`,
   `mode`, `phonetic`, `layout_variant`, `layout_change`, `trim_memory`),
   `labels_before`, `samples_before`, `active_labels_before`, zeroed
   `labels`/`samples`/bias and unit scatter; metrics `tap_geometry.observe` and
-  `tap_geometry.clear` count the path. Bias means shrink toward zero by
-  `n/(n+TAP_GEOM_BIAS_PRIOR_WEIGHT)`, logged as `bias_prior=8`, so sparse
-  labels stay conservative. The model stores only letter-label
+  `tap_geometry.clear` count the path. The model stores only letter-label
   aggregate sums/counts and never words, sentence text, raw coordinates or tap
   sequences; logging and metrics stay silent when disabled or in release.
   Tuning events carry `id=`, `unknown=`,
@@ -912,10 +914,11 @@ betterkb --log info --data data autocorrect ru превет
   `tap_bias.observe`/`tap_bias_gate`/`tap_bias.clear` fields and metrics),
   `pkg/kb/keyboard/tests/tap_geometry_tests.blood` (bounded per-key-label
   geometry estimator cold defaults, outlier/window/clamp/scatter/label-cap
-  bounds, bias prior shrink, byte-identical cold gate/cost parity, per-key
+  bounds, baseline-scatter gate envelope fallback, byte-identical cold
+  gate/cost parity, per-key
   gate/cost application, privacy/layout/trim resets and debug-only
   `tap_geometry.observe`/`tap_geometry_apply`/`tap_geometry.clear` fields,
-  `bias_prior=8`, and metrics),
+  `envelope`, and metrics),
   `app/betterkb/tests/logging_tests.blood` (CLI options/file output),
   `pkg/kb/log_analysis/log_analysis_tests.blood` and
   `app/betterkb/tests/log_analysis_tests.blood` (Blood log parser/analyzer and

@@ -65,8 +65,8 @@ test "tap geometry synthetic paired sweep improves or preserves biased decisions
         assert adapt_060_ru.false_correction <= cold_060_ru.false_correction
         assert adapt_060_en.false_correction <= cold_060_en.false_correction
         assert cold_060_ru.false_correction == 0 && cold_060_en.false_correction == 0
-        // High-noise regression guard: prior shrink must not lose the
-        // noisier RU boundary corrections that cold aggregate fallback kept.
+        // High-noise regression guard: the fallback envelope must not lose
+        // the noisier RU boundary corrections that cold aggregate fallback kept.
         assert adapt_060_ru.corrected >= cold_060_ru.corrected
     }
 }

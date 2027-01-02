@@ -244,10 +244,11 @@ Regression checks in Blood:
   dev/validation split, asymmetric mixed-axis bias, legacy/unified and pool
   mode pairs, and the `data/public` held-out public/protected guard.
   `pkg/kb/keyboard/tests/tap_geometry_tests.blood` pins estimator bounds
-  (outlier, window halving, bias prior shrink, bias clamp, scatter cap, label
-  cap), byte-identical cold gate/key-cost parity, per-key gate and cost
-  application, layout/mode/language/trim/state load resets, incognito/
-  non-learning silence and debug-only observe/apply/clear logs and metrics.
+  (outlier, window halving, bias clamp, scatter cap, label cap),
+  baseline-scatter gate envelope fallback, byte-identical cold gate/key-cost
+  parity, per-key gate and cost application, layout/mode/language/trim/state
+  load resets, incognito/non-learning silence and debug-only observe/apply/
+  clear logs and metrics.
 - `golden_tests.blood` asserts check-vs-update behavior on an in-memory
   filesystem and checks all five golden fixtures against production builders.
 - `unified_scorecard_tests.blood` checks rate/text/JSON formatting and builds a

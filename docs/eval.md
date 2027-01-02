@@ -83,8 +83,10 @@ form `tap_bias_raw_<label>` and `tap_bias_cal_<label>` pairs at labels
 `tap_geometry_cold_<label>` and `tap_geometry_adapted_<label>` rows use
 `train_tap_geometry_eval` with row-derived per-label bias and compare cold
 opt-in geometry (legacy aggregate-bias fallback) against trained per-key
-geometry on identical biased taps, including prior-shrunk bias means that keep
-sparse labels conservative and the high-noise 0.60 boundary non-regressing.
+geometry on identical biased taps. When per-key scatter stays at baseline and
+the legacy aggregate distance is closer, the gate uses that fallback envelope
+so adaptation never behaves worse than cold fallback; the high-noise 0.60
+boundary stays non-regressing while scatter penalties still take precedence.
 Legacy rows cover the broader 0.13/0.22/0.31/0.40/0.48/0.55/0.60 ladder;
 prefixed rows add the validation case split (`tap_geometry_val_*`),
 asymmetric mixed-axis bias (`tap_geometry_asym_*`), legacy-pool

@@ -184,6 +184,7 @@ pub struct SpatialGateEval {
     pub allowed: bool
     pub geometry_enabled: bool
     pub geometry_used: bool
+    pub geometry_envelope: bool
     pub geometry_labels: u64
     pub geometry_fallback: u64
     pub geometry_samples: u64
@@ -214,6 +215,7 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
             allowed: true
             geometry_enabled: geom_enabled
             geometry_used: false
+            geometry_envelope: false
             geometry_labels: 0
             geometry_fallback: 0
             geometry_samples: 0
@@ -227,8 +229,14 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
     let xs = k.word_tap_x.view_of()
     let ys = k.word_tap_y.view_of()
     let raw = word_tap_avg_dist2(id, word, xs, ys)
+    let legacy_dist = if active {
+        word_tap_avg_dist2_bias(id, word, xs, ys, off.0, off.1)
+    } else {
+        raw
+    }
     let mut_dist = raw
     let mut_geom_used = false
+    let mut_envelope = false
     let mut_labels: u64 = 0
     let mut_fallback: u64 = 0
     let mut_geom_samples: u64 = 0
@@ -239,7 +247,6 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
     if geom_enabled && tap_geometry_matches_layout(k) && tap_geometry_active_labels(k.tap_geometry) > 0 {
         let gd = word_tap_avg_dist2_geometry(id, word, xs, ys, k.tap_geometry, off.0, off.1)
         if gd.labels > 0 {
-            mut_dist = gd.dist2
             mut_geom_used = true
             mut_labels = gd.labels
             mut_fallback = gd.fallback
@@ -248,14 +255,20 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
             mut_by = gd.bias_y
             mut_sx = gd.scatter_x
             mut_sy = gd.scatter_y
+            // Scatter penalty takes precedence: only a baseline-scatter
+            // per-key estimate may fall back to the legacy aggregate path, so
+            // low variance never bypasses a noisy-label penalty. The fallback
+            // keeps adaptation from becoming stricter than the cold path.
+            if gd.scatter_x == 1.0 && gd.scatter_y == 1.0 && legacy_dist >= 0.0 && legacy_dist < gd.dist2 {
+                mut_dist = legacy_dist
+                mut_envelope = true
+            } else {
+                mut_dist = gd.dist2
+            }
         }
     }
     if !mut_geom_used {
-        mut_dist = if active {
-            word_tap_avg_dist2_bias(id, word, xs, ys, off.0, off.1)
-        } else {
-            raw
-        }
+        mut_dist = legacy_dist
     }
     SpatialGateEval {
         active: active
@@ -268,6 +281,7 @@ pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
         allowed: spatial_gate_allows_distance(mut_dist)
         geometry_enabled: geom_enabled
         geometry_used: mut_geom_used
+        geometry_envelope: mut_envelope
         geometry_labels: mut_labels
         geometry_fallback: mut_fallback
         geometry_samples: mut_geom_samples

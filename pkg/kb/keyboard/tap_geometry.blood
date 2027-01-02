@@ -8,18 +8,16 @@ namespace kb.keyboard
 // bias, unit scatter) so enabling the model with no evidence reproduces the
 // legacy spatial gate and key-cost math exactly. Evidence is bounded by a
 // per-label sample window that halves when full, a clamped bias magnitude, a
-// capped label table and a one-key outlier rejection bound. Bias means shrink
-// toward zero by `n / (n + TAP_GEOM_BIAS_PRIOR_WEIGHT)` so a few samples do
-// not overcorrect, and scatter is a conservative penalty: observed variance
-// above the fixed baseline raises the effective distance of noisy keys, while
-// lower variance never loosens the existing spatial safety threshold.
+// capped label table and a one-key outlier rejection bound. Scatter is a
+// conservative penalty: observed variance above the fixed baseline raises the
+// effective distance of noisy keys, while lower variance never loosens the
+// existing spatial safety threshold.
 
-pub const TAP_GEOM_MIN_SAMPLES: u64 = 16
+pub const TAP_GEOM_MIN_SAMPLES: u64 = 8
 pub const TAP_GEOM_MAX_SAMPLES: u64 = 256
 pub const TAP_GEOM_MAX_LABELS: u64 = 64
 pub const TAP_GEOM_MAX_MAG: f64 = 0.45
 pub const TAP_GEOM_MAX_OBSERVED: f64 = 1.0
-pub const TAP_GEOM_BIAS_PRIOR_WEIGHT: f64 = 8.0
 pub const TAP_GEOM_BASELINE_VAR: f64 = 0.09
 pub const TAP_GEOM_PRIOR_WEIGHT: f64 = 32.0
 pub const TAP_GEOM_MAX_SCATTER: f64 = 2.0
@@ -204,9 +202,8 @@ pub fn tap_key_estimate(s: TapGeometryState, label: str) -> TapKeyGeometryEstima
     let fn_n = n.to_f64()
     let mean_dx = st.sum_dx / fn_n
     let mean_dy = st.sum_dy / fn_n
-    let bias_shrink = fn_n / (fn_n + TAP_GEOM_BIAS_PRIOR_WEIGHT)
-    let bias_x = tap_geom_clamp(mean_dx * bias_shrink, TAP_GEOM_MAX_MAG)
-    let bias_y = tap_geom_clamp(mean_dy * bias_shrink, TAP_GEOM_MAX_MAG)
+    let bias_x = tap_geom_clamp(mean_dx, TAP_GEOM_MAX_MAG)
+    let bias_y = tap_geom_clamp(mean_dy, TAP_GEOM_MAX_MAG)
     let mut_ss_x = st.sum_dx2 - st.sum_dx * st.sum_dx / fn_n
     let mut_ss_y = st.sum_dy2 - st.sum_dy * st.sum_dy / fn_n
     if mut_ss_x < 0.0 {
@@ -413,7 +410,6 @@ pub fn observe_word_tap_geometry(mut k: Keyboard, word: str) -> u64 {
                 kb.logging.uint("samples", sum.total_samples),
                 kb.logging.float("bias_x", sum.bias_x),
                 kb.logging.float("bias_y", sum.bias_y),
-                kb.logging.float("bias_prior", TAP_GEOM_BIAS_PRIOR_WEIGHT),
                 kb.logging.float("scatter_x", sum.scatter_x),
                 kb.logging.float("scatter_y", sum.scatter_y),
                 kb.logging.flag("active", sum.active_labels > 0),
@@ -446,6 +442,9 @@ pub fn log_tap_geometry_apply(mut k: Keyboard, typed: str, gate: SpatialGateEval
     if blocked {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_geometry_apply.blocked")
     }
+    if gate.geometry_envelope {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.tap_geometry_apply.envelope")
+    }
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -458,7 +457,6 @@ pub fn log_tap_geometry_apply(mut k: Keyboard, typed: str, gate: SpatialGateEval
         kb.logging.uint("samples", gate.geometry_samples),
         kb.logging.float("bias_x", gate.geometry_bias_x),
         kb.logging.float("bias_y", gate.geometry_bias_y),
-        kb.logging.float("bias_prior", TAP_GEOM_BIAS_PRIOR_WEIGHT),
         kb.logging.float("scatter_x", gate.geometry_scatter_x),
         kb.logging.float("scatter_y", gate.geometry_scatter_y),
         kb.logging.float("threshold", SPATIAL_GATE_MAX_AVG_DIST2),
@@ -466,6 +464,7 @@ pub fn log_tap_geometry_apply(mut k: Keyboard, typed: str, gate: SpatialGateEval
         kb.logging.float("dist2", gate.dist2),
         kb.logging.flag("raw_allowed", gate.raw_allowed),
         kb.logging.flag("allowed", gate.allowed),
+        kb.logging.flag("envelope", gate.geometry_envelope),
         kb.logging.flag("saved", saved),
         kb.logging.flag("blocked", blocked),
         kb.logging.text("lang", k.lang.code()),
@@ -495,7 +494,6 @@ pub fn log_tap_geometry_cost_apply(mut k: Keyboard, adapted: bool, summary: TapG
         kb.logging.uint("samples", summary.total_samples),
         kb.logging.float("bias_x", summary.bias_x),
         kb.logging.float("bias_y", summary.bias_y),
-        kb.logging.float("bias_prior", TAP_GEOM_BIAS_PRIOR_WEIGHT),
         kb.logging.float("scatter_x", summary.scatter_x),
         kb.logging.float("scatter_y", summary.scatter_y),
         kb.logging.float("max_bias", summary.max_bias),
