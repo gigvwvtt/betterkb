@@ -76,6 +76,10 @@ BENCH_SCENARIOS = [
     "dictionary_fuzzy_full",
     "dictionary_load_ru",
     "dictionary_load_en",
+    "dictionary_text_load_ru",
+    "dictionary_text_load_en",
+    "dictionary_lookup_text_ru",
+    "dictionary_lookup_text_en",
     "layout_render",
     "state_serialize",
 ]
@@ -89,6 +93,10 @@ OPTIONAL_BENCH_SCENARIOS = {
     "q6_load_en",
     "q6_score_merge",
     "gen_ngrams_slice",
+    "dictionary_text_load_ru",
+    "dictionary_text_load_en",
+    "dictionary_lookup_text_ru",
+    "dictionary_lookup_text_en",
 }
 
 
