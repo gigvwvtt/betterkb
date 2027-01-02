@@ -397,7 +397,7 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
 
 - The format hard cap is 64 MiB per file. The documented target for a full
   language pack is 2 to 6 MB before external compression. The committed RU
-  (BKLM v2) and EN (BKLM v1) models are 6,047,208 and 4,459,791 bytes; see
+  and EN models are BKLM v3 at 6,077,979 and 3,562,359 bytes; see
   [q6-public-data.md](q6-public-data.md) for hashes and counts.
 - In-memory storage is the validated BKLM source image plus compact index
   metadata: restart offsets, width-aware bigram contexts and row offsets,

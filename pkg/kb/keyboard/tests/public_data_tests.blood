@@ -75,9 +75,11 @@ test "public q6 models retain source image with compact indexes and bounded allo
         assert ru.id_width_bytes() == 16u64
         assert ru.cost_width_bytes() == 8u64
         assert ru.vocab_restarts() > 0u64
+        assert ru.model.classes.present
         let rmem = ru.memory_bytes()
         assert rmem.total_bytes > 0u64 && rmem.total_bytes < 7000000u64
         assert rmem.source_bytes > 6000000u64 && rmem.source_bytes < 6100000u64
+        assert rmem.class_bytes > 0u64
         assert rmem.vocabulary_bytes < 30000u64
         assert rmem.unigram_bytes < 1000u64
         assert rmem.bigram_bytes < 400000u64
@@ -103,14 +105,16 @@ test "public q6 models retain source image with compact indexes and bounded allo
         assert et.block_prev_w1.narrow.len() == et.block_offs.len()
         assert et.block_prev_w2.narrow.len() == et.block_offs.len()
         assert en.id_width_bytes() == 16u64
-        assert en.cost_width_bytes() == 16u64
+        assert en.cost_width_bytes() == 8u64
         assert en.vocab_restarts() > 0u64
+        assert en.model.classes.present
         let emem = en.memory_bytes()
-        assert emem.total_bytes > 0u64 && emem.total_bytes < 5500000u64
-        assert emem.source_bytes > 4400000u64 && emem.source_bytes < 4500000u64
+        assert emem.total_bytes > 0u64 && emem.total_bytes < 5000000u64
+        assert emem.source_bytes > 3500000u64 && emem.source_bytes < 3600000u64
+        assert emem.class_bytes > 0u64
         assert emem.vocabulary_bytes < 30000u64
-        assert emem.unigram_bytes < 300000u64
-        assert emem.bigram_bytes < 500000u64
+        assert emem.unigram_bytes < 1000u64
+        assert emem.bigram_bytes < 400000u64
         assert emem.trigram_bytes < 500000u64
     }
 }
