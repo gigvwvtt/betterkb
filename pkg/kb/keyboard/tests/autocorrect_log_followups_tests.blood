@@ -194,6 +194,37 @@ test "logged follow-up иы uses next-word context only when supported" {
     }
 }
 
+test "tier2 zero-hit search preserves prior keep reason and debug pre-tier2 attribution" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
+        k.editor.set_text("вееромвеера")
+        let changed = kb.keyboard.commit_current_word(mut k)
+        assert !changed
+        assert k.editor.text == "вееромвеера"
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=availability")
+        assert log.contains("pre_tier2_reason=\"phrase_guard\"")
+        assert log.contains("pre_tier2_gate=\"fuzzy\"")
+        assert log.contains("pre_tier2_word=\"")
+        assert log.contains("pre_tier2_count=")
+        assert log.contains("tier2_hits=0")
+        assert log.contains("typed=\"вееромвеера\"")
+        assert log.contains("gate=\"phrase_guard\"")
+        let off = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut off, .Ru)
+        kb.keyboard.set_incognito(mut off, true)
+        off.editor.set_text("вееромвеера")
+        assert !kb.keyboard.commit_current_word(mut off)
+        assert off.log.pending() == 0
+        assert off.log.metrics_snapshot().is_empty()
+    }
+}
+
 test "autocorrect follow-up branches stay silent when debug logging is off" {
     provide { std.sys.Host } {
         let k = kb.keyboard.load("data/public", lf_settings())?

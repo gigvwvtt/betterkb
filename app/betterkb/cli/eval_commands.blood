@@ -419,6 +419,8 @@ fn eval_external_usage() -> str {
     s.push("  --typo-fixture PATH      RuSpellGold word pairs fixture\n")
     s.push("  --ru-fixture PATH        Tatoeba Russian held-out sample fixture\n")
     s.push("  --en-fixture PATH        Tatoeba English held-out sample fixture\n")
+    s.push("  --neg-ru-fixture PATH    protected Russian negatives fixture\n")
+    s.push("  --neg-en-fixture PATH    protected English negatives fixture\n")
     s.push("  --model-ru PATH          RU BKLM model (default <data-dir>/q6/q6_ru.bin)\n")
     s.push("  --model-en PATH          EN BKLM model (default <data-dir>/q6/q6_en.bin)\n")
     s.push("  --limit N                suggestion/rank limit (default ${kb.eval.EXT_DEFAULT_LIMIT})\n")
@@ -442,6 +444,8 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let typo_path = kb.eval.EXT_TYPO_FIXTURE
     let ru_fixture_path = kb.eval.EXT_TATOEBA_RU_FIXTURE
     let en_fixture_path = kb.eval.EXT_TATOEBA_EN_FIXTURE
+    let neg_ru_path = kb.eval.EXT_NEG_RU_FIXTURE
+    let neg_en_path = kb.eval.EXT_NEG_EN_FIXTURE
     let model_ru = ""
     let model_en = ""
     let limit = kb.eval.EXT_DEFAULT_LIMIT
@@ -468,6 +472,12 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
             i += 2
         } else if flag == "--en-fixture" {
             en_fixture_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--neg-ru-fixture" {
+            neg_ru_path = args[i + 1].clone()
+            i += 2
+        } else if flag == "--neg-en-fixture" {
+            neg_en_path = args[i + 1].clone()
             i += 2
         } else if flag == "--model-ru" {
             model_ru = args[i + 1].clone()
@@ -562,6 +572,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
 
         let pst = kb.settings.defaults()
         pst.language = lang.clone()
+        let _ = pst.set_bool("autoCapsBox", false)
         let pk = try {
             kb.keyboard.load_lazy(data_dir.clone(), pst)?
         } catch {
@@ -592,6 +603,43 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         }
         let pipeline_report = kb.eval.evaluate_ext_pipeline(mut pk, fixture.clone(), max_targets)
         out(kb.eval.ext_nextword_pipeline_line(fixture_path.clone(), lang.clone(), fixture.clone(), pipeline_report, max_targets))?
+
+        let ctx_fixture = kb.eval.ext_build_context_fixture(lang.clone(), fixture.rows.clone())
+        let ctx_report = kb.eval.evaluate_ext_context(mut pk, lang.clone(), ctx_fixture)
+        out(kb.eval.ext_context_report_lines(lang.clone(), ctx_report))?
+
+        let neg_path = if lang == "ru" { neg_ru_path.clone() } else { neg_en_path.clone() }
+        let neg_loaded = try {
+            kb.eval.load_ext_negative_fixture(neg_path.clone())?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("eval external: cannot read negatives fixture lang=${lang} path=${neg_path}")
+                return 1
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("eval external: malformed negatives fixture lang=${lang} path=${neg_path}")
+                return 1
+            }
+        }
+        let existing_negatives: Vec<kb.eval.EvalCase> = []
+        for c in kb.eval.logged_autocorrect_cases() {
+            if c.kind == .Negative {
+                existing_negatives.push(c.clone())
+            }
+        }
+        for c in kb.eval.curated_cases() {
+            if c.kind == .Negative {
+                existing_negatives.push(c.clone())
+            }
+        }
+        for c in kb.eval.phrase_cases() {
+            if c.kind == .Negative {
+                existing_negatives.push(c.clone())
+            }
+        }
+        let neg_report = kb.eval.evaluate_ext_negatives(mut pk, lang.clone(), neg_loaded.0, existing_negatives)
+        let existing_rows = neg_report.existing_rows
+        out(kb.eval.ext_negative_report_lines(lang.clone(), neg_report, neg_loaded.3, neg_loaded.2, existing_rows))?
     }
     0
 }

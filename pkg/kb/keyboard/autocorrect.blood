@@ -39,8 +39,9 @@ fn better_correction(cand: CandidateWord, conf: f64, best: CandidateWord, best_c
     cand.word < best.word
 }
 
-fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec<CorrectCandidate>, known: bool, log_on: bool, context_before: str, mode: PickMode) -> PickResult {
+fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates: Vec<CorrectCandidate>, known: bool, log_on: bool, context_before: str, mode: PickMode, source: str) -> PickResult {
     let prefer_proximity = mode == .Proximity
+    let mut_trace_emitted: u64 = 0
     let best: Option<CandidateWord> = .None
     let best_conf: f64 = -1.0
     let runner: Option<CandidateWord> = .None
@@ -59,6 +60,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         if !word_allowed(k, raw.word) {
             last_reason = .Blocked
             if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "blocked", 0.0)
+                    mut_trace_emitted += 1
+                }
                 last_word = raw_word.clone()
                 last_count = raw.count
                 last_cost = raw.cost
@@ -70,6 +75,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         if guard != .Acceptable {
             last_reason = guard
             if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(guard), 0.0)
+                    mut_trace_emitted += 1
+                }
                 last_word = raw_word.clone()
                 last_count = cand.count
                 last_cost = cand.cost
@@ -81,6 +90,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             prefix_blocked = true
             last_reason = prefix
             if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(prefix), 0.0)
+                    mut_trace_emitted += 1
+                }
                 last_word = raw_word.clone()
                 last_count = cand.count
                 last_cost = cand.cost
@@ -91,6 +104,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         if phrase != .Acceptable {
             last_reason = phrase
             if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", keep_reason_name(phrase), 0.0)
+                    mut_trace_emitted += 1
+                }
                 last_word = raw_word.clone()
                 last_count = cand.count
                 last_cost = cand.cost
@@ -101,6 +118,10 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             last_reason = .KnownMorphKept
             if log_on {
                 log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc.clone(), true)
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0)
+                    mut_trace_emitted += 1
+                }
                 last_word = raw_word.clone()
                 last_count = cand.count
                 last_cost = cand.cost
@@ -115,11 +136,19 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
         if dec.reason != .Acceptable {
             last_reason = dec.reason
             if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(dec.reason), dec.confidence)
+                    mut_trace_emitted += 1
+                }
                 last_word = raw_word.clone()
                 last_count = cand.count
                 last_cost = cand.cost
             }
             continue
+        }
+        if log_on && mut_trace_emitted < 16u64 {
+            log_candidate_trace(mut k, source, raw_word.clone(), "accepted", "accepted", dec.confidence)
+            mut_trace_emitted += 1
         }
         accepted.push(cand.clone())
         match best {
@@ -292,7 +321,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
                 } else {
                     .Acceptable
                 }
-                log_calibration_decision(mut k, typed, top, runner_word, runner_conf, has_runner, final_best is .Some(_), cal_reason)
+                log_calibration_decision(mut k, typed, top, runner_word, runner_conf, has_runner, final_best is .Some(_), cal_reason, source.clone(), best_conf, accepted.len())
             }
             .None => {}
         }
@@ -468,6 +497,10 @@ struct StageTrace {
     tier2_attempted: bool
     tier2_hits: u64
     tier2_gate: str
+    pre_tier2_gate: str
+    pre_tier2_reason: str
+    pre_tier2_word: str
+    pre_tier2_count: u64
 }
 
 fn log_stage_trace(mut k: Keyboard, trace: StageTrace) {
@@ -490,6 +523,10 @@ fn log_stage_trace(mut k: Keyboard, trace: StageTrace) {
         kb.logging.flag("tier2_attempted", trace.tier2_attempted),
         kb.logging.uint("tier2_hits", trace.tier2_hits),
         kb.logging.text("tier2_gate", trace.tier2_gate),
+        kb.logging.text("pre_tier2_gate", trace.pre_tier2_gate),
+        kb.logging.text("pre_tier2_reason", trace.pre_tier2_reason),
+        kb.logging.text("pre_tier2_word", trace.pre_tier2_word),
+        kb.logging.uint("pre_tier2_count", trace.pre_tier2_count),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "availability", fields);
 }
@@ -579,7 +616,22 @@ fn log_split_search(mut k: Keyboard, typed: str, hits: u64, cand: str, accepted:
     }
 }
 
-fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWord, runner_word: str, runner_conf: f64, has_runner: bool, accepted: bool, reason: KeepReason) {
+fn log_candidate_trace(mut k: Keyboard, source: str, cand: str, verdict: str, reason: str, confidence: f64) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    let fields = [
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("source", source),
+        kb.logging.text("cand", cand),
+        kb.logging.text("verdict", verdict),
+        kb.logging.text("reason", reason),
+        kb.logging.float("confidence", confidence),
+    ]
+    let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "candidate_trace", fields);
+}
+
+fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWord, runner_word: str, runner_conf: f64, has_runner: bool, accepted: bool, reason: KeepReason, source: str, top_conf: f64, accepted_count: u64) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -591,6 +643,11 @@ fn log_calibration_decision(mut k: Keyboard, typed: TypedWord, top: CandidateWor
     let gap = if has_runner { f.confidence - runner_conf } else { 0.0 }
     let fields = [
         kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("source", source),
+        kb.logging.uint("accepted_count", accepted_count),
+        kb.logging.float("top_score", top_conf),
+        kb.logging.flag("runner_present", has_runner),
+        kb.logging.float("runner_score", runner_conf),
         kb.logging.text("typed", typed.lc.clone()),
         kb.logging.flag("known", typed.known),
         kb.logging.uint("len", typed.len),
@@ -677,7 +734,7 @@ fn commit_known_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str, 
     }
     let candidates = autocorrect_known_candidates(mut k, lc, 8)
     let log_on = kb.logging.Log.wants(k.log, .Debug)
-    let picked = pick_correction(mut k, typed, lc, candidates, true, log_on, context_before, .Confidence)
+    let picked = pick_correction(mut k, typed, lc, candidates, true, log_on, context_before, .Confidence, "known_rare")
     match picked.best {
         .Some(best) => {
             log_autocorrect(mut k, word, true, typed.count, maxd, best.word, best.count, best.cost, true, "known_rare", "commit", "known_rare")
@@ -728,7 +785,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let typed = typed_word(k, lc)
     let tier1 = autocorrect_tier1(mut k, lc)
     let tier1_hits = tier1.len()
-    let p1 = pick_correction(mut k, typed, lc, tier1, false, log_on, context_before, .Confidence)
+    let p1 = pick_correction(mut k, typed, lc, tier1, false, log_on, context_before, .Confidence, "tier1")
     let mut_best: Option<CandidateWord> = p1.best
     let mut_reason = p1.last_reason
     let mut_word = p1.last_word
@@ -752,6 +809,10 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let tier2_attempted = false
     let tier2_hits: u64 = 0
     let tier2_gate = ""
+    let pre_tier2_gate = ""
+    let pre_tier2_reason = ""
+    let pre_tier2_word = ""
+    let pre_tier2_count: u64 = 0
     let shallow_word = match mut_best {
         .Some(b) => b.word.clone(),
         .None => "",
@@ -766,7 +827,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         if deep_enabled {
             let deep = autocorrect_tier1_deep(mut k, lc)
             deep_hits = deep.len()
-            let pd = pick_correction(mut k, typed, lc, deep, false, log_on, context_before, .Proximity)
+            let pd = pick_correction(mut k, typed, lc, deep, false, log_on, context_before, .Proximity, "deep")
             deep_gate = keep_reason_name(pd.last_reason)
             let deep_accepted = pd.best is .Some(_)
             if deep_accepted {
@@ -793,7 +854,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         split_attempted = true
         let splits = autocorrect_split_candidates(k, lc)
         split_hits = splits.len()
-        let ps = pick_correction(mut k, typed, lc, splits, false, log_on, context_before, .Confidence)
+        let ps = pick_correction(mut k, typed, lc, splits, false, log_on, context_before, .Confidence, "split")
         split_gate = keep_reason_name(ps.last_reason)
         let split_accepted = ps.best is .Some(_)
         let split_last_word = ps.last_word.clone()
@@ -836,7 +897,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         neighbor_attempted = true
         let neighbors = autocorrect_neighbor_candidates(mut k, lc)
         neighbor_hits = neighbors.len()
-        let pn = pick_correction(mut k, typed, lc, neighbors, false, log_on, context_before, .Confidence)
+        let pn = pick_correction(mut k, typed, lc, neighbors, false, log_on, context_before, .Confidence, "neighbor")
         neighbor_gate = keep_reason_name(pn.last_reason)
         let neighbor_accepted = pn.best is .Some(_)
         let neighbor_last_word = pn.last_word.clone()
@@ -877,22 +938,48 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     }
     if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         tier2_attempted = true
+        let pre_gate = mut_gate.clone()
+        let pre_reason_enum = mut_reason
+        let pre_reason = keep_reason_name(mut_reason)
+        let pre_word = mut_word.clone()
+        let pre_count = mut_count
+        let pre_cost = mut_cost
+        let pre_accepted = mut_accepted.clone()
+        let pre_context_resolved = mut_context_resolved
         let tier2 = autocorrect_tier2(mut k, lc)
         tier2_hits = tier2.len()
-        let p2 = pick_correction(mut k, typed, lc, tier2, false, log_on, context_before, .Confidence)
+        let p2 = pick_correction(mut k, typed, lc, tier2, false, log_on, context_before, .Confidence, "tier2")
         tier2_gate = keep_reason_name(p2.last_reason)
-        mut_best = p2.best
-        mut_reason = p2.last_reason
-        mut_word = p2.last_word
-        mut_count = p2.last_count
-        mut_cost = p2.last_cost
-        mut_accepted = p2.accepted
-        mut_context_resolved = p2.context_resolved
+        if tier2_hits > 0 {
+            mut_best = p2.best
+            mut_reason = p2.last_reason
+            mut_word = p2.last_word
+            mut_count = p2.last_count
+            mut_cost = p2.last_cost
+            mut_accepted = p2.accepted
+            mut_context_resolved = p2.context_resolved
+        } else {
+            mut_reason = pre_reason_enum
+            mut_word = pre_word.clone()
+            mut_count = pre_count
+            mut_cost = pre_cost
+            mut_accepted = pre_accepted
+            mut_context_resolved = pre_context_resolved
+        }
+        pre_tier2_gate = pre_gate
+        pre_tier2_reason = pre_reason
+        pre_tier2_word = pre_word
+        pre_tier2_count = pre_count
         mut_maxd = 3
         if mut_best is .Some(_) {
             mut_gate = "fuzzy"
             mut_stage = "tier2"
         }
+    } else {
+        pre_tier2_gate = mut_gate.clone()
+        pre_tier2_reason = keep_reason_name(mut_reason)
+        pre_tier2_word = mut_word.clone()
+        pre_tier2_count = mut_count
     }
     log_stage_trace(mut k, StageTrace {
         tier1_hits: tier1_hits
@@ -909,6 +996,10 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         tier2_attempted: tier2_attempted
         tier2_hits: tier2_hits
         tier2_gate: tier2_gate
+        pre_tier2_gate: pre_tier2_gate
+        pre_tier2_reason: pre_tier2_reason
+        pre_tier2_word: pre_tier2_word
+        pre_tier2_count: pre_tier2_count
     })
     match mut_best {
         .Some(best) => {

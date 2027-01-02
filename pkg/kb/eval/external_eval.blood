@@ -11,6 +11,13 @@ pub const EXT_FIXTURE_DIR: str = "pkg/kb/eval/fixtures/external"
 pub const EXT_TYPO_FIXTURE: str = "pkg/kb/eval/fixtures/external/ru_spelling.tsv"
 pub const EXT_TATOEBA_RU_FIXTURE: str = "pkg/kb/eval/fixtures/external/tatoeba_ru_heldout.tsv"
 pub const EXT_TATOEBA_EN_FIXTURE: str = "pkg/kb/eval/fixtures/external/tatoeba_en_heldout.tsv"
+pub const EXT_NEG_RU_FIXTURE: str = "pkg/kb/eval/fixtures/external/protected_negatives_ru.tsv"
+pub const EXT_NEG_EN_FIXTURE: str = "pkg/kb/eval/fixtures/external/protected_negatives_en.tsv"
+pub const EXT_SPLIT_SALT: str = "betterkb-eval-split-v1"
+pub const EXT_SPLIT_DEV_MAX: u64 = 60
+pub const EXT_SPLIT_VAL_MAX: u64 = 80
+pub const EXT_CONTEXT_MAX_SENTENCES: u64 = 40
+pub const EXT_CONTEXT_GENERATOR_VERSION: str = "betterkb-context-typo-v1"
 pub const EXT_BOOTSTRAP_SEED: u64 = 20270102
 pub const EXT_BOOTSTRAP_REPLICATES: u64 = 1000
 pub const EXT_DEFAULT_LIMIT: u64 = 10
@@ -66,6 +73,7 @@ pub struct ExtNextWordFixture {
 pub struct ExtTypoResult {
     pub domain: str,
     pub kind: str,
+    pub split: str,
     pub lang: str,
     pub exact: u64,
     pub folded: u64,
@@ -89,6 +97,8 @@ pub struct ExtTypoGroup {
     pub total: u64,
     pub corrected: u64,
     pub folded_ok: u64,
+    pub folded_equiv: u64,
+    pub exact_yo: u64,
     pub kept: u64,
     pub wrong: u64,
     pub corrected_ci: ExtRateCi,
@@ -116,9 +126,110 @@ pub struct ExtMorphGuardAttr {
     pub suffix_match: bool
 }
 
+pub struct ExtWinnerTraceCount {
+    pub lang: str
+    pub group: str
+    pub probe: str
+    pub bucket: str
+    pub stage: str
+    pub reason: str
+    pub final_gate: str
+    pub count: u64,
+}
+
+pub struct ExtNegativeCase {
+    pub lang: str
+    pub category: str
+    pub word: str
+}
+
+pub struct ExtNegativeResult {
+    pub lang: str
+    pub category: str
+    pub split: str
+    pub kept: u64
+    pub false_correction: u64
+}
+
+pub struct ExtNegativeCount {
+    pub lang: str
+    pub group: str
+    pub split: str
+    pub category: str
+    pub rows: u64
+    pub kept: u64
+    pub false_corrections: u64
+    pub rate: f64
+    pub ci_low: f64
+    pub ci_high: f64
+    pub rule_of_three_upper: f64
+}
+
+pub struct ExtNegativeReport {
+    pub rows: Vec<ExtNegativeCount>
+    pub total_rows: u64
+    pub kept: u64
+    pub false_corrections: u64
+    pub existing_rows: u64
+    pub sha256: str
+    pub bytes: u64
+}
+
+pub struct ExtContextCase {
+    pub lang: str
+    pub sent_id: str
+    pub words: Vec<str>
+    pub tok_index: u64
+    pub typed_token: str
+    pub expected_token: str
+    pub family: str
+    pub negative: bool
+}
+
+pub struct ExtContextFixture {
+    pub cases: Vec<ExtContextCase>
+    pub sentences: u64
+    pub typo_cases: u64
+    pub untouched_cases: u64
+    pub sha256: str
+}
+
+pub struct ExtContextResult {
+    pub lang: str
+    pub family: str
+    pub negative: bool
+    pub folded_correct: u64
+    pub exact: u64
+    pub kept: u64
+    pub wrong: u64
+    pub untouched_changed: u64
+}
+
+pub struct ExtContextCount {
+    pub lang: str
+    pub family: str
+    pub cases: u64
+    pub folded_correct: u64
+    pub exact: u64
+    pub kept: u64
+    pub wrong: u64
+    pub untouched_changed: u64
+}
+
+pub struct ExtContextReport {
+    pub counts: Vec<ExtContextCount>
+    pub total_cases: u64
+    pub typo_cases: u64
+    pub untouched_cases: u64
+    pub untouched_changed: u64
+    pub sentences: u64
+    pub sha256: str
+}
+
 pub struct ExtKeptAttr {
     pub domain: str
     pub kind: str
+    pub split: str
     pub gate: str
     pub stages: Vec<ExtStageAttr>
     pub probe: Option<kb.keyboard.AutocorrectTargetProbe>
@@ -127,6 +238,12 @@ pub struct ExtKeptAttr {
     pub runtime_split_attempted: bool
     pub runtime_neighbor_attempted: bool
     pub runtime_tier2_attempted: bool
+    pub trace_target_in_pool: bool
+    pub trace_stage: str
+    pub trace_verdict: str
+    pub trace_reason: str
+    pub trace_any_accepted: bool
+    pub trace_winner_is_target: bool
     pub lang: str
     pub typed_len: u64
     pub edit: u64
@@ -334,6 +451,7 @@ pub struct ExtTypoReport {
     pub morph_guard_counts: Vec<ExtMorphGuardCount>,
     pub coverage_counts: Vec<ExtCoverageCount>,
     pub absent_source_counts: Vec<ExtAbsentSourceCount>,
+    pub winner_trace_counts: Vec<ExtWinnerTraceCount>,
 }
 
 @derive(Copy)
@@ -447,6 +565,30 @@ pub fn ext_fold_yo(s: str) -> str {
         }
     }
     out
+}
+
+pub fn ext_case_split(domain: str, kind: str, typed: str, expected: str) -> str {
+    let key = "${domain}\t${kind}\t${typed}\t${expected}"
+    let bucket = kb.context_lm.sentence_hash(key, EXT_SPLIT_SALT) % 100u64
+    if bucket < EXT_SPLIT_DEV_MAX {
+        "dev"
+    } else if bucket < EXT_SPLIT_VAL_MAX {
+        "val"
+    } else {
+        "test"
+    }
+}
+
+pub fn ext_word_split(lang: str, category: str, word: str) -> str {
+    let key = "${lang}\t${category}\t${word}"
+    let bucket = kb.context_lm.sentence_hash(key, EXT_SPLIT_SALT) % 100u64
+    if bucket < EXT_SPLIT_DEV_MAX {
+        "dev"
+    } else if bucket < EXT_SPLIT_VAL_MAX {
+        "val"
+    } else {
+        "test"
+    }
 }
 
 pub fn parse_ext_typo_text(text: str) -> (Vec<ExtTypoCase>, ExtParseStats) {
@@ -798,7 +940,7 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
     let attrs: Vec<ExtKeptAttr> = []
     let coverage: Vec<ExtCoverageSample> = []
     if capture {
-        kb.keyboard.enable_log(mut k, .Debug, 64)
+        kb.keyboard.enable_log(mut k, .Debug, 256)
     }
     for c in cases {
         reset_for_sweep(mut k)
@@ -879,6 +1021,12 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
             let tier2_attempted = false
             let tier2_hits: u64 = 0
             let tier2_gate = ""
+            let trace_target_in_pool = false
+            let trace_stage = "none"
+            let trace_verdict = "none"
+            let trace_reason = "none"
+            let trace_any_accepted = false
+            let trace_winner_is_target = false
             for line in lines {
                 let fields = kb.log_analysis.parse_fields(line.clone())
                 let src = kb.log_analysis.fstr(fields.clone(), "src")
@@ -893,6 +1041,25 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     if !s.is_empty() {
                         stage = s
                     }
+                } else if src == "autocorrect" && ev == "candidate_trace" {
+                    let tv = kb.log_analysis.fstr(fields.clone(), "verdict")
+                    let candidate = kb.log_analysis.fstr(fields.clone(), "cand")
+                    let candidate_lc = kb.text.lower(candidate.clone())
+                    let source = kb.log_analysis.fstr(fields.clone(), "source")
+                    let reason = kb.log_analysis.fstr(fields.clone(), "reason")
+                    if tv == "accepted" {
+                        trace_any_accepted = true
+                    }
+                    if !candidate_lc.is_empty() && candidate_lc == expected_lc && !trace_target_in_pool {
+                        trace_target_in_pool = true
+                        trace_stage = if source.is_empty() { "unknown" } else { source }
+                        trace_verdict = if tv.is_empty() { "unknown" } else { tv }
+                        trace_reason = if reason.is_empty() { "unknown" } else { reason }
+                    }
+                } else if src == "autocorrect" && ev == "calibration" {
+                    let winner = kb.log_analysis.fstr(fields.clone(), "cand")
+                    let winner_lc = kb.text.lower(winner.clone())
+                    trace_winner_is_target = !winner_lc.is_empty() && winner_lc == expected_lc
                 } else if src == "autocorrect" && ev == "morph_guard" {
                     morph_point = kb.log_analysis.fstr(fields.clone(), "point")
                     morph_reason = kb.log_analysis.fstr(fields.clone(), "reason")
@@ -1021,6 +1188,7 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                 attrs.push(ExtKeptAttr {
                     domain: c.domain.clone()
                     kind: c.kind.clone()
+                    split: ext_case_split(c.domain.clone(), c.kind.clone(), c.typed.clone(), c.expected.clone())
                     gate: gate_label
                     stages: stages
                     probe: probe
@@ -1029,6 +1197,12 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
                     runtime_split_attempted: split_attempted
                     runtime_neighbor_attempted: neighbor_attempted
                     runtime_tier2_attempted: tier2_attempted
+                    trace_target_in_pool: trace_target_in_pool
+                    trace_stage: trace_stage
+                    trace_verdict: trace_verdict
+                    trace_reason: trace_reason
+                    trace_any_accepted: trace_any_accepted
+                    trace_winner_is_target: trace_winner_is_target
                     lang: k.lang.code()
                     typed_len: mut_typed_len
                     edit: mut_edit
@@ -1054,6 +1228,7 @@ pub fn evaluate_ext_typo_cases_attributed(mut k: kb.keyboard.Keyboard, cases: Ve
         out.push(ExtTypoResult {
             domain: c.domain.clone(),
             kind: c.kind.clone(),
+            split: ext_case_split(c.domain.clone(), c.kind.clone(), c.typed.clone(), c.expected.clone()),
             lang: k.lang.code(),
             exact: exact,
             folded: folded,
@@ -1114,20 +1289,27 @@ fn ext_bootstrap_typo_ci(rows: Vec<ExtTypoResult>) -> (ExtRateCi, ExtRateCi) {
 fn ext_typo_group(label: str, rows: Vec<ExtTypoResult>) -> ExtTypoGroup {
     let corrected: u64 = 0
     let folded_ok: u64 = 0
+    let exact_yo: u64 = 0
     let kept: u64 = 0
     let wrong: u64 = 0
     for row in rows.clone() {
         corrected += row.exact
         folded_ok += row.folded
+        if row.exact == 1u64 && row.target_has_yo {
+            exact_yo += 1
+        }
         kept += row.kept
         wrong += row.wrong
     }
+    let folded_equiv = if folded_ok >= corrected { folded_ok - corrected } else { 0u64 }
     let ci = ext_bootstrap_typo_ci(rows)
     ExtTypoGroup {
         label: label.clone(),
         total: corrected + kept + wrong,
         corrected: corrected,
         folded_ok: folded_ok,
+        folded_equiv: folded_equiv,
+        exact_yo: exact_yo,
         kept: kept,
         wrong: wrong,
         corrected_ci: ci.0,
@@ -1140,7 +1322,9 @@ fn ext_attr_in_group(label: str, attr: ExtKeptAttr) -> bool {
         return true
     }
     let kind_label = "kind:${attr.kind}"
-    label == kind_label
+    let split_label = "split:${attr.split}"
+    let kind_split_label = "${kind_label}:${split_label}"
+    label == kind_label || label == split_label || label == kind_split_label
 }
 
 fn ext_gate_counts_for(label: str, attrs: Vec<ExtKeptAttr>) -> Vec<ExtGateCount> {
@@ -2022,7 +2206,10 @@ fn ext_result_in_group(label: str, r: ExtTypoResult) -> bool {
     if label == "all" {
         return true
     }
-    label == "kind:${r.kind}" || label == "domain:${r.domain}"
+    let kind_label = "kind:${r.kind}"
+    let split_label = "split:${r.split}"
+    let kind_split_label = "${kind_label}:${split_label}"
+    label == kind_label || label == "domain:${r.domain}" || label == split_label || label == kind_split_label
 }
 
 fn ext_partition_zero(lang: str, group: str) -> ExtPartitionCount {
@@ -2133,7 +2320,9 @@ fn ext_build_partition(results: Vec<ExtTypoResult>) -> Vec<ExtPartitionCount> {
     for r in view {
         let kind_group = "kind:${r.kind}"
         let domain_group = "domain:${r.domain}"
-        let groups: Vec<str> = ["all", kind_group.clone(), domain_group.clone()]
+        let split_group = "split:${r.split}"
+        let kind_split_group = "${kind_group}:${split_group}"
+        let groups: Vec<str> = ["all", kind_group.clone(), domain_group.clone(), split_group.clone(), kind_split_group.clone()]
         for group in groups {
             let key = "${r.lang}\t${group}"
             if !keys.contains(key.clone()) {
@@ -2221,7 +2410,7 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
     }
     let domains: Set<str> = Set.new()
     let names: Vec<str> = []
-    for row in results.clone() {
+    for row in results {
         if !domains.contains(row.domain.clone()) {
             let _ = domains.insert(row.domain.clone())
             names.push(row.domain.clone())
@@ -2237,6 +2426,30 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         }
         groups.push(ext_typo_group("domain:${name}", filtered))
     }
+    for nt in ["dev", "val", "test"] {
+        let filtered: Vec<ExtTypoResult> = []
+        for row in results {
+            if row.split == nt {
+                filtered.push(row.clone())
+            }
+        }
+        if filtered.len() > 0 {
+            groups.push(ext_typo_group("split:${nt}", filtered))
+        }
+    }
+    for kind in ["spelling", "yo"] {
+        for nt in ["dev", "val", "test"] {
+            let filtered: Vec<ExtTypoResult> = []
+            for row in results {
+                if row.kind == kind && row.split == nt {
+                    filtered.push(row.clone())
+                }
+            }
+            if filtered.len() > 0 {
+                groups.push(ext_typo_group("kind:${kind}:split:${nt}", filtered))
+            }
+        }
+    }
     ExtTypoReport {
         fixture: fixture.clone(),
         results: results.clone(),
@@ -2251,6 +2464,7 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         morph_guard_counts: [],
         coverage_counts: [],
         absent_source_counts: [],
+        winner_trace_counts: [],
     }
 }
 
@@ -2269,6 +2483,7 @@ pub fn evaluate_ext_typo(mut k: kb.keyboard.Keyboard, fixture: ExtTypoFixture) -
     report.morph_guard_counts = ext_build_morph_guard_attribution(attrs.clone())
     report.absent_source_counts = ext_build_absent_source(coverage.clone())
     report.coverage_counts = ext_build_coverage(coverage)
+    report.winner_trace_counts = ext_build_winner_trace(attrs)
     report
 }
 
@@ -2758,6 +2973,76 @@ fn ext_parse_stats_fields(mut out: str, stats: ExtParseStats) {
     out.push(" skipped_missing_author=${stats.missing_author}")
 }
 
+fn ext_winner_bucket(attr: ExtKeptAttr, p: kb.keyboard.AutocorrectTargetProbe) -> (str, str, str) {
+    let probe_stage = ext_probe_stage_name(p.clone())
+    if !attr.trace_target_in_pool {
+        return ("not_generated_production", probe_stage, p.decision_reason.clone())
+    }
+    if attr.trace_verdict == "guard" {
+        return ("filtered_guard", attr.trace_stage.clone(), attr.trace_reason.clone())
+    }
+    if attr.trace_verdict == "policy" {
+        return ("filtered_policy", attr.trace_stage.clone(), attr.trace_reason.clone())
+    }
+    if attr.trace_verdict == "accepted" {
+        if attr.gate == "rival_margin" {
+            return ("rival_margin", attr.trace_stage.clone(), "rival_margin")
+        }
+        if attr.trace_any_accepted && !attr.trace_winner_is_target && attr.gate != "morphology_guard" && attr.gate != "morph_known_keep" {
+            return ("lost_to_winner", attr.trace_stage.clone(), attr.gate.clone())
+        }
+        return ("final_gate_other", attr.trace_stage.clone(), attr.gate.clone())
+    }
+    ("unexplained", attr.trace_stage.clone(), attr.trace_reason.clone())
+}
+
+fn ext_build_winner_trace(attrs: Vec<ExtKeptAttr>) -> Vec<ExtWinnerTraceCount> {
+    let counts: Map<str, u64> = Map.new()
+    for attr in attrs {
+        if attr.kind != "spelling" {
+            continue
+        }
+        let p = match attr.probe {
+            .Some(v) => v,
+            .None => continue,
+        }
+        if !p.in_dict {
+            continue
+        }
+        let probe_state = if !p.candidate_found {
+            "not_generated"
+        } else if p.decision_reason == "accepted" {
+            "accepted"
+        } else {
+            "blocked"
+        }
+        let b = ext_winner_bucket(attr.clone(), p)
+        let key = "${attr.lang}\t${probe_state}\t${b.0}\t${b.1}\t${b.2}\t${attr.gate}"
+        let old: u64 = counts.lookup(key.clone()) ?? 0
+        counts.insert(key, old + 1)
+    }
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtWinnerTraceCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 6 {
+            continue
+        }
+        rows.push(ExtWinnerTraceCount {
+            lang: parts[0].clone()
+            group: "kind:spelling"
+            probe: parts[1].clone()
+            bucket: parts[2].clone()
+            stage: parts[3].clone()
+            reason: parts[4].clone()
+            final_gate: parts[5].clone()
+            count: counts.lookup(key) ?? 0
+        })
+    }
+    rows
+}
+
 pub fn ext_typo_line(fixture_path: str, bytes: u64, sha256: str, stats: ExtParseStats, group: ExtTypoGroup) -> str {
     let out = "ext_typo_eval lang=ru"
     out.push(" group=${group.label}")
@@ -2774,6 +3059,11 @@ pub fn ext_typo_line(fixture_path: str, bytes: u64, sha256: str, stats: ExtParse
     out.push(" folded_ok_rate=${ext_fixed(ext_rate(group.folded_ok, group.total))}")
     out.push(" folded_ok_rate_ci_low=${ext_fixed(group.folded_ci.low)}")
     out.push(" folded_ok_rate_ci_high=${ext_fixed(group.folded_ci.high)}")
+    out.push(" folded_equiv=${group.folded_equiv}")
+    out.push(" folded_equiv_rate=${ext_fixed(ext_rate(group.folded_equiv, group.total))}")
+    out.push(" exact_yo=${group.exact_yo}")
+    out.push(" exact_yo_rate=${ext_fixed(ext_rate(group.exact_yo, group.total))}")
+    out.push(" exact_yo_informational=true")
     out.push(" kept=${group.kept}")
     out.push(" kept_rate=${ext_fixed(ext_rate(group.kept, group.total))}")
     out.push(" wrong=${group.wrong}")
@@ -2912,6 +3202,10 @@ pub fn ext_typo_absent_source_line(row: ExtAbsentSourceCount) -> str {
     out
 }
 
+pub fn ext_typo_winner_trace_line(row: ExtWinnerTraceCount) -> str {
+    "ext_typo_winner_trace lang=${row.lang} group=${row.group} outcome=kept target=present probe=${row.probe} bucket=${row.bucket} stage=${row.stage} reason=${row.reason} final_gate=${row.final_gate} count=${row.count}\n"
+}
+
 pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let out = ""
     let stats = report.fixture.stats
@@ -2927,6 +3221,7 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let morph_guard_counts = report.morph_guard_counts.clone()
     let coverage_counts = report.coverage_counts.clone()
     let absent_source_counts = report.absent_source_counts.clone()
+    let winner_trace_counts = report.winner_trace_counts.clone()
     for group in report.groups {
         out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
     }
@@ -2959,6 +3254,9 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     }
     for row in absent_source_counts {
         out.push(ext_typo_absent_source_line(row))
+    }
+    for row in winner_trace_counts {
+        out.push(ext_typo_winner_trace_line(row))
     }
     out
 }
@@ -3061,5 +3359,513 @@ pub fn ext_nextword_pipeline_line(fixture_path: str, lang: str, fixture: ExtNext
     out.push(" display_candidates=${m.display_candidates}")
     out.push(" bootstrap_replicates=${EXT_BOOTSTRAP_REPLICATES}")
     out.push(" bootstrap_seed=${EXT_BOOTSTRAP_SEED}\n")
+    out
+}
+
+fn ext_wilson_ci(part: u64, whole: u64) -> ExtRateCi {
+    if whole == 0u64 {
+        return ExtRateCi { low: 0.0, high: 1.0 }
+    }
+    let z = 1.96
+    let n = whole.to_f64()
+    let p = part.to_f64() / n
+    let z2 = z * z
+    let denom = 1.0 + z2 / n
+    let center = (p + z2 / (2.0 * n)) / denom
+    let margin = (z / denom) * std.f64.sqrt(p * (1.0 - p) / n + z2 / (4.0 * n * n))
+    let low = if center - margin < 0.0 { 0.0 } else { center - margin }
+    let high = if center + margin > 1.0 { 1.0 } else { center + margin }
+    ExtRateCi { low: low, high: high }
+}
+
+fn ext_rule_of_three_upper(false_corrections: u64, n: u64, wilson_high: f64) -> f64 {
+    if false_corrections != 0u64 {
+        return wilson_high
+    }
+    if n == 0u64 {
+        return 1.0
+    }
+    let v = 3.0 / n.to_f64()
+    if v > 1.0 { 1.0 } else { v }
+}
+
+fn ext_negative_add(mut counts: Map<str, u64>, group: str, split: str, category: str, kept: u64, false_correction: u64) {
+    let key = "${group}\t${split}\t${category}"
+    let old: u64 = counts.lookup(key.clone()) ?? 0
+    let old_kept = old / 1000000u64
+    let old_false = old % 1000000u64
+    counts.insert(key, (old_kept + kept) * 1000000u64 + old_false + false_correction)
+}
+
+pub fn parse_ext_negative_text(text: str) -> (Vec<ExtNegativeCase>, ExtParseStats) {
+    let out: Vec<ExtNegativeCase> = []
+    let seen: Set<str> = Set.new()
+    let lines: u64 = 0
+    let comments: u64 = 0
+    let blank: u64 = 0
+    let malformed: u64 = 0
+    let duplicates: u64 = 0
+    let conflicts: u64 = 0
+    let rows: u64 = 0
+    for raw in text.lines() {
+        lines += 1
+        let line = raw.trim()
+        if line.is_empty() {
+            blank += 1
+            continue
+        }
+        if line.starts_with("#") {
+            comments += 1
+            continue
+        }
+        let p = line.split("\t")
+        if p.len() != 3u64 {
+            malformed += 1
+            continue
+        }
+        let lang = p[0].trim()
+        let category = p[1].trim()
+        let word = p[2].trim()
+        let ok_lang = lang == "ru" || lang == "en"
+        let mut_ok_word = !word.is_empty() && !ext_has_control(word.clone())
+        for c in word.chars() {
+            let cp: u32 = c
+            if cp <= 32u32 {
+                mut_ok_word = false
+                break
+            }
+        }
+        if !ok_lang || category.is_empty() || !mut_ok_word {
+            malformed += 1
+            continue
+        }
+        let key = "${lang}\t${category}\t${word}"
+        if seen.contains(key.clone()) {
+            duplicates += 1
+            continue
+        }
+        let _ = seen.insert(key)
+        rows += 1
+        out.push(ExtNegativeCase {
+            lang: lang.clone()
+            category: category.clone()
+            word: word.clone()
+        })
+    }
+    (out, ExtParseStats {
+        lines: lines
+        comments: comments
+        blank: blank
+        malformed: malformed
+        duplicates: duplicates
+        conflicts: conflicts
+        missing_author: 0u64
+        rows: rows
+    })
+}
+
+pub fn load_ext_negative_fixture(path: str) -> (Vec<ExtNegativeCase>, ExtParseStats, u64, str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(path.clone())?
+    let parsed = parse_ext_negative_text(text.clone())
+    let bytes = text.len()
+    let sha = ext_sha256_text(text)
+    (parsed.0, parsed.1, bytes, sha)
+}
+
+pub fn evaluate_ext_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, existing: Vec<kb.eval.EvalCase>) -> ExtNegativeReport {
+    let counts: Map<str, u64> = Map.new()
+    let total_rows: u64 = 0
+    let kept_total: u64 = 0
+    let false_total: u64 = 0
+    let existing_rows: u64 = 0
+    let existing_kept: u64 = 0
+    let existing_false: u64 = 0
+    for c in cases.clone() {
+        if c.lang != lang {
+            continue
+        }
+        reset_for_sweep(mut k)
+        k.editor.set_text(c.word.clone())
+        let changed = kb.keyboard.commit_current_word(mut k)
+        let actual = k.editor.text.clone()
+        let kept = if !changed && actual == c.word { 1u64 } else { 0u64 }
+        let false_correction = if kept == 0u64 { 1u64 } else { 0u64 }
+        total_rows += 1
+        kept_total += kept
+        false_total += false_correction
+        let split = ext_word_split(lang, c.category, c.word)
+        ext_negative_add(mut counts, "all", split, "all", kept, false_correction)
+        ext_negative_add(mut counts, "all", "all", "all", kept, false_correction)
+        ext_negative_add(mut counts, "category:${c.category}", split, c.category, kept, false_correction)
+        ext_negative_add(mut counts, "category:${c.category}", "all", c.category, kept, false_correction)
+    }
+    for c in existing {
+        if c.kind != .Negative || c.lang != lang {
+            continue
+        }
+        reset_for_sweep(mut k)
+        k.editor.set_text(c.typed.clone())
+        let changed = kb.keyboard.commit_current_word(mut k)
+        let actual = k.editor.text.clone()
+        let kept = if !changed && actual == c.typed { 1u64 } else { 0u64 }
+        let false_correction = if kept == 0u64 { 1u64 } else { 0u64 }
+        existing_rows += 1
+        existing_kept += kept
+        existing_false += false_correction
+        ext_negative_add(mut counts, "existing", "all", "existing", kept, false_correction)
+    }
+    ext_negative_add(mut counts, "combined", "all", "all", kept_total + existing_kept, false_total + existing_false)
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtNegativeCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 3 {
+            continue
+        }
+        let packed = counts.lookup(key.clone()) ?? 0
+        let kept = packed / 1000000u64
+        let false_corr = packed % 1000000u64
+        let n = kept + false_corr
+        let ci = ext_wilson_ci(false_corr, n)
+        let rule3 = ext_rule_of_three_upper(false_corr, n, ci.high)
+        rows.push(ExtNegativeCount {
+            lang: lang.clone()
+            group: parts[0].clone()
+            split: parts[1].clone()
+            category: parts[2].clone()
+            rows: n
+            kept: kept
+            false_corrections: false_corr
+            rate: ext_rate(false_corr, n)
+            ci_low: ci.low
+            ci_high: ci.high
+            rule_of_three_upper: rule3
+        })
+    }
+    ExtNegativeReport {
+        rows: rows
+        total_rows: total_rows
+        kept: kept_total
+        false_corrections: false_total
+        existing_rows: existing_rows
+        sha256: ""
+        bytes: 0
+    }
+}
+
+pub fn ext_negative_report_lines(lang: str, report: ExtNegativeReport, sha256: str, bytes: u64, existing_rows: u64) -> str {
+    let out = ""
+    let total_rows = report.total_rows
+    let kept_total = report.kept
+    let false_total = report.false_corrections
+    for row in report.rows {
+        out.push("ext_negative_eval lang=${row.lang} group=${row.group} split=${row.split} category=${row.category} rows=${row.rows} kept=${row.kept} false_corrections=${row.false_corrections} rate=${ext_fixed(row.rate)} ci_low=${ext_fixed(row.ci_low)} ci_high=${ext_fixed(row.ci_high)} rule_of_three_upper=${ext_fixed(row.rule_of_three_upper)}\n")
+    }
+    out.push("ext_negative_summary lang=${lang} fixture_sha256=${sha256} bytes=${bytes} rows=${total_rows} kept=${kept_total} false_corrections=${false_total} existing_rows=${existing_rows} combined_rows=${total_rows + existing_rows}\n")
+    out
+}
+
+fn ext_context_words(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let cur = ""
+    for ch in text.chars() {
+        if kb.text.is_letter_cp(ch) {
+            std.text.push_scalar(mut cur, ch)
+        } else if !cur.is_empty() {
+            words.push(cur.clone())
+            cur = ""
+        }
+    }
+    if !cur.is_empty() {
+        words.push(cur)
+    }
+    words
+}
+
+fn ext_alphabet(lang: str) -> str {
+    if lang == "ru" {
+        "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+    } else {
+        "abcdefghijklmnopqrstuvwxyz"
+    }
+}
+
+fn ext_next_letter(lang: str, ch: u32) -> str {
+    let alphabet = ext_alphabet(lang)
+    let list: Vec<u32> = []
+    for c in alphabet.chars() {
+        let cp: u32 = c
+        list.push(cp)
+    }
+    let n = list.len()
+    let i: u64 = 0
+    while i < n {
+        if list[i] == ch {
+            let next = list[(i + 1u64) % n]
+            return std.text.from_scalar(next)
+        }
+        i += 1
+    }
+    std.text.from_scalar(list[0])
+}
+
+fn ext_mutate_token(lang: str, word: str, family: u64) -> str {
+    let letters: Vec<u32> = []
+    for c in word.chars() {
+        let cp: u32 = c
+        letters.push(cp)
+    }
+    let n = letters.len()
+    if n < 4u64 {
+        return word.clone()
+    }
+    let out = ""
+    let i: u64 = 0
+    if family == 0u64 {
+        let pos = n / 2u64
+        while i < n {
+            if i == pos {
+                let nc = ext_next_letter(lang, letters[i])
+                for c in nc.chars() {
+                    std.text.push_scalar(mut out, c)
+                }
+            } else {
+                std.text.push_scalar(mut out, letters[i])
+            }
+            i += 1
+        }
+    } else if family == 1u64 {
+        let pos = n / 2u64
+        while i < n {
+            if i != pos {
+                std.text.push_scalar(mut out, letters[i])
+            }
+            i += 1
+        }
+    } else if family == 2u64 {
+        let pos = if n > 4u64 { n / 2u64 - 1u64 } else { 1u64 }
+        while i < n {
+            if i == pos {
+                std.text.push_scalar(mut out, letters[i + 1u64])
+            } else if i == pos + 1u64 {
+                std.text.push_scalar(mut out, letters[i - 1u64])
+            } else {
+                std.text.push_scalar(mut out, letters[i])
+            }
+            i += 1
+        }
+    } else {
+        let pos1 = n / 2u64
+        while i < n {
+            if i == pos1 || i == 0u64 {
+                let nc = ext_next_letter(lang, letters[i])
+                for c in nc.chars() {
+                    std.text.push_scalar(mut out, c)
+                }
+            } else {
+                std.text.push_scalar(mut out, letters[i])
+            }
+            i += 1
+        }
+    }
+    if out == word {
+        return word.clone()
+    }
+    out
+}
+
+pub fn ext_context_fixture_sha256(cases: Vec<ExtContextCase>) -> str {
+    let payload = ""
+    for c in cases {
+        payload.push("${c.lang}\t${c.sent_id}\t${c.family}\t${c.tok_index}\t${c.typed_token}\t${c.expected_token}\n")
+    }
+    ext_sha256_text(payload)
+}
+
+pub fn ext_build_context_fixture(lang: str, rows: Vec<ExtNextWordRow>) -> ExtContextFixture {
+    let cases: Vec<ExtContextCase> = []
+    let sentences: u64 = 0
+    let typo_cases: u64 = 0
+    let untouched_cases: u64 = 0
+    let families: Vec<str> = ["single_key", "omission", "transposition", "two_edit"]
+    for row in rows {
+        if sentences >= EXT_CONTEXT_MAX_SENTENCES {
+            break
+        }
+        let raw_words = ext_context_words(row.text.clone())
+        let words: Vec<str> = []
+        let eligible: Vec<u64> = []
+        for w in raw_words {
+            let lw = kb.text.lower(w.clone())
+            let idx = words.len()
+            words.push(lw.clone())
+            if kb.text.char_count(lw.clone()) >= 4u64 {
+                eligible.push(idx)
+            }
+        }
+        if eligible.len() < 4u64 || words.len() < 4u64 {
+            continue
+        }
+        sentences += 1
+        let base = kb.context_lm.sentence_hash(row.text.clone(), EXT_CONTEXT_GENERATOR_VERSION) % eligible.len()
+        let fi: u64 = 0
+        while fi < 4u64 {
+            let tok_index = eligible[(base + fi) % eligible.len()]
+            let target = words[tok_index]
+            let mutated = ext_mutate_token(lang, target.clone(), fi)
+            if mutated != target {
+                cases.push(ExtContextCase {
+                    lang: lang.clone()
+                    sent_id: row.id.clone()
+                    words: words.clone()
+                    tok_index: tok_index
+                    typed_token: mutated
+                    expected_token: target.clone()
+                    family: families[fi].clone()
+                    negative: false
+                })
+                typo_cases += 1
+            }
+            cases.push(ExtContextCase {
+                lang: lang.clone()
+                sent_id: row.id.clone()
+                words: words.clone()
+                tok_index: tok_index
+                typed_token: target.clone()
+                expected_token: target.clone()
+                family: "untouched"
+                negative: true
+            })
+            untouched_cases += 1
+            fi += 1
+        }
+    }
+    let sha = ext_context_fixture_sha256(cases.clone())
+    ExtContextFixture {
+        cases: cases
+        sentences: sentences
+        typo_cases: typo_cases
+        untouched_cases: untouched_cases
+        sha256: sha
+    }
+}
+
+fn ext_context_case_text(c: ExtContextCase) -> (str, u64) {
+    let text = ""
+    let wi: u64 = 0
+    while wi < c.tok_index {
+        if wi > 0u64 {
+            text.push(" ")
+        }
+        text.push(c.words[wi])
+        wi += 1
+    }
+    let start = if c.tok_index > 0u64 {
+        text.push(" ")
+        kb.text.char_count(text)
+    } else {
+        0u64
+    }
+    text.push(c.typed_token)
+    (text, start)
+}
+
+pub fn evaluate_ext_context(mut k: kb.keyboard.Keyboard, lang: str, fixture: ExtContextFixture) -> ExtContextReport {
+    let results: Vec<ExtContextResult> = []
+    let counts: Map<str, u64> = Map.new()
+    let total_cases = fixture.cases.len()
+    let typo_cases = fixture.typo_cases
+    let untouched_cases = fixture.untouched_cases
+    let sentences = fixture.sentences
+    let sha = fixture.sha256.clone()
+    let mut_untouched_changed: u64 = 0
+    for c in fixture.cases.clone() {
+        reset_for_sweep(mut k)
+        let built = ext_context_case_text(c)
+        k.editor.set_text(built.0)
+        let _ = kb.keyboard.commit_current_word(mut k)
+        let target_bounds = kb.keyboard.current_word_bounds(k)
+        let actual = if target_bounds.0 < target_bounds.1 {
+            kb.text.lower(kb.text.char_slice(k.editor.text, target_bounds.0, target_bounds.1))
+        } else {
+            c.typed_token.clone()
+        }
+        let expected_lc = kb.text.lower(c.expected_token)
+        let exact = if actual == expected_lc { 1u64 } else { 0u64 }
+        let folded = if ext_fold_yo(actual.clone()) == ext_fold_yo(expected_lc) { 1u64 } else { 0u64 }
+        if c.negative {
+            if actual != c.typed_token {
+                mut_untouched_changed += 1
+            }
+        }
+        let neg_state = ext_bool_text(c.negative)
+        let key = "${c.family}\t${neg_state}"
+        let old: u64 = counts.lookup(key.clone()) ?? 0
+        counts.insert(key, old + 1)
+        results.push(ExtContextResult {
+            lang: lang.clone()
+            family: c.family.clone()
+            negative: c.negative
+            folded_correct: folded
+            exact: exact
+            kept: if actual == c.typed_token { 1u64 } else { 0u64 }
+            wrong: if folded == 0u64 && actual != c.typed_token { 1u64 } else { 0u64 }
+            untouched_changed: if c.negative && actual != c.typed_token { 1u64 } else { 0u64 }
+        })
+    }
+    let keys = counts.keys()
+    keys.sort()
+    let rows: Vec<ExtContextCount> = []
+    for key in keys {
+        let parts = key.split("\t")
+        if parts.len() != 2 {
+            continue
+        }
+        let family = parts[0].clone()
+        let negative = parts[1] == "true"
+        let cases: u64 = 0
+        let folded_correct: u64 = 0
+        let exact: u64 = 0
+        let kept: u64 = 0
+        let wrong: u64 = 0
+        let untouched_changed: u64 = 0
+        for r in results.clone() {
+            if r.family == family && r.negative == negative {
+                cases += 1
+                folded_correct += r.folded_correct
+                exact += r.exact
+                kept += r.kept
+                wrong += r.wrong
+                untouched_changed += r.untouched_changed
+            }
+        }
+        rows.push(ExtContextCount {
+            lang: lang.clone()
+            family: family
+            cases: cases
+            folded_correct: folded_correct
+            exact: exact
+            kept: kept
+            wrong: wrong
+            untouched_changed: untouched_changed
+        })
+    }
+    ExtContextReport {
+        counts: rows
+        total_cases: total_cases
+        typo_cases: typo_cases
+        untouched_cases: untouched_cases
+        untouched_changed: mut_untouched_changed
+        sentences: sentences
+        sha256: sha
+    }
+}
+
+pub fn ext_context_report_lines(lang: str, report: ExtContextReport) -> str {
+    let out = "ext_context_typo_eval lang=${lang} fixture_sha256=${report.sha256} generator=${EXT_CONTEXT_GENERATOR_VERSION} sentences=${report.sentences} cases=${report.total_cases} typo_cases=${report.typo_cases} untouched_cases=${report.untouched_cases} untouched_changed=${report.untouched_changed}\n"
+    for row in report.counts {
+        out.push("ext_context_typo_family lang=${row.lang} family=${row.family} cases=${row.cases} exact=${row.exact} folded_correct=${row.folded_correct} kept=${row.kept} wrong=${row.wrong} untouched_changed=${row.untouched_changed}\n")
+    }
     out
 }
