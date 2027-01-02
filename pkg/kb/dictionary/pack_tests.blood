@@ -818,7 +818,7 @@ fn pack_flipped_copy(src: [u8], at: u64, bit: u64) -> Vec<u8> {
 }
 
 fn pack_assert_checked_roundtrip(bytes: Vec<u8>, ref_d: Dict, version: u64, ids: str, codes: str) {
-    let checked = load_pack_bytes_checked(move bytes, .Ru)
+    let checked = load_pack_bytes_checked(bytes.clone(), .Ru)
     assert checked.status == "loaded" && checked.checksum_ok
     assert checked.version == version
     assert checked.ids_encoding == ids
