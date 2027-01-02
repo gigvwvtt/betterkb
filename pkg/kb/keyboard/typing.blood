@@ -3,6 +3,7 @@ namespace kb.keyboard
 // Key dispatch, text insertion, punctuation and double-space gestures on a Keyboard.
 
 pub fn insert_letter(mut k: Keyboard, c: u32) {
+    let _ = confirm_pending_correction_feedback(mut k)
     let eff = effective_shift(k)
     let cp = if eff == .Off { kb.text.lower_cp(c) } else { kb.text.upper_cp(c) }
     let s = std.text.from_scalar(cp)
@@ -41,6 +42,7 @@ pub fn insert_accent(mut k: Keyboard, text: str) {
     if text.is_empty() {
         return
     }
+    let _ = confirm_pending_correction_feedback(mut k)
     clear_word_taps(mut k)
     let eff = effective_shift(k)
     let out = match eff {
@@ -169,6 +171,7 @@ fn trailing_space_start(text: str, cursor: u64) -> u64 {
 }
 
 fn tap_punctuation(mut k: Keyboard, label: str) -> bool {
+    let _ = confirm_pending_correction_feedback(mut k)
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
     let pre_cands = current_word_candidate_snapshot(k)
@@ -351,6 +354,7 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
 }
 
 pub fn space(mut k: Keyboard) -> bool {
+    let _ = confirm_pending_correction_feedback(mut k)
     k.kept_typed = .None
     // The symbol/number panels return to letters after space.
     // NumberPad stays active because it belongs to a numeric input field.
@@ -425,6 +429,7 @@ pub fn insert_text(mut k: Keyboard, s: str) {
     if s.is_empty() {
         return
     }
+    let _ = confirm_pending_correction_feedback(mut k)
     cancel_pending_learn(mut k)
     cancel_pending_ngram_evidence(mut k)
     clear_word_taps(mut k)

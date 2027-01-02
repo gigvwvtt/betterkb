@@ -159,5 +159,10 @@ pub fn remember_user_fixed_from_autocorrect(mut k: Keyboard) -> bool {
         return false
     }
     let source = autocorrect_typed_source(k)
-    remember_user_fixed(mut k, source)
+    let candidate = k.autocorrect_to.clone()
+    let ok = remember_user_fixed(mut k, source.clone())
+    if ok {
+        let _ = record_correction_feedback_negative(mut k, source, candidate, "edit")
+    }
+    ok
 }

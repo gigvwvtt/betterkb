@@ -172,6 +172,7 @@ pub fn history_finish_autocorrect(mut k: Keyboard) {
         return
     }
     stage_ngram_text(mut k, k.editor.text_before_cursor())
+    let allow_feedback = p.learnable && !p.incognito
     let before = match p.suggestions_before.clone() {
         .Some(v) => v,
         .None => snapshot_suggestions(k),
@@ -213,6 +214,9 @@ pub fn history_finish_autocorrect(mut k: Keyboard) {
     }
     k.history.pending = .None
     k.history.latest = .Some(receipt)
+    if allow_feedback {
+        let _ = stage_correction_feedback_pending(mut k, k.autocorrect_from.clone(), k.autocorrect_to.clone())
+    }
     let _ = observe_tuner_signal(mut k, .AcceptedCorrection)
 }
 
@@ -389,6 +393,9 @@ pub fn history_backspace_undo(mut k: Keyboard) -> bool {
     }
     let keep_sep = cursor == r.end && r.sep_end > r.end
     let _ = remember_user_fixed(mut k, r.typed.clone())
+    if r.learnable && !r.incognito {
+        let _ = record_correction_feedback_negative(mut k, r.typed.clone(), r.committed.clone(), "backspace")
+    }
     apply_learned_undo(mut k, r)
     if can_learn(k) {
         let _ = kb.swipe_rank.record_revert(mut k.choices, r.committed)
@@ -415,6 +422,9 @@ pub fn history_undo_commit(mut k: Keyboard) -> bool {
     let was_autocorrect = r.kind == COMMIT_KIND_AUTOCORRECT
     if was_autocorrect {
         let _ = remember_user_fixed(mut k, r.typed.clone())
+        if r.learnable && !r.incognito {
+            let _ = record_correction_feedback_negative(mut k, r.typed.clone(), r.committed.clone(), "undo")
+        }
     }
     apply_learned_undo(mut k, r)
     if r.kind == COMMIT_KIND_SWIPE {
@@ -462,6 +472,9 @@ pub fn history_revert_autocorrect(mut k: Keyboard, set_kept_typed: bool) -> bool
     let old_cursor = k.editor.sel_end
     let sep_len = r.sep_end - r.end
     let _ = remember_user_fixed(mut k, r.typed.clone())
+    if r.learnable && !r.incognito {
+        let _ = record_correction_feedback_negative(mut k, r.typed.clone(), r.committed.clone(), "revert")
+    }
     apply_learned_undo(mut k, r)
     k.editor.replace_range(r.start, r.end, r.typed)
     let new_end = r.start + kb.text.char_count(r.typed)
@@ -571,6 +584,9 @@ pub fn history_redo(mut k: Keyboard) -> bool {
     k.autocorrect_end = r.end
     k.autocorrect_from = r.typed.clone()
     k.autocorrect_to = r.committed.clone()
+    if r.learnable && !r.incognito {
+        let _ = stage_correction_feedback_pending(mut k, r.typed.clone(), r.committed.clone())
+    }
     install_receipt(mut k, r)
     true
 }

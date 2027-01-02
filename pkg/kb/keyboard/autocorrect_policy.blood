@@ -57,6 +57,7 @@ pub enum KeepReason {
     RivalMargin
     UnifiedBelowMargin
     UnifiedRivalMargin
+    FeedbackSuppressed
     KnownValid
     KnownRareKept
     KnownWeakKept
@@ -91,6 +92,7 @@ pub fn keep_reason_name(r: KeepReason) -> str {
         .RivalMargin => "rival_margin"
         .UnifiedBelowMargin => "unified_below_margin"
         .UnifiedRivalMargin => "unified_rival_margin"
+        .FeedbackSuppressed => "feedback_suppressed"
         .KnownValid => "known_valid"
         .KnownRareKept => "known_rare_kept"
         .KnownWeakKept => "known_weak_kept"

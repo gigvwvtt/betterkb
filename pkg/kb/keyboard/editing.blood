@@ -11,6 +11,7 @@ pub fn backspace(mut k: Keyboard) -> bool {
         return true
     }
     let _ = remember_user_fixed_from_autocorrect(mut k)
+    let _ = record_pending_correction_feedback_negative(mut k, "backspace")
     k.swipe = .None
     k.previous_word = .None
     k.kept_typed = .None
@@ -36,6 +37,7 @@ pub fn backspace(mut k: Keyboard) -> bool {
 }
 
 fn prepare_enter(mut k: Keyboard) -> bool {
+    let _ = confirm_pending_correction_feedback(mut k)
     let b = current_word_bounds(k)
     let word_before = if b.0 < b.1 { kb.text.char_slice(k.editor.text, b.0, b.1) } else { "" }
     let attempt = k.allows_words && k.settings.autocorrect && !k.editor.has_selection() && b.0 < b.1
@@ -104,6 +106,7 @@ pub fn undo(mut k: Keyboard) -> bool {
     }
     let ok = k.editor.undo()
     if ok {
+        let _ = record_pending_correction_feedback_negative(mut k, "undo")
         history_invalidate(mut k)
         clear_edit_tracking(mut k)
         cancel_pending_learn(mut k)
@@ -169,6 +172,7 @@ pub fn cursor_move(mut k: Keyboard, action: str) -> bool {
 }
 
 fn reset_text_buffer(mut k: Keyboard, text: str) {
+    cancel_pending_correction_feedback(mut k)
     k.swipe = .None
     k.previous_word = .None
     k.has_autocorrect = false

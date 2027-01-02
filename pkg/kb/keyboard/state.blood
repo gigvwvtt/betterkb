@@ -105,6 +105,7 @@ pub struct Keyboard {
     pub autocorrect_to: str,
     pub kept_typed: Option<KeptTyped>,
     pub user_fixed: UserFixedWords,
+    pub feedback: CorrectionFeedback,
     pub context_fix: Option<ContextFix>,
     pub previous_word: Option<PreviousWord>,
     pub history: CommitHistory,
@@ -253,6 +254,7 @@ pub fn trim_memory(mut k: Keyboard) {
     k.kept_typed = .None
     clear_user_fixed(mut k)
     clear_tap_geometry(mut k, "trim_memory")
+    clear_correction_feedback(mut k)
     k.spatial_cache = .None
     k.proximity_cache = .None
     history_clear(mut k)
@@ -321,6 +323,7 @@ pub fn set_language(mut k: Keyboard, lang: kb.lang.Lang) {
     let old = k.lang
     k.lang = lang
     k.shift = .Off
+    clear_correction_feedback(mut k)
     clear_edit_tracking(mut k)
     history_clear(mut k)
     if old != lang {
@@ -397,6 +400,7 @@ pub fn set_incognito(mut k: Keyboard, on: bool) {
         k.incognito = on
         k.pending_learn = .None
         clear_user_fixed(mut k)
+        clear_correction_feedback(mut k)
         history_clear(mut k)
         if on {
             kb.keyboard.clear_tuner_window(mut k)

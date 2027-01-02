@@ -49,6 +49,7 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
     let best_conf: f64 = -1.0
     let runner: Option<CandidateWord> = .None
     let runner_conf: f64 = -1.0
+    let mut_fb_logged: u64 = 0
     let last_reason = KeepReason.NoCandidate
     let last_word = ""
     let last_count: u64 = 0
@@ -149,32 +150,55 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             }
             continue
         }
+        let fb = feedback_lookup(k, typed_lc.clone(), cand.lc.clone())
+        if fb.suppressed {
+            last_reason = .FeedbackSuppressed
+            if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source.clone(), raw_word.clone(), "policy", keep_reason_name(.FeedbackSuppressed), fb.adjustment)
+                    mut_trace_emitted += 1
+                }
+                if mut_fb_logged < 8u64 {
+                    log_feedback_read(mut k, source.clone(), typed_lc.clone(), cand.lc.clone(), fb)
+                    mut_fb_logged += 1
+                }
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
+        let confidence = dec.confidence + fb.adjustment
+        if log_on && fb.matched && mut_fb_logged < 8u64 {
+            log_feedback_read(mut k, source.clone(), typed_lc.clone(), cand.lc.clone(), fb)
+            mut_fb_logged += 1
+        }
         if log_on && mut_trace_emitted < 16u64 {
-            log_candidate_trace(mut k, source, raw_word.clone(), "accepted", "accepted", dec.confidence)
+            log_candidate_trace(mut k, source.clone(), raw_word.clone(), "accepted", "accepted", confidence)
             mut_trace_emitted += 1
         }
         accepted.push(cand.clone())
         match best {
             .Some(prev) => {
-                if better_correction(cand, dec.confidence, prev, best_conf, prefer_proximity) {
+                if better_correction(cand, confidence, prev, best_conf, prefer_proximity) {
                     runner = .Some(prev.clone())
                     runner_conf = best_conf
                     best = .Some(cand)
-                    best_conf = dec.confidence
+                    best_conf = confidence
                 } else {
                     let replace_runner = match runner {
-                        .Some(prev2) => better_correction(cand, dec.confidence, prev2, runner_conf, prefer_proximity),
+                        .Some(prev2) => better_correction(cand, confidence, prev2, runner_conf, prefer_proximity),
                         .None => true,
                     }
                     if replace_runner {
                         runner = .Some(cand)
-                        runner_conf = dec.confidence
+                        runner_conf = confidence
                     }
                 }
             }
             .None => {
                 best = .Some(cand)
-                best_conf = dec.confidence
+                best_conf = confidence
             }
         }
     }
@@ -328,6 +352,25 @@ fn pick_correction(mut k: Keyboard, typed: TypedWord, typed_lc: str, candidates:
             }
             .None => {}
         }
+    }
+    if log_on && k.feedback.enabled {
+        let mut_top_word = ""
+        let mut_top_lc = ""
+        match final_best.clone() {
+            .Some(top) => {
+                mut_top_word = top.word.clone()
+                mut_top_lc = top.lc.clone()
+            }
+            .None => match best.clone() {
+                .Some(top) => {
+                    mut_top_word = top.word.clone()
+                    mut_top_lc = top.lc.clone()
+                }
+                .None => {}
+            }
+        }
+        let top_fb = feedback_lookup(k, typed_lc.clone(), mut_top_lc)
+        log_feedback_decision(mut k, source.clone(), typed_lc.clone(), mut_top_word, final_best is .Some(_), top_fb.adjustment, top_fb.suppressed, final_best is .Some(_), keep_reason_name(final_reason))
     }
     PickResult {
         best: final_best
@@ -706,6 +749,7 @@ pub fn commit_current_word(mut k: Keyboard) -> bool {
     if !k.allows_words || !k.settings.autocorrect || k.editor.has_selection() {
         return false
     }
+    let _ = confirm_pending_correction_feedback(mut k)
     let b = current_word_bounds(k)
     if b.0 >= b.1 {
         return false

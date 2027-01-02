@@ -89,6 +89,7 @@ pub struct UnifiedCandidateScore {
     pub word_prior: f64
     pub class_prior: f64
     pub personal_term: f64
+    pub feedback_term: f64
     pub total: f64
     pub delta: f64
     pub threshold: f64
@@ -453,7 +454,9 @@ pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
     let mut_prior = unified_word_prior(cand.rank_score, cand.log_freq, cand.user)
     let mut_class = unified_class_prior(typed, cand, cls, edits)
     let mut_personal = unified_personal_term(k, cand.lc.clone(), cand.user, ctx.personal_next.clone())
-    let total = UNIFIED_CTX_WEIGHT * mut_ctx_logp + mut_spatial + mut_prior + mut_class + mut_personal
+    let fb = feedback_lookup(k, typed.lc.clone(), cand.lc.clone())
+    let mut_feedback = fb.adjustment
+    let total = UNIFIED_CTX_WEIGHT * mut_ctx_logp + mut_spatial + mut_prior + mut_class + mut_personal + mut_feedback
     UnifiedCandidateScore {
         class: cls
         edits: edits
@@ -462,6 +465,7 @@ pub fn unified_score_candidate(k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         word_prior: mut_prior
         class_prior: mut_class
         personal_term: mut_personal
+        feedback_term: mut_feedback
         total: total
         delta: total - ctx.typed_score
         threshold: unified_accept_threshold(typed, cand, cls)
@@ -487,6 +491,7 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
         kb.logging.float("word_prior", sc.word_prior),
         kb.logging.float("class_prior", sc.class_prior),
         kb.logging.float("personal", sc.personal_term),
+        kb.logging.float("feedback", sc.feedback_term),
         kb.logging.float("typed_no_error_score", ctx.typed_score),
         kb.logging.float("candidate_score", sc.total),
         kb.logging.float("margin", sc.delta),
@@ -518,6 +523,7 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
         kb.logging.float("word_prior", sc.word_prior),
         kb.logging.float("class_prior", sc.class_prior),
         kb.logging.float("personal", sc.personal_term),
+        kb.logging.float("feedback", sc.feedback_term),
         kb.logging.float("typed_no_error_score", ctx.typed_score),
         kb.logging.float("candidate_score", sc.total),
         kb.logging.float("margin", sc.delta),
@@ -560,6 +566,7 @@ fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         kb.logging.float("word_prior", sc.word_prior),
         kb.logging.float("class_prior", sc.class_prior),
         kb.logging.float("personal", sc.personal_term),
+        kb.logging.float("feedback", sc.feedback_term),
         kb.logging.float("typed_no_error_score", ctx.typed_score),
         kb.logging.float("candidate_score", sc.total),
         kb.logging.float("margin", sc.delta),
@@ -606,6 +613,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         word_prior: 0.0
         class_prior: 0.0
         personal_term: 0.0
+        feedback_term: 0.0
         total: -1000000.0
         delta: -1000000.0
         threshold: 0.0
@@ -613,6 +621,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     }
     let runner: Option<CandidateWord> = .None
     let runner_score: f64 = -1000000.0
+    let mut_fb_logged: u64 = 0
     let last_reason = KeepReason.NoCandidate
     let last_word = ""
     let last_count: u64 = 0
@@ -709,11 +718,33 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             continue
         }
+        let fb = feedback_lookup(k, typed_lc.clone(), cand.lc.clone())
+        if fb.suppressed {
+            last_reason = .FeedbackSuppressed
+            if log_on {
+                if mut_trace_emitted < 16u64 {
+                    log_candidate_trace(mut k, source.clone(), raw_word.clone(), "policy", keep_reason_name(.FeedbackSuppressed), fb.adjustment)
+                    mut_trace_emitted += 1
+                }
+                if mut_fb_logged < 8u64 {
+                    log_feedback_read(mut k, source.clone(), typed_lc.clone(), cand.lc.clone(), fb)
+                    mut_fb_logged += 1
+                }
+                last_word = raw_word.clone()
+                last_count = cand.count
+                last_cost = cand.cost
+            }
+            continue
+        }
         let sc = unified_score_candidate(k, ctx, typed, cand.clone())
         if log_on {
+            if fb.matched && mut_fb_logged < 8u64 {
+                log_feedback_read(mut k, source.clone(), typed_lc.clone(), cand.lc.clone(), fb)
+                mut_fb_logged += 1
+            }
             unified_log_candidate(mut k, ctx, typed, cand.clone(), sc.clone(), false, "candidate")
             if mut_trace_emitted < 16u64 {
-                log_candidate_trace(mut k, source, raw_word.clone(), "accepted", "accepted", sc.total)
+                log_candidate_trace(mut k, source.clone(), raw_word.clone(), "accepted", "accepted", sc.total)
                 mut_trace_emitted += 1
             }
         }
@@ -823,6 +854,25 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             .Some(cal_top) => log_unified_calibration(mut k, ctx, typed, cal_top, runner_word, runner_score, has_runner, final_best is .Some(_), keep_reason_name(final_reason), source, final_score, accepted.len())
             .None => {}
         }
+    }
+    if log_on && k.feedback.enabled {
+        let mut_top_word = ""
+        let mut_top_lc = ""
+        match final_best.clone() {
+            .Some(top) => {
+                mut_top_word = top.word.clone()
+                mut_top_lc = top.lc.clone()
+            }
+            .None => match best.clone() {
+                .Some(top) => {
+                    mut_top_word = top.word.clone()
+                    mut_top_lc = top.lc.clone()
+                }
+                .None => {}
+            }
+        }
+        let top_fb = feedback_lookup(k, typed_lc.clone(), mut_top_lc)
+        log_feedback_decision(mut k, source.clone(), typed_lc.clone(), mut_top_word, final_best is .Some(_), top_fb.adjustment, top_fb.suppressed, final_best is .Some(_), keep_reason_name(final_reason))
     }
     PickResult {
         best: final_best.clone()
