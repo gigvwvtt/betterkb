@@ -207,13 +207,16 @@ enabled, structured events flow through `kb.logging`:
   `had_receipt`, `had_redo`, `had_pending`, `pending_items`, `refresh_items`.
   Emitted at debug level only, and only when something transient was present.
 - `src=autocorrect ev=scoring` (debug only, release-silent, unified mode) —
-  one line per scored candidate with `mode`, `q6_model`, `q6_flag`,
-  `context_empty`, `context_terms`, `typed`, `cand`, `typed_ctx_logp`,
-  `cand_ctx_logp`, `spatial`, `word_prior`, `class_prior`, `personal`,
+  one line per scored candidate with `mode`, `variant_mode`, `spatial_mode`,
+  `q6_model`, `q6_flag`, `context_empty`, `context_terms`, `typed`, `cand`,
+  `typed_ctx_logp`, `cand_ctx_logp`, `typed_ctx_prob`, `cand_ctx_prob`,
+  `typed_ctx_lift`, `cand_ctx_lift`, `typed_ctx_term`, `cand_ctx_term`,
+  `typed_ctx_known`, `cand_ctx_known`, `typed_ctx_floor`, `cand_ctx_floor`,
+  `spatial`, `word_prior`, `class_prior`, `personal`,
   `typed_no_error_score`, `candidate_score`, `margin`, `threshold`,
   `rival_margin`, `correction_class`, `edits`, `accepted` and `gate`. The
   per-word `src=autocorrect ev=scoring_decision` summary repeats the fields
-  for the selected or top candidate plus `runner`, `runner_score`,
+  for the selected or top candidate plus `source`, `runner`, `runner_score`,
   `has_runner`, `accepted=true|false` and the selected/kept `gate` reason
   (`accepted`, `unified_below_margin`, `unified_rival_margin`, or a hard-guard
   reason). Metrics `autocorrect.unified.accepted` and

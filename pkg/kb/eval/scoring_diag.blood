@@ -79,8 +79,8 @@ fn ext_scoring_copy_with_group(s: ExtScoringSample, family: str, split: str) -> 
     ExtScoringSample {
         scope: s.scope.clone()
         lang: s.lang.clone()
-        family: family
-        split: split
+        family: family.clone()
+        split: split.clone()
         outcome: s.outcome.clone()
         gate: s.gate.clone()
         accepted: s.accepted

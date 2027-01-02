@@ -31,7 +31,8 @@ touch or swipe corpus is copied into the repository.
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
 | `autocorrect_feedback_eval.blood` | Report-only deterministic replay for opt-in correction feedback: revert suppresses a repeat, accepted evidence boosts the next use, incognito and no-learning fields write nothing, decay/LRU bounds, and empty-feedback legacy/unified parity. Reads `pkg/kb/eval/fixtures/feedback_replay.tsv` and prints stable `autocorrect_feedback_eval key=value` lines. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences, clean-room protected negatives and expanded context/hard-negative fixtures: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval plus committed v2 context typo fixture parser/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`, `ext_context_v2_split`, `ext_negative_eval`, `ext_negative_summary`, `ext_hard_negative_eval`, `ext_hard_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs, Tatoeba held-out sentences, clean-room protected negatives and expanded context/hard-negative fixtures: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap/Wilson confidence intervals, deterministic dev/val/test split metadata, per-group typo breakdowns, folded-ё `folded_equiv` and informational `exact_yo` fields, counts-only kept-row gate and candidate-stage attribution, candidate-generation probe and kept-row candidate/winner trace, hard-guard morphology attribution and no-candidate target-coverage diagnostics, evaluation-only context typo fixture builder/eval plus committed v2 context typo fixture parser/eval, row-disposition funnel cross-audit, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_partition_eval`, `ext_typo_pipeline_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_candidate_probe`, `ext_typo_winner_trace`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`, `ext_typo_absent_source_eval`, `ext_context_typo_eval`, `ext_context_typo_family`, `ext_context_v2_eval`, `ext_context_v2_family`, `ext_context_v2_split`, `ext_negative_eval`, `ext_negative_summary`, `ext_hard_negative_eval`, `ext_hard_negative_summary`, `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total`, `ext_autocorrect_scoring_eval`, `ext_scoring_diag` and `ext_nextword_eval key=value` lines. |
+| `scoring_diag.blood` | Bounded counts-only aggregation of debug-only unified scoring events for report-only evaluation: parses `src=autocorrect ev=scoring_decision` and the matching final `ev=decision` gate, then emits `ext_scoring_diag` lines grouped by scope, language, family, deterministic split and outcome. Fields cover candidate counts, accepted gates, context terms and floor/OOV counts, margin and rival pass counts, means and fixed-bucket histograms. No raw word text. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -317,36 +318,57 @@ Rerun locally from the repository root after building the CLI:
 `pkg/kb/keyboard/autocorrect_scoring.blood` adds an opt-in unified scoring
 path selected by `Keyboard.autocorrect_scoring` (`legacy|unified`). The default
 stays `legacy`; existing golden fixtures, scorecards and the smoke contract are
-unchanged. Unified selection scores every candidate with Q6 context
-log-probability (active only when a Q6 model is loaded, the `context_model`
-flag is on and `context_before` is non-empty), spatial edit cost, dictionary
-word prior, a length/class-scaled correction prior and bounded user, learned,
-n-gram and learned-pair evidence. The typed word is scored as an explicit
-no-error candidate; acceptance requires the candidate-vs-no-error delta above a
+unchanged. Unified selection scores every candidate with Q6 context evidence
+(active only when a Q6 model is loaded, the `context_model` flag is on and
+`context_before` is non-empty), spatial edit cost, dictionary word prior, a
+length/class-scaled correction prior and bounded user, learned, n-gram and
+learned-pair evidence. The typed word is scored as an explicit no-error
+candidate; acceptance requires the candidate-vs-no-error delta above a
 length/known-scaled threshold and the rival margin. Legacy rank/frequency and
 calibration floors are replaced by score and margin, while hard safety guards
 (shape/case, URL/path, blocked/user-fixed, incognito/field policy, morphology,
 proper-like OOV, short-length-edit, prefix/phrase/split/known-word guards)
 still run first.
 
+Context evidence has two parameterized modes. `RawLogProb` is the first
+unified implementation: the floor-clamped Q6 log probability times
+`ctx_weight`. `Lift` compares each word or OOV class against its unigram
+distribution, so common-word frequency enters once through the unigram base
+instead of through both the Q6 probability and the dictionary prior.
+`Keyboard.autocorrect_scoring_variant` selects report-only variants:
+`base` (raw log probability, normalized spatial cost, margins `0.10`/`0.18`),
+`default` (lift, weight `0.55`, normalized spatial weight `0.20`, margins
+`0.05`/`0.08`), `lift_lo` (`0.30`), `lift_hi` (`0.90`), `lift_margin`
+(same as `default`), `lift_spatial` (flat spatial weight `1.0`),
+`lift_thresh` (flat spatial plus thresholds `0.24`/`0.40`) and `old_fix` (raw
+log probability plus flat spatial and lower margins). Unchanged defaults keep
+thresholds `0.28`/`0.50` and dictionary prior weights `1.15`/`0.85`.
+
 Paired report-only commands:
 
 ```bash
 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring legacy | grep -E '^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|negative_eval|negative_summary)'
-./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified | grep -E '^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|negative_eval|negative_summary)'
+./build/betterkb eval external --data-dir build/data --autocorrect-scoring unified --autocorrect-scoring-variant default | grep -E '^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|negative_eval|negative_summary)'
 ```
 
 `eval external` keeps its stable `ext_typo_eval` and related lines unchanged;
 the explicit scoring flag sets `Keyboard.autocorrect_scoring` for the typo,
 context-typo, next-word pipeline and protected-negative evaluations and appends
 one compact `ext_autocorrect_scoring_eval` line for the isolated word-pair
-partition. The context-bearing `ext_context_typo_eval` and
-`ext_context_typo_family` lines evaluate the trailing target token with
-non-empty `context_before` from the pinned Tatoeba held-out sentences, and
-`ext_negative_eval`/`ext_negative_summary` evaluate the protected negatives.
-CI runs both scoring modes on the same external evaluation and appends the
-paired `ext_typo_eval`, context typo, negative, attribution-presence and timing
-lines to the job summary (`autocorrect-scoring-eval.log`).
+partition. `--autocorrect-scoring-variant NAME` selects a unified parameter
+variant and records it on the `autocorrect_scoring_config` line. The
+context-bearing `ext_context_typo_eval` and `ext_context_typo_family` lines
+evaluate the trailing target token with non-empty `context_before` from the
+pinned Tatoeba held-out sentences, and `ext_negative_eval`/`ext_negative_summary`
+evaluate the protected negatives. Unified passes also emit bounded, counts-only
+`ext_scoring_diag` lines grouped by language, family, deterministic split and
+outcome with gate counts, floor/OOV counts, margin/rival pass counts, means and
+histograms; no word text is included. CI runs legacy and the unified variant
+matrix on the same external evaluation, appends the paired summaries and timing
+lines to `autocorrect-scoring-eval.log`, uploads the full diagnostics as the
+`betterkb-autocorrect-scoring-diag` artifact and prints the per-outcome `all`
+rows into the job log. Tuning uses only the `dev` and `val` splits; the `test`
+split stays a final check.
 
 ### Candidate-generator recall audit and bounded candidate pool (opt-in)
 
@@ -1020,12 +1042,13 @@ third-party corpus data for normal PR checks.
   `ext_hard_negative_eval`, `ext_hard_negative_summary`,
   `ext_candidate_audit`, `ext_candidate_pool_eval`,
   `ext_row_funnel`, `ext_row_funnel_summary`, `ext_row_funnel_total`,
-  `ext_autocorrect_scoring_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
+  `ext_autocorrect_scoring_eval`, `ext_scoring_diag` and
+  `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
   metric counts/rates, bootstrap CI fields, deterministic split groups and
   counts-only kept-row gate, stage, candidate-probe, winner-trace,
   morphology-guard, no-candidate target-coverage, absent-target public-source,
-  context-typo, protected-negative and expanded hard-negative attribution; CI writes them to the job
-  summary and `external-eval.log`.
+  context-typo, protected-negative, expanded hard-negative and unified scoring diagnostic attribution;
+  CI writes them to the job summary and `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
 - Context model diagnostics: debug logs use `src=context_lm` with events
