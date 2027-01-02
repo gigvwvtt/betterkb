@@ -314,11 +314,29 @@ struct PubCandidate {
     display_rule: str,
     from_fallback: bool,
     from_legacy: bool,
+    model_id: Option<u32>,
 }
 
 struct RankedSlot {
     trace: PredictionSlotTrace,
     score: kb.context_lm.ScoreComponents,
+}
+
+struct Q6PhaseStats {
+    pub context_ns: u64,
+    pub staging_ns: u64,
+    pub vocab_ns: u64,
+    pub score_math_ns: u64,
+    pub rank_ns: u64,
+    pub merge_ns: u64,
+    pub staged: u64,
+    pub union_ids: u64,
+    pub id_scored: u64,
+    pub vocab_lookups: u64,
+    pub oov_scored: u64,
+    pub bigram_row: bool,
+    pub trigram_row: bool,
+    pub trigram_entries: u64,
 }
 
 struct RankBuilder {
@@ -424,7 +442,7 @@ fn q6_pair_recency(k: Keyboard, prev1: Option<str>, key: str, lower: str) -> f64
     }
 }
 
-fn q6_add_candidate(mut b: RankBuilder, k: Keyboard, raw_word: str, source_mask: u64, origin: u8, restore: bool, from_legacy: bool, from_fallback: bool) {
+fn q6_add_candidate(mut b: RankBuilder, k: Keyboard, raw_word: str, source_mask: u64, origin: u8, restore: bool, from_legacy: bool, from_fallback: bool, known_model_id: Option<u32>) {
     let raw = raw_word.trim()
     if raw.is_empty() {
         return
@@ -432,6 +450,15 @@ fn q6_add_candidate(mut b: RankBuilder, k: Keyboard, raw_word: str, source_mask:
     let key = q6_key(b.lang, raw.clone())
     if key.is_empty() {
         return
+    }
+    let attached_id = known_model_id
+    match attached_id {
+        .Some(_) => {
+            if key != raw {
+                attached_id = .None
+            }
+        }
+        .None => {}
     }
     if q6_prev1_matches(b.prev1, key) {
         b.repeats += 1
@@ -471,6 +498,15 @@ fn q6_add_candidate(mut b: RankBuilder, k: Keyboard, raw_word: str, source_mask:
         if from_fallback {
             b.candidates[ui].from_fallback = true
         }
+        match attached_id {
+            .Some(mid) => {
+                match b.candidates[ui].model_id {
+                    .None => { b.candidates[ui].model_id = .Some(mid) },
+                    .Some(_) => {}
+                }
+            }
+            .None => {}
+        }
         b.duplicates += 1
         return
     }
@@ -484,6 +520,7 @@ fn q6_add_candidate(mut b: RankBuilder, k: Keyboard, raw_word: str, source_mask:
         display_rule: rule,
         from_fallback: from_fallback,
         from_legacy: from_legacy,
+        model_id: attached_id,
     })
     b.next_order += 1
     let _ = b.canonical_index.insert(key, idx);
@@ -554,7 +591,7 @@ fn q6_ctx_unknown(id: Option<u32>) -> bool {
     }
 }
 
-fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown_ids: u64, legacy_len: u64, added: u64, slots: [RankedSlot], elapsed_ns: u64) {
+fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown_ids: u64, legacy_len: u64, added: u64, slots: [RankedSlot], elapsed_ns: u64, stats: Q6PhaseStats) {
     if !kb.logging.Log.wants(k.log, .Debug) {
         return
     }
@@ -630,6 +667,28 @@ fn q6_log_merge(mut k: Keyboard, lang: str, ctx_len: u64, ctx_unknown_ids: u64, 
         kb.logging.text("reason", top_reason),
         kb.logging.flag("incognito", k.incognito),
     ])
+    log_event(mut k, .Debug, "context_lm", "q6.phase", [
+        kb.logging.text("gate", "merge"),
+        kb.logging.text("reason", "row_once"),
+        kb.logging.flag("flag", true),
+        kb.logging.text("lang", lang),
+        kb.logging.flag("ctx_bi_row", stats.bigram_row),
+        kb.logging.flag("ctx_tri_row", stats.trigram_row),
+        kb.logging.uint("ctx_tri_entries", stats.trigram_entries),
+        kb.logging.uint("context_us", stats.context_ns / 1000),
+        kb.logging.uint("staging_us", stats.staging_ns / 1000),
+        kb.logging.uint("vocab_us", stats.vocab_ns / 1000),
+        kb.logging.uint("score_us", stats.score_math_ns / 1000),
+        kb.logging.uint("rank_us", stats.rank_ns / 1000),
+        kb.logging.uint("merge_us", stats.merge_ns / 1000),
+        kb.logging.uint("staged", stats.staged),
+        kb.logging.uint("union_ids", stats.union_ids),
+        kb.logging.uint("id_scored", stats.id_scored),
+        kb.logging.uint("vocab_lookups", stats.vocab_lookups),
+        kb.logging.uint("oov_scored", stats.oov_scored),
+        kb.logging.flag("predecode", true),
+        kb.logging.flag("incognito", k.incognito),
+    ])
     let r: u64 = 0
     while r < slots.len() && r < kb.nextword.SHOWN {
         let s = slots[r]
@@ -691,10 +750,23 @@ fn q6_observe_metric(mut k: Keyboard, name: str, value: u64) {
     kb.logging.Log.metrics_observe(mut k.log, name, value)
 }
 
-fn q6_emit_metrics(mut k: Keyboard, slots: [RankedSlot]) {
+fn q6_emit_metrics(mut k: Keyboard, slots: [RankedSlot], stats: Q6PhaseStats) {
     if !k.log.metrics.enabled {
         return
     }
+    q6_observe_metric(mut k, "context_lm.merge.context_ns", stats.context_ns)
+    q6_observe_metric(mut k, "context_lm.merge.staging_ns", stats.staging_ns)
+    q6_observe_metric(mut k, "context_lm.merge.vocab_ns", stats.vocab_ns)
+    q6_observe_metric(mut k, "context_lm.merge.score_ns", stats.score_math_ns)
+    q6_observe_metric(mut k, "context_lm.merge.rank_ns", stats.rank_ns)
+    q6_observe_metric(mut k, "context_lm.merge.merge_ns", stats.merge_ns)
+    q6_observe_metric(mut k, "context_lm.merge.staged", stats.staged)
+    q6_observe_metric(mut k, "context_lm.merge.union_ids", stats.union_ids)
+    q6_observe_metric(mut k, "context_lm.merge.id_scored", stats.id_scored)
+    q6_observe_metric(mut k, "context_lm.merge.vocab_lookups", stats.vocab_lookups)
+    q6_observe_metric(mut k, "context_lm.merge.oov_scored", stats.oov_scored)
+    q6_observe_metric(mut k, "context_lm.merge.context_bigram_row", if stats.bigram_row { 1u64 } else { 0u64 })
+    q6_observe_metric(mut k, "context_lm.merge.context_trigram_row", if stats.trigram_row { 1u64 } else { 0u64 })
     let considered = k.prediction_trace.considered
     let user_candidates = k.prediction_trace.user_candidates
     let ctx_unknown = k.prediction_trace.ctx_unknown
@@ -734,6 +806,8 @@ fn q6_emit_metrics(mut k: Keyboard, slots: [RankedSlot]) {
 
 fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: str, cap: bool, move legacy: Vec<str>) -> Vec<str> {
     let t0 = std.perf.now_ns()
+    let phase_on = k.log.metrics.enabled || kb.logging.Log.wants(k.log, .Debug)
+    let t_ctx0 = if phase_on { std.perf.now_ns() } else { 0u64 }
     let ctx = kb.context_lm.extract_context(lang, tb)
     let ctx_len: u64 = if ctx.1 is .Some(_) {
         if ctx.0 is .Some(_) { 2u64 } else { 1u64 }
@@ -741,6 +815,9 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         0u64
     }
     let ctx_ids = model.context_ids_for(ctx.0, ctx.1)
+    let prep = model.prepare_score_context(ctx_ids.0, ctx_ids.1)
+    let t_ctx1 = if phase_on { std.perf.now_ns() } else { 0u64 }
+    let context_ns = if phase_on && t_ctx1 >= t_ctx0 { t_ctx1 - t_ctx0 } else { 0u64 }
     let prev1_present = ctx.1 is .Some(_)
     let prev2_present = ctx.0 is .Some(_)
     let prev1: Option<str> = ctx.1.clone()
@@ -756,6 +833,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     if q6_ctx_unknown(ctx_ids.1) {
         mut_ctx_unknown += 1
     }
+    let t_stage0 = if phase_on { std.perf.now_ns() } else { 0u64 }
     let ngram_evidence: Vec<str> = []
     let ctx_tokens = kb.nextword.recent_tokens(tb, kb.nextword.NGRAM_MAX_ORDER - 1)
     if ctx_tokens.len() > 0 && (k.ngrams.locales.len() > 0 || k.ngram_pending.items.len() > 0) {
@@ -777,7 +855,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     }
     let li: u64 = 0
     while li < legacy.len() {
-        q6_add_candidate(mut b, k, legacy[li].clone(), SRC_LEGACY, ORIGIN_LEGACY, false, true, false)
+        q6_add_candidate(mut b, k, legacy[li].clone(), SRC_LEGACY, ORIGIN_LEGACY, false, true, false, .None)
         li += 1
     }
     match prev1.clone() {
@@ -788,7 +866,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
             }
             let ai: u64 = 0
             while ai < after.len() && ai < RANK_LEARNED_LIMIT {
-                q6_add_candidate(mut b, k, after[ai].clone(), SRC_LEARNED, ORIGIN_USER, true, false, false)
+                q6_add_candidate(mut b, k, after[ai].clone(), SRC_LEARNED, ORIGIN_USER, true, false, false, .None)
                 ai += 1
             }
         }
@@ -796,7 +874,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     }
     let ei: u64 = 0
     while ei < ngram_evidence.len() {
-        q6_add_candidate(mut b, k, ngram_evidence[ei].clone(), SRC_NGRAM, ORIGIN_USER, true, false, false)
+        q6_add_candidate(mut b, k, ngram_evidence[ei].clone(), SRC_NGRAM, ORIGIN_USER, true, false, false, .None)
         ei += 1
     }
     let d = match k.lang {
@@ -808,15 +886,16 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         let id = d.user_ids[ui]
         if id < d.entries.len() {
             let txt = d.entry_text(id)
-            q6_add_candidate(mut b, k, txt, SRC_USER, ORIGIN_USER, true, false, false)
+            q6_add_candidate(mut b, k, txt, SRC_USER, ORIGIN_USER, true, false, false, .None)
         }
         ui += 1
     }
-    let union_ids = model.union_ids(ctx_ids.0, ctx_ids.1, kb.context_lm.UNION_ROW_LIMIT)
+    let union_ids = model.union_ids_prepared(prep, kb.context_lm.UNION_ROW_LIMIT)
+    let union_count = union_ids.len()
     for id in union_ids {
         let w = model.word_at_id(id)
         if !w.is_empty() {
-            q6_add_candidate(mut b, k, w, 0, ORIGIN_MODEL, true, false, false)
+            q6_add_candidate(mut b, k, w, 0, ORIGIN_MODEL, true, false, false, .Some(id))
         }
     }
     let fallback_limit = if lang == "en" { RANK_FALLBACK_LIMIT_EN } else { RANK_FALLBACK_LIMIT_RU }
@@ -838,7 +917,7 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
             continue
         }
         let text = d.entry_text(fi)
-        q6_add_candidate(mut b, k, text, SRC_FALLBACK, ORIGIN_FALLBACK, true, false, true)
+        q6_add_candidate(mut b, k, text, SRC_FALLBACK, ORIGIN_FALLBACK, true, false, true, .None)
         taken += 1
         fi += 1
     }
@@ -855,9 +934,43 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     }
     let candidate_count = b.candidates.len()
     let candidates = b.candidates
+    let t_stage1 = if phase_on { std.perf.now_ns() } else { 0u64 }
+    let staging_ns = if phase_on && t_stage1 >= t_stage0 { t_stage1 - t_stage0 } else { 0u64 }
+    let t_loop0 = if phase_on { std.perf.now_ns() } else { 0u64 }
+    let vocab_ns: u64 = 0u64
+    let score_math_ns: u64 = 0u64
+    let id_scored: u64 = 0u64
+    let vocab_lookups: u64 = 0u64
+    let oov_scored: u64 = 0u64
     let slots: Vec<RankedSlot> = []
     for cand in candidates {
-        let score = model.score_canonical(ctx_ids.0, ctx_ids.1, cand.canonical.clone())
+        let t_lookup0 = if phase_on { std.perf.now_ns() } else { 0u64 }
+        let cid: Option<u32> = match cand.model_id {
+            .Some(_) => .None,
+            .None => model.word_id(cand.canonical.clone()),
+        }
+        let t_lookup1 = if phase_on { std.perf.now_ns() } else { 0u64 }
+        if phase_on && t_lookup1 >= t_lookup0 {
+            vocab_ns += t_lookup1 - t_lookup0
+        }
+        let t_score0 = if phase_on { std.perf.now_ns() } else { 0u64 }
+        let score = match cand.model_id {
+            .Some(mid) => {
+                id_scored += 1
+                model.score_prepared_context(prep, "", .Some(mid))
+            }
+            .None => {
+                vocab_lookups += 1
+                model.score_prepared_context(prep, cand.canonical.clone(), cid)
+            }
+        }
+        let t_score1 = if phase_on { std.perf.now_ns() } else { 0u64 }
+        if phase_on && t_score1 >= t_score0 {
+            score_math_ns += t_score1 - t_score0
+        }
+        if !score.candidate_known {
+            oov_scored += 1
+        }
         let effective = q6_effective_lm(score, prev1_present, prev1_oov, prev2_present, prev2_oov)
         let lm_prob = effective.0
         let lm_layer = effective.1
@@ -942,6 +1055,14 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         }
         slots.push(RankedSlot { trace: trace, score: score })
     }
+    let t_loop1 = if phase_on { std.perf.now_ns() } else { 0u64 }
+    let score_loop_ns = if phase_on && t_loop1 >= t_loop0 { t_loop1 - t_loop0 } else { 0u64 }
+    let rank_budget = if score_loop_ns >= score_math_ns + vocab_ns {
+        score_loop_ns - score_math_ns - vocab_ns
+    } else {
+        0u64
+    }
+    let t_merge0 = if phase_on { std.perf.now_ns() } else { 0u64 }
     slots.sort_by { a, b =>
         let sa = a.trace.final_score
         let sb = b.trace.final_score
@@ -1012,10 +1133,28 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
         out.push(slots[oi].trace.word.clone())
         oi += 1
     }
+    let t_merge1 = if phase_on { std.perf.now_ns() } else { 0u64 }
+    let merge_ns = if phase_on && t_merge1 >= t_merge0 { t_merge1 - t_merge0 } else { 0u64 }
+    let stats = Q6PhaseStats {
+        context_ns: context_ns,
+        staging_ns: staging_ns,
+        vocab_ns: vocab_ns,
+        score_math_ns: score_math_ns,
+        rank_ns: rank_budget,
+        merge_ns: merge_ns,
+        staged: candidate_count,
+        union_ids: union_count,
+        id_scored: id_scored,
+        vocab_lookups: vocab_lookups,
+        oov_scored: oov_scored,
+        bigram_row: prep.bigram_row,
+        trigram_row: prep.trigram_row,
+        trigram_entries: if prep.trigram_row { prep.trigram_count } else { 0u64 },
+    }
     let t1 = std.perf.now_ns()
     kb.logging.Log.metrics_observe(mut k.log, "context_lm.score_ns", t1 - t0)
-    q6_emit_metrics(mut k, slots.view_of())
-    q6_log_merge(mut k, lang, ctx_len, mut_ctx_unknown, legacy.len(), mut_added, slots.view_of(), t1 - t0)
+    q6_emit_metrics(mut k, slots.view_of(), stats)
+    q6_log_merge(mut k, lang, ctx_len, mut_ctx_unknown, legacy.len(), mut_added, slots.view_of(), t1 - t0, stats)
     out
 }
 

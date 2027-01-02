@@ -60,6 +60,7 @@ BENCH_SCENARIOS = [
     "swipe_papa",
     "swipe_match_rabota",
     "next_word_prediction",
+    "q6_score_merge",
     "nextword_predict_ru",
     "nextword_model_next",
     "nextword_load_ru",
@@ -86,6 +87,7 @@ OPTIONAL_BENCH_SCENARIOS = {
     "autocorrect_deep_scan",
     "q6_load_ru",
     "q6_load_en",
+    "q6_score_merge",
     "gen_ngrams_slice",
 }
 

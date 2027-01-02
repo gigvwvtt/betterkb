@@ -272,27 +272,44 @@ enabled, structured events flow through `kb.logging`:
   unsupported_alphabet`) and the text fallback `result`.
 - `src=context_lm ev=q6.load` (debug) — existing load fields plus
   `retained_bytes`, `source_bytes`, `vocab_bytes`, `unigram_bytes`,
-  `bigram_bytes`, `trigram_bytes`, `class_bytes`, `id_width`, `cost_width` and
-  `vocab_restarts` for the source-image model. `q6.state` repeats
-  `retained_bytes`, `source_bytes`, `id_width`, `cost_width` and
+  `bigram_bytes`, `trigram_bytes`, `class_bytes`, `table_bytes`, `id_width`,
+  `cost_width` and `vocab_restarts` for the source-image model. `q6.state`
+  repeats `retained_bytes`, `source_bytes`, `id_width`, `cost_width` and
   `vocab_restarts`. Metrics `context_lm.retained_bytes`,
-  `context_lm.source_bytes` and `context_lm.class_bytes` record the loaded
-  model's retained total, source-image capacity and v3 class-section bytes
-  (`0` for v1/v2). `q6.score` (debug) carries `ctx_unknown`, `prev1_known`,
+  `context_lm.source_bytes`, `context_lm.class_bytes` and
+  `context_lm.table_bytes` record the loaded model's retained total,
+  source-image capacity, v3 class-section bytes (`0` for v1/v2) and predecoded
+  score-table bytes. `q6.score` (debug) carries `ctx_unknown`, `prev1_known`,
   `considered`, `rejected_blocked`, `rejected_repeat`, `rejected_duplicate`,
   source counts, top source mask/layer/final score/user evidence, fallback and
-  reason. `q6.candidate` (debug, up to three lines) carries `source_mask`,
+  reason. `q6.phase` (debug, one line per refresh) carries `gate=merge`,
+  `reason=row_once`, context row presence/counts, `context_us`, `staging_us`,
+  `vocab_us`, `score_us`, `rank_us`, `merge_us`, `staged`, `union_ids`,
+  `id_scored`, `vocab_lookups`, `oov_scored` and `predecode=true`.
+  `q6.candidate` (debug, up to three lines) carries `source_mask`,
   `lm_layer`, score components (`lm_term`, `uni_term`, `dict_term`,
   `user_term`, `recency_term`, `penalty_term`, `final_score`), `dict_prior`,
   `user_count`, `pair_prob`, `recency`, `user_evidence`, `fallback`,
   `odd_low_frequency`, `class`, `class_applied`, `class_backoff`,
-  `class_within`, `oov_prior`, `reason` and candidate `gate`. `uni_term` stays present
+  `class_within`, `oov_prior`, `reason` and candidate `gate`. Enable with
+  `--log debug` and grep `src=context_lm ev=q6.phase` (or `ev=q6.load`,
+  `ev=q6.score`, `ev=q6.candidate`); metrics are available through the shared
+  logging seam without debug event lines. `uni_term` stays present
   as `0` because fused ranking no longer adds the redundant unigram prior, and
   `odd_low_frequency` is false for candidates with explicit user, learned or
   n-gram evidence. Logs never include the typed context or candidate text.
   Bounded metrics are `context_lm.pred.{refresh,considered,ctx_unknown,
   prev1_known,fallback_top,odd_low_top,user_top,user_demoted,user_candidates}`
-  and `context_lm.pred.source.<category>`.
+  and `context_lm.pred.source.<category>`, plus phase timings/counts
+  `context_lm.merge.context_ns`, `context_lm.merge.staging_ns`,
+  `context_lm.merge.vocab_ns`, `context_lm.merge.score_ns`,
+  `context_lm.merge.rank_ns`, `context_lm.merge.merge_ns`,
+  `context_lm.merge.staged`, `context_lm.merge.union_ids`,
+  `context_lm.merge.id_scored`, `context_lm.merge.vocab_lookups`,
+  `context_lm.merge.oov_scored`, `context_lm.merge.context_bigram_row` and
+  `context_lm.merge.context_trigram_row`. Phase timers and `q6.phase` are
+  disabled when neither metrics nor debug logging are enabled; info-only logs
+  keep q6 debug events silent, and disabled/release logs record no q6 lines.
 - `src=memory ev=language.unload` (debug) — `gate=switch|trim`, released
   language, `dict_loaded`, `dict_bytes`, `next_loaded`, `q6_loaded`,
   `q6_bytes`, `result=unloaded`.

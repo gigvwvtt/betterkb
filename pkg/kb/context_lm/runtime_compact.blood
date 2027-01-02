@@ -101,6 +101,33 @@ pub fn empty_compact_class_model() -> CompactClassModel {
     }
 }
 
+/// Predecoded probability and weight tables built once per loaded model.
+/// One flat vector holds the fixed q8 tables and, for v3, the tiny class
+/// probability tables. BKLM v1 arbitrary q16 costs stay on the exact fallback.
+pub struct CompactScoreTables {
+    pub built: bool,
+    pub values: Vec<f64>,
+    pub unigram_base: u64,
+    pub row_base: u64,
+    pub weight_base: u64,
+    pub class_uni_base: u64,
+    pub class_bi_base: u64,
+    pub class_tri_base: u64,
+}
+
+pub fn empty_score_tables() -> CompactScoreTables {
+    CompactScoreTables {
+        built: false,
+        values: [],
+        unigram_base: 0u64,
+        row_base: 0u64,
+        weight_base: 0u64,
+        class_uni_base: 0u64,
+        class_bi_base: 0u64,
+        class_tri_base: 0u64,
+    }
+}
+
 pub struct CompactModel {
     pub source: Vec<u8>,
     pub flags: u16,
@@ -110,6 +137,7 @@ pub struct CompactModel {
     pub bigram_rows: CompactBigramRows,
     pub trigram_rows: CompactTrigramRows,
     pub classes: CompactClassModel,
+    pub tables: CompactScoreTables,
     pub total_ids: u64,
     pub ids_wide: bool,
     pub byte_costs: bool,
@@ -125,6 +153,7 @@ pub struct ContextModelMemory {
     pub trigram_bytes: u64,
     pub metadata_bytes: u64,
     pub class_bytes: u64,
+    pub table_bytes: u64,
     pub top_unigram_bytes: u64,
     pub total_bytes: u64,
 }
@@ -138,6 +167,7 @@ pub fn empty_model_memory() -> ContextModelMemory {
         trigram_bytes: 0u64,
         metadata_bytes: 0u64,
         class_bytes: 0u64,
+        table_bytes: 0u64,
         top_unigram_bytes: 0u64,
         total_bytes: 0u64,
     }
@@ -182,8 +212,9 @@ pub fn RuntimeModel.memory_bytes(m: RuntimeModel) -> ContextModelMemory {
     for r in class_rules {
         mut_class += model_str_heap_bytes(r.suffix)
     }
+    let table_bytes = m.model.tables.values.cap() * std.mem.size_of<f64>()
     let top = mut_top + cache_base + cache_heap
-    let total = source + vocabulary + unigrams + bigrams + trigrams + metadata + mut_class + top
+    let total = source + vocabulary + unigrams + bigrams + trigrams + metadata + mut_class + table_bytes + top
     ContextModelMemory {
         source_bytes: source,
         vocabulary_bytes: vocabulary,
@@ -192,6 +223,7 @@ pub fn RuntimeModel.memory_bytes(m: RuntimeModel) -> ContextModelMemory {
         trigram_bytes: trigrams,
         metadata_bytes: metadata,
         class_bytes: mut_class,
+        table_bytes: table_bytes,
         top_unigram_bytes: top,
         total_bytes: total,
     }
@@ -334,6 +366,12 @@ pub fn compact_class_unigram_probability(m: CompactModel, c: u64) -> f64 {
     if !m.classes.present || c >= m.classes.class_count {
         return 0.0
     }
+    if m.tables.built {
+        let idx = m.tables.class_uni_base + c
+        if idx < m.tables.values.len() {
+            return m.tables.values[idx]
+        }
+    }
     decode_class_cost_probability(compact_class_unigram_cost_q8(m, c))
 }
 
@@ -341,12 +379,25 @@ pub fn compact_class_bigram_probability(m: CompactModel, c1: u64, c2: u64) -> f6
     if !m.classes.present || c1 >= m.classes.class_count || c2 >= m.classes.class_count {
         return 0.0
     }
+    if m.tables.built {
+        let idx = m.tables.class_bi_base + c1 * m.classes.class_count + c2
+        if idx < m.tables.values.len() {
+            return m.tables.values[idx]
+        }
+    }
     decode_class_cost_probability(compact_class_bigram_cost_q8(m, c1, c2))
 }
 
 pub fn compact_class_trigram_probability(m: CompactModel, c2: u64, c1: u64, cn: u64) -> f64 {
     if !m.classes.present || c2 >= m.classes.class_count || c1 >= m.classes.class_count || cn >= m.classes.class_count {
         return 0.0
+    }
+    if m.tables.built {
+        let k = m.classes.class_count
+        let idx = m.tables.class_tri_base + (c2 * k + c1) * k + cn
+        if idx < m.tables.values.len() {
+            return m.tables.values[idx]
+        }
     }
     decode_class_cost_probability(compact_class_trigram_cost_q8(m, c2, c1, cn))
 }
@@ -374,4 +425,131 @@ pub fn compact_class_word(m: CompactModel, lang: str, word: str) -> u8 {
         }
     }
     class_ending_group(lang, word)
+}
+
+// ---------------------------------------------------------------------------
+// Predecoded scoring tables and fast lookup helpers
+
+pub fn build_score_tables(m: CompactModel) -> CompactScoreTables {
+    let uni_len = if m.unigrams.byte_cost { 256u64 } else { 0u64 }
+    let row_len = if m.byte_costs { 256u64 } else { 0u64 }
+    let weight_len = 256u64
+    let class_ready = m.classes.present && m.classes.class_count == CLASS_COUNT
+    let class_uni_len = if class_ready { CLASS_COUNT } else { 0u64 }
+    let class_bi_len = if class_ready { CLASS_COUNT * CLASS_COUNT } else { 0u64 }
+    let class_tri_len = if class_ready { CLASS_COUNT * CLASS_COUNT * CLASS_COUNT } else { 0u64 }
+    let total = uni_len + row_len + weight_len + class_uni_len + class_bi_len + class_tri_len
+    let values: Vec<f64> = Vec.with_capacity(total)
+    let unigram_base = values.len()
+    if m.unigrams.byte_cost {
+        let v: u64 = 0
+        while v < 256u64 {
+            values.push(cost_to_probability(decode_unigram_cost(v.to_u8())))
+            v += 1
+        }
+    }
+    let row_base = values.len()
+    if m.byte_costs {
+        let v: u64 = 0
+        while v < 256u64 {
+            values.push(cost_to_probability(decode_row_cost(v.to_u8())))
+            v += 1
+        }
+    }
+    let weight_base = values.len()
+    let w: u64 = 0
+    while w < 256u64 {
+        values.push(w.to_f64() / 255.0)
+        w += 1
+    }
+    let class_uni_base = values.len()
+    if class_ready {
+        let c: u64 = 0
+        while c < CLASS_COUNT {
+            values.push(decode_class_cost_probability(compact_class_unigram_cost_q8(m, c)))
+            c += 1
+        }
+    }
+    let class_bi_base = values.len()
+    if class_ready {
+        let c1: u64 = 0
+        while c1 < CLASS_COUNT {
+            let c2: u64 = 0
+            while c2 < CLASS_COUNT {
+                values.push(decode_class_cost_probability(compact_class_bigram_cost_q8(m, c1, c2)))
+                c2 += 1
+            }
+            c1 += 1
+        }
+    }
+    let class_tri_base = values.len()
+    if class_ready {
+        let c2: u64 = 0
+        while c2 < CLASS_COUNT {
+            let c1: u64 = 0
+            while c1 < CLASS_COUNT {
+                let cn: u64 = 0
+                while cn < CLASS_COUNT {
+                    values.push(decode_class_cost_probability(compact_class_trigram_cost_q8(m, c2, c1, cn)))
+                    cn += 1
+                }
+                c1 += 1
+            }
+            c2 += 1
+        }
+    }
+    CompactScoreTables {
+        built: true,
+        values: values,
+        unigram_base: unigram_base,
+        row_base: row_base,
+        weight_base: weight_base,
+        class_uni_base: class_uni_base,
+        class_bi_base: class_bi_base,
+        class_tri_base: class_tri_base,
+    }
+}
+
+priv fn compact_unigram_cost_code(m: CompactModel, i: u64) -> u8 {
+    let u = m.unigrams
+    let bytes: [u8] = m.source.view_of()
+    let at = u.cost_base + i * 2u64
+    if at >= bytes.len() {
+        return 255u8
+    }
+    bytes[at]
+}
+
+priv fn score_unigram_probability(m: CompactModel, i: u64) -> f64 {
+    if m.unigrams.byte_cost && m.tables.built {
+        let code = compact_unigram_cost_code(m, i).to_u64()
+        let idx = m.tables.unigram_base + code
+        if idx < m.tables.values.len() {
+            return m.tables.values[idx]
+        }
+    }
+    cost_to_probability(compact_unigram_cost_q16(m, i))
+}
+
+priv fn score_row_probability(m: CompactModel, cost_q16: u16) -> f64 {
+    if m.byte_costs && m.tables.built {
+        let code = cost_q16.to_u64() / ROW_COST_SCALE
+        if code < 256u64 {
+            let idx = m.tables.row_base + code
+            if idx < m.tables.values.len() {
+                return m.tables.values[idx]
+            }
+        }
+    }
+    cost_to_probability(cost_q16)
+}
+
+priv fn score_weight_q8(m: CompactModel, q: u8) -> f64 {
+    if m.tables.built {
+        let idx = m.tables.weight_base + q.to_u64()
+        if idx < m.tables.values.len() {
+            return m.tables.values[idx]
+        }
+    }
+    q.to_f64() / 255.0
 }

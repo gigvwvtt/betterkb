@@ -204,6 +204,8 @@ test "q6 runtime lazy loading logs debug lifecycle and keeps release silent" {
         assert metrics.contains("metric name=context_lm.model_bytes")
         assert metrics.contains("metric name=context_lm.retained_bytes")
         assert metrics.contains("metric name=context_lm.source_bytes")
+        assert metrics.contains("metric name=context_lm.class_bytes")
+        assert metrics.contains("metric name=context_lm.table_bytes")
         // Cached load does not repeat the load event.
         assert kb.keyboard.ensure_q6(mut k, .En)
         assert k.log.drain_text() == ""
@@ -282,6 +284,23 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         assert log_text.contains("bos_prev2=true")
         assert log_text.contains("top_source=")
         assert log_text.contains("top_origin=")
+        assert log_text.contains("src=context_lm ev=q6.phase")
+        assert log_text.contains("reason=\"row_once\"")
+        assert log_text.contains("ctx_bi_row=")
+        assert log_text.contains("ctx_tri_row=")
+        assert log_text.contains("ctx_tri_entries=")
+        assert log_text.contains("context_us=")
+        assert log_text.contains("staging_us=")
+        assert log_text.contains("vocab_us=")
+        assert log_text.contains("score_us=")
+        assert log_text.contains("rank_us=")
+        assert log_text.contains("merge_us=")
+        assert log_text.contains("staged=")
+        assert log_text.contains("union_ids=")
+        assert log_text.contains("id_scored=")
+        assert log_text.contains("vocab_lookups=")
+        assert log_text.contains("oov_scored=")
+        assert log_text.contains("predecode=true")
         assert log_text.contains("src=context_lm ev=q6.candidate")
         assert log_text.contains("source=")
         assert log_text.contains("p1=")
@@ -304,6 +323,19 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         assert metrics.contains("metric name=context_lm.pred.refresh")
         assert metrics.contains("metric name=context_lm.pred.source.")
         assert metrics.contains("metric name=context_lm.score_ns")
+        assert metrics.contains("metric name=context_lm.merge.context_ns")
+        assert metrics.contains("metric name=context_lm.merge.staging_ns")
+        assert metrics.contains("metric name=context_lm.merge.vocab_ns")
+        assert metrics.contains("metric name=context_lm.merge.score_ns")
+        assert metrics.contains("metric name=context_lm.merge.rank_ns")
+        assert metrics.contains("metric name=context_lm.merge.merge_ns")
+        assert metrics.contains("metric name=context_lm.merge.staged")
+        assert metrics.contains("metric name=context_lm.merge.union_ids")
+        assert metrics.contains("metric name=context_lm.merge.id_scored")
+        assert metrics.contains("metric name=context_lm.merge.vocab_lookups")
+        assert metrics.contains("metric name=context_lm.merge.oov_scored")
+        assert metrics.contains("metric name=context_lm.merge.context_bigram_row")
+        assert metrics.contains("metric name=context_lm.merge.context_trigram_row")
 
         // Flag off gate is debug only.
         let k_off = kb.keyboard.load("fixtures/mini", st)?
@@ -339,6 +371,17 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         kb.keyboard.refresh_candidates(mut k_quiet)
         assert k_quiet.log.pending() == 0
         assert k_quiet.log.drain_text() == ""
+
+        // Info-only logs keep q6.phase debug events silent.
+        let k_info = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k_info, .En)
+        k_info.q6_en = q6_tiny_en_runtime()
+        k_info.q6_en_checked = true
+        kb.keyboard.enable_log(mut k_info, .Info, 64)
+        k_info.editor.set_text("hello ")
+        kb.keyboard.refresh_candidates(mut k_info)
+        assert k_info.log.pending() == 0
+        assert k_info.log.drain_text() == ""
     }
 }
 

@@ -66,33 +66,33 @@ production top-3 each lose one authored token while held-out metrics improve;
 EN improves across probes and production. Odd-low-frequency production top-1
 stays at one RU token and zero EN tokens.
 
-Manual `bench.yml` run `53240606630` (`suite=both`, `repeats=7`, `warmup=1`)
-measured the committed v3 models. `compare_ref=dev` is not usable yet because
-the `dev` runtime rejects BKLM v3 files; the prior v2/v1 reference numbers below
-come from earlier bench runs `53235025259` and `53190058931` (different CI
-runners, so timings are informational). Run `53240606630` itself completed
-green with report-only current results and artifact upload.
+Manual `bench.yml` run `53245247564` (`suite=engine`, `repeats=7`, `warmup=1`,
+`compare_ref=5c083c5`) measured the committed v3 models. The prior v2/v1
+reference numbers below come from earlier bench runs `53235025259` and
+`53190058931` (different CI runners, so timings are informational). The run
+completed green with report-only current results and artifact upload.
 
 | Scenario | Metric | Prior v2/v1 | BKLM v3 |
 |---|---|---:|---:|
 | `q6_ru.bin` | model bytes | 6,047,208 | 6,077,979 (+30,771) |
-| `q6_load_ru` | median load ms | 20.83 | 18.66 |
-| `q6_load_ru` | heap allocs / heap bytes | 21 / 6,624,213 | 24 / 6,659,360 |
-| `q6_load_ru` | retained total bytes | 6,620,943 | 6,655,918 (+34,975) |
-| `q6_load_ru` | class section / metadata bytes | 0 / 3,250 | 4,160 / 3,294 |
-| `q6_load_ru` | RSS after load | 49,160,192 | 48,234,496 |
+| `q6_load_ru` | median load ms | 20.83 | 22.09 |
+| `q6_load_ru` | heap allocs / heap bytes | 21 / 6,624,213 | 25 / 6,700,456 |
+| `q6_load_ru` | retained total bytes | 6,620,943 | 6,697,006 (+76,063) |
+| `q6_load_ru` | class section / metadata / score-table bytes | 0 / 3,250 / 0 | 4,160 / 3,294 / 41,088 |
+| `q6_load_ru` | RSS after load | 49,160,192 | 48,189,440 |
 | `q6_en.bin` | model bytes | 4,459,791 | 3,562,359 (-897,432) |
-| `q6_load_en` | median load ms | 12.52 | 11.58 |
-| `q6_load_en` | heap allocs / heap bytes | 24 / 5,093,128 | 24 / 3,996,900 |
-| `q6_load_en` | retained total bytes | 5,089,813 | 3,993,434 (-1,096,379) |
-| `q6_load_en` | class section / metadata bytes | 0 / 3,229 | 1,000 / 3,294 |
-| `q6_load_en` | RSS after load | 47,595,520 | 45,666,304 |
+| `q6_load_en` | median load ms | 12.52 | 13.69 |
+| `q6_load_en` | heap allocs / heap bytes | 24 / 5,093,128 | 25 / 4,037,996 |
+| `q6_load_en` | retained total bytes | 5,089,813 | 4,034,522 (-1,055,291) |
+| `q6_load_en` | class section / metadata / score-table bytes | 0 / 3,229 / 0 | 1,000 / 3,294 / 41,088 |
+| `q6_load_en` | RSS after load | 47,595,520 | 45,600,768 |
 
-The v3 format adds 34,975 retained bytes to RU (mostly the packed class section
-and rules) and cuts EN retained memory by 1,096,379 bytes because the EN model
-file shrinks by 897,432 bytes and its v1 unigram arrays are gone. Both remain
-well inside the existing memory and model-size guards. The full retained
-component table is in [memory-architecture.md](memory-architecture.md).
+The v3 format plus predecoded score tables add 76,063 retained bytes to RU
+(including the packed class section/rules and 41,088 B table) and cut EN
+retained memory by 1,055,291 bytes because the EN model file shrinks by 897,432
+bytes and its v1 unigram arrays are gone. Both remain well inside the existing
+memory and model-size guards. The full retained component table is in
+[memory-architecture.md](memory-architecture.md).
 
 Unknown/deleted-owner placeholders (`\N`) counted separately: RU 48, EN 44,334.
 GitHub registers `workflow_dispatch` workflows only when the workflow file

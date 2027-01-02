@@ -94,6 +94,7 @@ fn push_q6_memory(mut out: str, prefix: str, loaded: bool, checked: bool, m: kb.
     out.push("${prefix}_trigram_bytes=${m.trigram_bytes}\n")
     out.push("${prefix}_metadata_bytes=${m.metadata_bytes}\n")
     out.push("${prefix}_class_bytes=${m.class_bytes}\n")
+    out.push("${prefix}_table_bytes=${m.table_bytes}\n")
     out.push("${prefix}_top_bytes=${m.top_unigram_bytes}\n")
     out.push("${prefix}_total_bytes=${m.total_bytes}\n")
 }

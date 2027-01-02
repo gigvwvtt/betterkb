@@ -48,6 +48,7 @@ python3 tools/bench_engine.py ./build/betterkb --repeats 7 \
 | `swipe_rabota`, `swipe_privet`, `swipe_mama`, `swipe_papa` | идеальная траектория, декодирование и ранжирование | по 10 |
 | `swipe_match_rabota` | только matcher на идеальной траектории `работа` | 10 |
 | `next_word_prediction` | обновление next-word кандидатов после `я ` | 30 |
+| `q6_score_merge` | production Q6 merge (`refresh_candidates`) для RU-контекста `я не ` (триграмма + биграмма + top unigrams) с публичной моделью; покрывает подготовку контекста, staging id-кандидатов, score math и merge; отчёт `allocs`, `heap_bytes`, `rss_bytes` | 30 |
 | `nextword_predict_ru` | `NextWords.predict` для `я ` | 30 |
 | `nextword_model_next` | `NextModel.next` для `я ` | 100 |
 | `nextword_load_ru` | загрузка минимальной русской next-word модели из `fixtures/mini/` | 1 |
@@ -136,8 +137,10 @@ Golden fixtures проверяются read-only в `blood test` и CI; обно
 и `rss_bytes`; харнесс пишет их медианы в поле `memory` сценария и отдельную
 таблицу в выводе. Строки Q6 также печатают поля удержанной памяти модели
 `q6_total_bytes`, `q6_source_bytes`, `q6_vocab_bytes`, `q6_unigram_bytes`,
-`q6_bigram_bytes`, `q6_trigram_bytes`, `q6_metadata_bytes`, `q6_class_bytes` и `q6_top_bytes`. Для нового сценария `gen_ngrams_slice` старый baseline без
-него не считается ошибкой (`OPTIONAL_BENCH_SCENARIOS`).
+`q6_bigram_bytes`, `q6_trigram_bytes`, `q6_metadata_bytes`, `q6_class_bytes`,
+`q6_table_bytes` и `q6_top_bytes`. Для сценариев, добавленных позже
+(например, `q6_score_merge` и `gen_ngrams_slice`), старый baseline без них
+не считается ошибкой (`OPTIONAL_BENCH_SCENARIOS`).
 
 Обычный CI запускает только `--self-test`; manual dispatch запускает
 report-only `bench_gate.py` и публикует артефакт `betterkb-bench-gate`.

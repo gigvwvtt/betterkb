@@ -141,12 +141,28 @@ suggestions).
   row entry varints from the source image. There is no v2 `u8` to `u16` table
   expansion and no precision change; scores and suggestion probabilities match
   the full decoder. `q6.load` reports `cost_width=8|16`.
+- Predecoded score tables: `CompactScoreTables` holds one flat `Vec<f64>` built
+  once per loaded model after validation. For v2/v3 it predecodes the 256-entry
+  unigram cost table, 256-entry row-cost table and 256-entry q8 backoff weight
+  table with the same `exp2` mapping used by `cost_to_probability`; for v3 it
+  also predecodes the 16-entry unigram, 256-entry bigram and 4,096-entry
+  trigram class probability tables. The small table is 5,136 `f64` values
+  (41,088 B) for v3 and 768 values (6,144 B) for v2; v1 arbitrary q16 varint
+  costs stay on the exact `cost_to_probability` fallback. `table_bytes` reports
+  the table capacity in memory reports and `q6.load`.
 - Bigram rows: `CompactBigramRows` keeps sorted width-aware contexts and one
   `u32` source offset per row plus the section end. Entries are parsed from the
   source image on demand during candidate lookup, union building and scoring.
   v1 row offsets point at the row header (context delta and count are skipped
   when entering a row); v2 entries are contiguous because contexts live in the
   bitmap and counts in the packed stream. Row counts are not copied.
+- Prepared context: `prepare_score(model, prev2, prev1)` resolves the context
+  class/backoff state, the bigram row and value range, and the trigram row hit
+  once for a `(prev2, prev1)` pair. `score_prepared` scores every candidate
+  against those hits; the public `score_ids_key` and `RuntimeModel.score_canonical`
+  wrap the same prepare-and-score path, and the production merge prepares once
+  per refresh. Known model candidates carry their vocabulary id and score
+  without another vocabulary lookup; non-model or OOV candidates look up once.
 - Trigram rows: `CompactTrigramRows` stores the row and entry counts, a source
   offset checkpoint every `TRIGRAM_BLOCK_ROWS = 16` rows, and the previous
   `w1`/`w2` context at each checkpoint for delta/tag decoding. Lookups
@@ -159,13 +175,14 @@ suggestions).
   is included in `total_bytes`.
 
 `betterkb memory` and `Keyboard.memory_report` count the retained source buffer
-and compact index capacities (including `metadata_bytes` and `top_bytes`).
-`q6.load` and `q6.state` report `retained_bytes`, `source_bytes`, component
+and compact index capacities (including `metadata_bytes`, `table_bytes` and
+`top_bytes`). `q6.load` reports `retained_bytes`, `source_bytes`, component
 bytes (`vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`,
-`class_bytes`), `id_width`, `cost_width` and `vocab_restarts`. A loaded v3 RU
-model retains roughly 6.66 MB and the v3 EN model roughly 3.99 MB: most of each
-is the validated file image, while the indexes and class rules are well under
-1 MB. The previous v2/v1 models retained 6.62 MB and 5.09 MB; the compact-array
+`class_bytes`, `table_bytes`), `id_width`, `cost_width` and `vocab_restarts`.
+`q6.state` repeats `retained_bytes`, `source_bytes`, `id_width`, `cost_width`
+and `vocab_restarts`. A loaded v3 RU model retains roughly 6.70 MB and the v3
+EN model roughly 4.00 MB: most of each is the validated file image, while the
+indexes, class rules and predecoded score tables are well under 1 MB. The previous v2/v1 models retained 6.62 MB and 5.09 MB; the compact-array
 runtime retained about 8.7 MB and 5.9 MB, and the expanded CSR runtime about
 17.9 MB and 9.8 MB. See [memory-architecture.md](memory-architecture.md) for CI
 bench measurements.
@@ -187,9 +204,13 @@ The runtime module is `pkg/kb/context_lm/runtime.blood` (namespace
 | `canonical_candidate_id(model, lang, word)` | Vocabulary id for a canonical candidate |
 | `context_ids(model, lang, text)` / `context_ids_for(...)` | Map context words to ids, folding OOV to `UNK_ID` |
 | `score_ids(...)` / `score_candidate(...)` | Return `ScoreComponents` for a candidate |
+| `prepare_score(model, prev2, prev1)` / `score_prepared(...)` | Resolve context rows once and score a candidate against the prepared context |
+| `RuntimeModel.prepare_score_context(...)` / `score_prepared_context(...)` | RuntimeModel prepared-context scoring used by the production merge |
+| `RuntimeModel.score_canonical(prev2, prev1, key)` | Public key-based scoring path with the same prepared semantics |
+| `RuntimeModel.union_ids(...)` / `union_ids_prepared(...)` | Bounded candidate ids from row hits and top unigrams |
 | `RuntimeModel.suggest_ids(prev2, prev1, limit)` | Ranked model continuations with score components |
 | `RuntimeModel.suggest(text, limit)` | Ranked model continuations after context extraction |
-| `RuntimeModel.memory_bytes(model)` | Capacity-based retained bytes for compact vocabulary, unigrams, rows, metadata and top ids |
+| `RuntimeModel.memory_bytes(model)` | Capacity-based retained bytes for compact vocabulary, unigrams, rows, metadata, score tables and top ids |
 | `empty_model_memory()` | Zeroed `ContextModelMemory` for inactive language reports |
 
 `RuntimeModel` holds the compact source-image model, its language code, its
@@ -309,7 +330,10 @@ loaded, the existing list is returned untouched. When a model is active:
    words as a low prior, and Q6 ids from the current trigram row (at most 64),
    bigram row (at most 64) and the top 64 unigrams. The Q6 request is no
    longer pre-truncated to six. Duplicates are merged by canonical key and
-   surface spelling instead of being emitted twice.
+   surface spelling instead of being emitted twice. Model-vocabulary candidates
+   carry their known model id through staging and duplicate merging; scoring
+   resolves the context rows once per refresh, scores staged id candidates
+   without a vocabulary lookup, and looks up each non-model/OOV candidate once.
 2. Each candidate receives one fused score from `prediction_rank.blood`:
    `log P_lm` (weight 1.0), dictionary log-frequency prior (0.10), capped user
    count evidence (0.50 * log1p, capped at 8), learned pair probability (0.50),
@@ -354,10 +378,11 @@ and info-level logs stay silent for Q6 events. Events use source `context_lm`:
 
 | Event | Fields | When |
 |---|---|---|
-| `q6.load` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`, `class_bytes`, `words`, `bigram_rows`, `trigram_rows`, `id_width`, `cost_width`, `vocab_restarts`, `elapsed_us` | `ensure_q6` load attempt, flag-off skip or result |
+| `q6.load` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`, `class_bytes`, `table_bytes`, `words`, `bigram_rows`, `trigram_rows`, `id_width`, `cost_width`, `vocab_restarts`, `elapsed_us` | `ensure_q6` load attempt, flag-off skip or result |
 | `q6.state` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows`, `id_width`, `cost_width`, `vocab_restarts` | CLI startup snapshot after logging is configured |
 | `q6.gate` | `gate`, `flag`, `lang`, `incognito` | Next-word prediction skipped because the flag is off or the model is absent |
 | `q6.score` | `gate`, `flag`, `lang`, `context_words`, `context_unknown`, `ctx_unknown`, `prev1_known`, `bos_prev2`, `legacy`, `added`, `blocked`, `rejected_blocked`, `rejected_repeat`, `rejected_duplicate`, `considered`, `kept`, `model_candidates`, `user_candidates`, `fallback_candidates`, `legacy_candidates`, `elapsed_us`, `top_source`, `top_lm_layer`, `top_origin`, `top_source_mask`, `top_cost`, `top_prob`, `final_score`, `user_count`, `recency`, `fallback`, `reason`, `incognito` | One summary per Q6-merged next-word refresh |
+| `q6.phase` | `gate=merge`, `reason=row_once`, `lang`, `ctx_bi_row`, `ctx_tri_row`, `ctx_tri_entries`, `context_us`, `staging_us`, `vocab_us`, `score_us`, `rank_us`, `merge_us`, `staged`, `union_ids`, `id_scored`, `vocab_lookups`, `oov_scored`, `predecode`, `incognito` | One bounded phase summary per Q6 refresh |
 | `q6.candidate` | `rank`, `origin`, `source`, `lm_layer`, `source_mask`, `bos_prev2`, `ctx_unknown`, `prev1_known`, `known`, `p1`, `p2`, `p3`, `prob`, `cost`, `bo_bi_q8`, `bo_tri_q8`, `tri_row`, `tri_direct`, `bi_row`, `bi_direct`, `class`, `class_applied`, `class_backoff`, `class_within`, `oov_prior`, `display_rule`, `final_score`, `lm_log`, `lm_term`, `uni_term`, `dict_term`, `user_term`, `recency_term`, `penalty_term`, `dict_prior`, `user_count`, `pair_prob`, `recency`, `user_evidence`, `fallback`, `odd_low_frequency`, `reason`, `gate` | Up to `SHOWN` selected candidates per refresh |
 
 `bos_prev2=true` marks a one-word context where the trigram lookup used
@@ -381,11 +406,19 @@ CLI flags, for example:
 betterkb --log debug --log-file /tmp/betterkb.log next ru "я "
 ```
 
-Search for `src=context_lm ev=q6.load`, `ev=q6.gate`, `ev=q6.score` and
-`ev=q6.candidate`. Metrics recorded through the shared logging seam are
-`context_lm.load_ns`, `context_lm.model_bytes`, `context_lm.retained_bytes`,
-`context_lm.source_bytes`, `context_lm.score_ns`,
-`context_lm.pred.refresh`, `context_lm.pred.considered`,
+Search for `src=context_lm ev=q6.load`, `ev=q6.gate`, `ev=q6.score`,
+`ev=q6.phase` and `ev=q6.candidate`. Metrics recorded through the shared
+logging seam are `context_lm.load_ns`, `context_lm.model_bytes`,
+`context_lm.retained_bytes`, `context_lm.source_bytes`,
+`context_lm.class_bytes`, `context_lm.table_bytes`, `context_lm.score_ns`,
+`context_lm.merge.context_ns`, `context_lm.merge.staging_ns`,
+`context_lm.merge.vocab_ns`, `context_lm.merge.score_ns`,
+`context_lm.merge.rank_ns`, `context_lm.merge.merge_ns`,
+`context_lm.merge.staged`, `context_lm.merge.union_ids`,
+`context_lm.merge.id_scored`, `context_lm.merge.vocab_lookups`,
+`context_lm.merge.oov_scored`, `context_lm.merge.context_bigram_row`,
+`context_lm.merge.context_trigram_row`, `context_lm.pred.refresh`,
+`context_lm.pred.considered`,
 `context_lm.pred.ctx_unknown`, `context_lm.pred.prev1_known`,
 `context_lm.pred.fallback_top`, `context_lm.pred.odd_low_top`,
 `context_lm.pred.user_top`, `context_lm.pred.user_demoted`,
@@ -416,39 +449,47 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   component sizes, `id_width`, `cost_width` and `vocab_restarts`. See
   [memory-architecture.md](memory-architecture.md).
 - No file I/O runs on the per-key or per-candidate hot path. Scoring does one
-  context tokenization per refresh, one binary search per layer, at most one
-  16-row trigram block scan and a bounded in-place scan of the selected row
-  entries (no row copy allocations). The production union streams row entries
+  context tokenization per refresh, resolves the context bigram range and
+  trigram row once in `prepare_score`, and reuses those hits for every
+  candidate. Bigram/trigram candidate lookups scan selected row entries in
+  place (no row copy allocations). The production union streams row entries
   directly into the bounded id list: at most 64 ids per row plus the 64 retained
   top unigrams (at most 192 unique ids), scores the deduplicated union once, and
-  keeps only the top ten trace slots plus the three displayed words. Raw
-  scoring a candidate does not allocate (`@budget(max_heap_allocs: 0)` covers
-  it); the production union/dedupe arrays are bounded and the trace vector is
-  reused across refreshes.
+  keeps only the top ten trace slots plus the three displayed words. Raw scoring
+  a candidate, both through `score_ids` and through `prepare_score` plus
+  `score_prepared`, does not allocate (`@budget(max_heap_allocs: 0)` covers
+  both); the production union/dedupe arrays are bounded and the trace vector is
+  reused across refreshes. Phase timings/counts and `q6.phase` are emitted only
+  when metrics or debug logging are enabled, so the default hot path stays
+  quiet.
 - With no Q6 files, `load_lazy` does no Q6 I/O; the only added hot-path work is
   the disabled-check and a null option test. With files present, loading cost
   and merge cost are measured through the existing CI benchmark workflows
   (`bench.yml`) and the `context_lm.load_ns`, `context_lm.retained_bytes`,
-  `context_lm.source_bytes` and `context_lm.score_ns` metrics.
-  The `q6_load_ru` and `q6_load_en` bench scenarios also report heap
-  allocation counts, heap bytes, RSS after load and `q6_*_bytes` retained
-  fields. Source-image runtime numbers come from CI `bench.yml` runs, not local
-  measurements. Run `53240606630` (`suite=both`, `repeats=7`, `warmup=1`) on
-  the committed BKLM v3 models measured 24/24 allocations per load, 18.66/11.58
-  ms median load time, 48.2/45.7 MB RSS after load, and retained model bytes
-  6,655,918 RU / 3,993,434 EN (class sections 4,160 / 1,000 B). Earlier v2/v1
-  run `53192515998` measured 21/24 allocations, 28.04/16.60 ms, 49.0/47.4 MB
-  RSS and 6,620,943 / 5,089,813 retained bytes. The `compare_ref=dev` baseline
-  is not usable with committed v3 models until `dev` gains the v3 reader. The
-  benchmark harness pins
-  the glibc mmap threshold for both binaries so earlier scenarios do not leave
-  freed heap pages for later dictionary loads; with that fair comparison
-  `dictionary_load_ru` is 9.08 ms versus 9.71 ms (-6.5%) and
-  `dictionary_load_en` 4.48 ms versus 5.02 ms (-10.6%) with identical allocs and
-  heap bytes. Score/suggestion parity is asserted against the full decoder for
-  synthetic v1/v2 models and the committed RU/EN models, including
-  allocation-free raw scoring (`@budget(max_heap_allocs: 0)`) and source-backed
-  memory budgets.
+  `context_lm.source_bytes`, `context_lm.table_bytes`, `context_lm.score_ns`
+  and `context_lm.merge.*` metrics. The `q6_load_ru` and `q6_load_en` bench
+  scenarios also report heap allocation counts, heap bytes, RSS after load and
+  `q6_*_bytes` retained fields; `q6_score_merge` reports merge latency,
+  allocations and heap bytes for the production RU context. Source-image
+  runtime numbers come from CI `bench.yml` runs, not local measurements.
+  Same-job run `53245247564` (`suite=engine`, `repeats=7`, `warmup=1`,
+  `compare_ref=5c083c5`) measured the committed BKLM v3 models: 25/25
+  allocations per load, 22.09/13.69 ms median load time, 48.2/45.6 MB RSS after
+  load, and retained model bytes 6,697,006 RU / 4,034,522 EN (source
+  6,077,980 / 3,562,360 B, class sections 4,160 / 1,000 B, predecoded score
+  tables 41,088 B each). The baseline side of the same job measured 24/24 load
+  allocations and 22.16/13.73 ms median load. For `q6_score_merge`, the same job
+  measured baseline -> current median 5.04588 -> 4.97201 ms (-1.5%), p95
+  5.13289 -> 5.08310 ms (-1.0%), heap allocation count 1045.8 -> 1045.8
+  (unchanged) and heap bytes 16,119,782.6 -> 16,123,238.6. The latency delta is
+  small and should be read as report-only measurement, not a large-speedup
+  claim; the allocation count did not increase. Earlier v2/v1 history is in
+  [memory-architecture.md](memory-architecture.md). Score/suggestion parity is
+  asserted against the full decoder for synthetic v1/v2/v3 models and the
+  committed RU/EN models, including allocation-free raw scoring and prepared
+  scoring (`@budget(max_heap_allocs: 0)`), prepared-context parity, and
+  source-backed memory budgets; the public merge refresh also has a Blood
+  allocation budget guard.
 
 ## Deferred work
 

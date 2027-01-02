@@ -185,10 +185,7 @@ priv fn rt_bigram_range(m: CompactModel, row: u64) -> Option<(u64, u64)> {
     .Some((mut_start, end))
 }
 
-priv fn rt_bigram_find_cost(m: CompactModel, row: u64, word: u32) -> Option<u16> {
-    let .Some(rng) = rt_bigram_range(m, row) else { return .None }
-    let start = rng.0
-    let end = rng.1
+priv fn rt_bigram_find_cost_range(m: CompactModel, start: u64, end: u64, word: u32) -> Option<u16> {
     let bytes: [u8] = m.source.view_of()
     let prev_word: u64 = 0u64
     let pos = start
@@ -583,8 +580,98 @@ priv fn class_within_probability(m: CompactModel, p1: f64, cand_class: u8) -> f6
     }
 }
 
-pub fn score_ids_key(m: CompactModel, lang: str, key: str, prev2: Option<u32>, prev1: Option<u32>, candidate: Option<u32>) -> ScoreComponents {
+/// Resolve context rows and class/backoff state once for a scoring batch.
+pub fn prepare_score(m: CompactModel, prev2: Option<u32>, prev1: Option<u32>) -> ScorePrep {
     let class_ready = class_model_ready(m)
+    let ctx1 = match prev1 {
+        .Some(id) => context_id_or_unk(m, id),
+        .None => if valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+    }
+    let bo1 = if valid_id(m, ctx1) {
+        compact_unigram_backoff(m, ctx1.to_u64())
+    } else {
+        255u8
+    }
+    let c_prev1: u8 = if class_ready {
+        compact_class_word_id_class(m, ctx1.to_u64())
+    } else {
+        CLASS_SPECIAL
+    }
+    let mu2 = if class_ready { score_weight_q8(m, m.classes.weight_bigram_q8) } else { 0.0 }
+    let mu3 = if class_ready { score_weight_q8(m, m.classes.weight_trigram_q8) } else { 0.0 }
+    let oov_mass = if class_ready { score_weight_q8(m, m.classes.oov_mass_q8) } else { 0.0 }
+
+    let brow = rt_find_bigram_row(m.bigram_rows, ctx1)
+    let mut_bigram_row = brow >= 0
+    let mut_bigram_row_index: u64 = 0
+    let mut_bigram_range_ok = false
+    let mut_bigram_start: u64 = 0
+    let mut_bigram_end: u64 = 0
+    if mut_bigram_row {
+        let ri = brow.to_u64()
+        mut_bigram_row_index = ri
+        match rt_bigram_range(m, ri) {
+            .Some(rng) => {
+                mut_bigram_range_ok = true
+                mut_bigram_start = rng.0
+                mut_bigram_end = rng.1
+            }
+            .None => {}
+        }
+    }
+
+    let has_tri = prev1 is .Some(_)
+    let mut_c_prev2: u8 = CLASS_SPECIAL
+    let mut_trigram_row = false
+    let mut_trigram_row_index: u64 = 0
+    let mut_trigram_entry_off: u64 = 0
+    let mut_trigram_count: u64 = 0
+    let mut_trigram_backoff: u8 = 255u8
+    if has_tri {
+        let a = match prev2 {
+            .Some(id) => context_id_or_unk(m, id),
+            .None => if valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
+        }
+        if class_ready {
+            mut_c_prev2 = compact_class_word_id_class(m, a.to_u64())
+        }
+        match rt_find_trigram_row(m, a, ctx1) {
+            .Some(hit) => {
+                mut_trigram_row = true
+                mut_trigram_row_index = hit.row
+                mut_trigram_entry_off = hit.entry_off
+                mut_trigram_count = hit.count
+                mut_trigram_backoff = hit.backoff
+            }
+            .None => {}
+        }
+    }
+    ScorePrep {
+        class_ready: class_ready,
+        bo1: bo1,
+        c_prev1: c_prev1,
+        has_tri: has_tri,
+        c_prev2: mut_c_prev2,
+        bigram_row: mut_bigram_row,
+        bigram_row_index: mut_bigram_row_index,
+        bigram_range_ok: mut_bigram_range_ok,
+        bigram_start: mut_bigram_start,
+        bigram_end: mut_bigram_end,
+        trigram_row: mut_trigram_row,
+        trigram_row_index: mut_trigram_row_index,
+        trigram_entry_off: mut_trigram_entry_off,
+        trigram_count: mut_trigram_count,
+        trigram_backoff: mut_trigram_backoff,
+        mu2: mu2,
+        mu3: mu3,
+        oov_mass: oov_mass,
+    }
+}
+
+/// Prepared-context scoring path. `key` is only read for OOV class and OOV
+/// prior decisions; known candidates score by id without vocabulary lookup.
+pub fn score_prepared(m: CompactModel, prep: ScorePrep, lang: str, key: str, candidate: Option<u32>) -> ScoreComponents {
+    let class_ready = prep.class_ready
     let known = match candidate {
         .Some(id) => valid_id(m, id),
         .None => false,
@@ -598,7 +685,7 @@ pub fn score_ids_key(m: CompactModel, lang: str, key: str, prev2: Option<u32>, p
         UNK_ID
     }
     let p1: f64 = if known {
-        cost_to_probability(compact_unigram_cost_q16(m, cand_id.to_u64()))
+        score_unigram_probability(m, cand_id.to_u64())
     } else {
         0.0
     }
@@ -625,23 +712,10 @@ pub fn score_ids_key(m: CompactModel, lang: str, key: str, prev2: Option<u32>, p
     } else {
         1.0
     }
-    let mu2 = if class_ready { m.classes.weight_bigram_q8.to_f64() / 255.0 } else { 0.0 }
-    let mu3 = if class_ready { m.classes.weight_trigram_q8.to_f64() / 255.0 } else { 0.0 }
-
-    let ctx1 = match prev1 {
-        .Some(id) => context_id_or_unk(m, id),
-        .None => if valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
-    }
-    let bo1 = if valid_id(m, ctx1) {
-        compact_unigram_backoff(m, ctx1.to_u64())
-    } else {
-        255u8
-    }
-    let c_prev1: u8 = if class_ready {
-        compact_class_word_id_class(m, ctx1.to_u64())
-    } else {
-        CLASS_SPECIAL
-    }
+    let mu2 = prep.mu2
+    let mu3 = prep.mu3
+    let bo1 = prep.bo1
+    let c_prev1 = prep.c_prev1
     let pcls2: f64 = if class_ready {
         compact_class_bigram_probability(m, c_prev1.to_u64(), cand_class.to_u64())
     } else {
@@ -656,19 +730,22 @@ pub fn score_ids_key(m: CompactModel, lang: str, key: str, prev2: Option<u32>, p
     let mut_class_backoff: f64 = 0.0
     let mut_class_within: f64 = if class_ready && known { within } else { 0.0 }
 
-    let brow = rt_find_bigram_row(m.bigram_rows, ctx1)
-    let mut_bigram_row = brow >= 0
+    let mut_bigram_row = prep.bigram_row
     let mut_bigram_direct = false
     let mut_bigram_backoff = 255u8
     let mut_p2 = p1
     let mut_bigram_layer = if p1 > 0.0 { LAYER_UNIGRAM } else { LAYER_NONE }
     if mut_bigram_row && known {
-        let ri = brow.to_u64()
-        match rt_bigram_find_cost(m, ri, cand_id) {
+        let found: Option<u16> = if prep.bigram_range_ok {
+            rt_bigram_find_cost_range(m, prep.bigram_start, prep.bigram_end, cand_id)
+        } else {
+            .None
+        }
+        match found {
             .Some(cost) => {
                 mut_bigram_direct = true
                 mut_bigram_backoff = 255u8
-                mut_p2 = cost_to_probability(cost)
+                mut_p2 = score_row_probability(m, cost)
                 mut_bigram_layer = LAYER_BIGRAM
             }
             .None => {}
@@ -677,7 +754,7 @@ pub fn score_ids_key(m: CompactModel, lang: str, key: str, prev2: Option<u32>, p
     if !mut_bigram_direct {
         if class_ready && known {
             if mut_bigram_row {
-                let weight = bo1.to_f64() / 255.0
+                let weight = score_weight_q8(m, bo1)
                 mut_p2 = weight * b2lower
                 mut_bigram_backoff = bo1
             } else {
@@ -690,67 +767,65 @@ pub fn score_ids_key(m: CompactModel, lang: str, key: str, prev2: Option<u32>, p
             mut_p2 = 0.0
             mut_bigram_backoff = bo1
         } else {
-            let weight = bo1.to_f64() / 255.0
+            let weight = score_weight_q8(m, bo1)
             mut_p2 = p1 * weight
             mut_bigram_backoff = bo1
         }
     }
 
-    let has_tri = prev1 is .Some(_)
+    let has_tri = prep.has_tri
     let mut_trigram_row = false
     let mut_trigram_direct = false
     let mut_trigram_backoff = 255u8
     let mut_p3 = mut_p2
     let mut_c_prev2: u8 = CLASS_SPECIAL
     if has_tri {
-        let a = match prev2 {
-            .Some(id) => context_id_or_unk(m, id),
-            .None => if valid_id(m, BOS_ID) { BOS_ID } else { 0u32 },
-        }
         if class_ready {
-            mut_c_prev2 = compact_class_word_id_class(m, a.to_u64())
+            mut_c_prev2 = prep.c_prev2
         }
-        let b = ctx1
-        match rt_find_trigram_row(m, a, b) {
-            .Some(hit) => {
-                mut_trigram_row = true
-                if known {
-                    match rt_trigram_find_cost(m, hit, cand_id) {
-                        .Some(cost) => {
-                            mut_trigram_direct = true
-                            mut_trigram_backoff = 255u8
-                            mut_p3 = cost_to_probability(cost)
-                        }
-                        .None => {
-                            let bo2 = hit.backoff
-                            mut_trigram_backoff = bo2
-                            let weight = bo2.to_f64() / 255.0
-                            if class_ready {
-                                let pcls3 = compact_class_trigram_probability(m, mut_c_prev2.to_u64(), c_prev1.to_u64(), cand_class.to_u64())
-                                let b3lower = mu3 * pcls3 * within + (1.0 - mu3) * mut_p2
-                                mut_p3 = weight * b3lower
-                                mut_class_applied = true
-                                mut_class_backoff = pcls3
-                            } else {
-                                mut_p3 = mut_p2 * weight
-                            }
+        if prep.trigram_row {
+            mut_trigram_row = true
+            if known {
+                let hit = TrigramHit {
+                    row: prep.trigram_row_index,
+                    entry_off: prep.trigram_entry_off,
+                    count: prep.trigram_count,
+                    backoff: prep.trigram_backoff,
+                }
+                match rt_trigram_find_cost(m, hit, cand_id) {
+                    .Some(cost) => {
+                        mut_trigram_direct = true
+                        mut_trigram_backoff = 255u8
+                        mut_p3 = score_row_probability(m, cost)
+                    }
+                    .None => {
+                        let bo2 = prep.trigram_backoff
+                        mut_trigram_backoff = bo2
+                        let weight = score_weight_q8(m, bo2)
+                        if class_ready {
+                            let pcls3 = compact_class_trigram_probability(m, mut_c_prev2.to_u64(), c_prev1.to_u64(), cand_class.to_u64())
+                            let b3lower = mu3 * pcls3 * within + (1.0 - mu3) * mut_p2
+                            mut_p3 = weight * b3lower
+                            mut_class_applied = true
+                            mut_class_backoff = pcls3
+                        } else {
+                            mut_p3 = mut_p2 * weight
                         }
                     }
-                } else {
-                    let bo2 = hit.backoff
-                    mut_trigram_backoff = bo2
-                    mut_p3 = mut_p2 * (bo2.to_f64() / 255.0)
                 }
+            } else {
+                let bo2 = prep.trigram_backoff
+                mut_trigram_backoff = bo2
+                mut_p3 = mut_p2 * score_weight_q8(m, bo2)
             }
-            .None => {
-                if class_ready && known {
-                    let pcls3 = compact_class_trigram_probability(m, mut_c_prev2.to_u64(), c_prev1.to_u64(), cand_class.to_u64())
-                    let b3lower = mu3 * pcls3 * within + (1.0 - mu3) * mut_p2
-                    mut_p3 = b3lower
-                    mut_trigram_backoff = 255u8
-                    mut_class_applied = true
-                    mut_class_backoff = pcls3
-                }
+        } else {
+            if class_ready && known {
+                let pcls3 = compact_class_trigram_probability(m, mut_c_prev2.to_u64(), c_prev1.to_u64(), cand_class.to_u64())
+                let b3lower = mu3 * pcls3 * within + (1.0 - mu3) * mut_p2
+                mut_p3 = b3lower
+                mut_trigram_backoff = 255u8
+                mut_class_applied = true
+                mut_class_backoff = pcls3
             }
         }
     }
@@ -763,8 +838,7 @@ pub fn score_ids_key(m: CompactModel, lang: str, key: str, prev2: Option<u32>, p
         } else {
             pcls2
         }
-        let mass = m.classes.oov_mass_q8.to_f64() / 255.0
-        let raw = mass * pcls_ctx
+        let raw = prep.oov_mass * pcls_ctx
         let capped = if raw > OOV_PRIOR_CAP { OOV_PRIOR_CAP } else { raw }
         mut_oov_prior = capped
         if capped > 0.0 {
@@ -818,6 +892,11 @@ pub fn score_ids_key(m: CompactModel, lang: str, key: str, prev2: Option<u32>, p
     }
 }
 
+pub fn score_ids_key(m: CompactModel, lang: str, key: str, prev2: Option<u32>, prev1: Option<u32>, candidate: Option<u32>) -> ScoreComponents {
+    let prep = prepare_score(m, prev2, prev1)
+    score_prepared(m, prep, lang, key, candidate)
+}
+
 pub fn score_ids(m: CompactModel, prev2: Option<u32>, prev1: Option<u32>, candidate: Option<u32>) -> ScoreComponents {
     score_ids_key(m, "", "", prev2, prev1, candidate)
 }
@@ -829,7 +908,16 @@ pub fn score_candidate(m: CompactModel, lang: str, prev2: Option<str>, prev1: Op
         .None => kb.text.lower(candidate),
     }
     let cid = compact_word_id(m, key.clone())
-    score_ids_key(m, lang, key, ctx.0, ctx.1, cid)
+    let prep = prepare_score(m, ctx.0, ctx.1)
+    score_prepared(m, prep, lang, key, cid)
+}
+
+pub fn RuntimeModel.prepare_score_context(m: RuntimeModel, prev2: Option<u32>, prev1: Option<u32>) -> ScorePrep {
+    prepare_score(m.model, prev2, prev1)
+}
+
+pub fn RuntimeModel.score_prepared_context(m: RuntimeModel, prep: ScorePrep, key: str, candidate: Option<u32>) -> ScoreComponents {
+    score_prepared(m.model, prep, m.lang, key, candidate)
 }
 
 pub fn RuntimeModel.score_candidate(m: RuntimeModel, prev2: Option<str>, prev1: Option<str>, candidate: str) -> ScoreComponents {
@@ -839,12 +927,14 @@ pub fn RuntimeModel.score_candidate(m: RuntimeModel, prev2: Option<str>, prev1: 
         .None => kb.text.lower(candidate),
     }
     let cid = cached_word_id(m, key.clone())
-    score_ids_key(m.model, m.lang, key, ctx.0, ctx.1, cid)
+    let prep = prepare_score(m.model, ctx.0, ctx.1)
+    score_prepared(m.model, prep, m.lang, key, cid)
 }
 
 pub fn RuntimeModel.score_canonical(m: RuntimeModel, prev2: Option<u32>, prev1: Option<u32>, key: str) -> ScoreComponents {
+    let prep = prepare_score(m.model, prev2, prev1)
     let cid = cached_word_id(m, key.clone())
-    score_ids_key(m.model, m.lang, key, prev2, prev1, cid)
+    score_prepared(m.model, prep, m.lang, key, cid)
 }
 
 pub fn RuntimeModel.context_ids(m: RuntimeModel, text: str) -> (Option<u32>, Option<u32>) {
@@ -894,28 +984,24 @@ pub fn RuntimeModel.word_at_id(m: RuntimeModel, id: u32) -> str {
 /// row contributes at most `row_limit` ids so a dense experimental model cannot
 /// grow the union without bound.
 pub fn RuntimeModel.union_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Option<u32>, row_limit: u64) -> Vec<u32> {
+    let prep = prepare_score(m.model, prev2, prev1)
+    m.union_ids_prepared(prep, row_limit)
+}
+
+pub fn RuntimeModel.union_ids_prepared(m: RuntimeModel, prep: ScorePrep, row_limit: u64) -> Vec<u32> {
     let cap = if row_limit == 0 { 1 } else { row_limit }
     let ids: Vec<u32> = []
-    if prev1 is .Some(_) {
-        let a = match prev2 {
-            .Some(v) => context_id_or_unk(m.model, v),
-            .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
+    if prep.has_tri && prep.trigram_row {
+        let hit = TrigramHit {
+            row: prep.trigram_row_index,
+            entry_off: prep.trigram_entry_off,
+            count: prep.trigram_count,
+            backoff: prep.trigram_backoff,
         }
-        let b = match prev1 { .Some(v) => context_id_or_unk(m.model, v), .None => BOS_ID }
-        match rt_find_trigram_row(m.model, a, b) {
-            .Some(hit) => {
-                let _ = rt_trigram_add_ids(m.model, hit, mut ids, cap)
-            }
-            .None => {}
-        }
+        let _ = rt_trigram_add_ids(m.model, hit, mut ids, cap)
     }
-    let bctx = match prev1 {
-        .Some(id) => context_id_or_unk(m.model, id),
-        .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
-    }
-    let brow = rt_find_bigram_row(m.model.bigram_rows, bctx)
-    if brow >= 0 {
-        let _ = rt_bigram_add_ids(m.model, brow.to_u64(), mut ids, cap)
+    if prep.bigram_row {
+        let _ = rt_bigram_add_ids(m.model, prep.bigram_row_index, mut ids, cap)
     }
     for id in m.top_unigrams {
         if id >= SPECIAL_COUNT.to_u32() && valid_id(m.model, id) {
@@ -977,27 +1063,19 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
     if limit == 0 {
         return []
     }
+    let prep = prepare_score(m.model, prev2, prev1)
     let ids: Vec<u32> = []
-    if prev1 is .Some(_) {
-        let a = match prev2 {
-            .Some(v) => context_id_or_unk(m.model, v),
-            .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
+    if prep.has_tri && prep.trigram_row {
+        let hit = TrigramHit {
+            row: prep.trigram_row_index,
+            entry_off: prep.trigram_entry_off,
+            count: prep.trigram_count,
+            backoff: prep.trigram_backoff,
         }
-        let b = match prev1 { .Some(v) => context_id_or_unk(m.model, v), .None => BOS_ID }
-        match rt_find_trigram_row(m.model, a, b) {
-            .Some(hit) => {
-                let _ = rt_trigram_add_ids(m.model, hit, mut ids, 0u64)
-            }
-            .None => {}
-        }
+        let _ = rt_trigram_add_ids(m.model, hit, mut ids, 0u64)
     }
-    let bctx = match prev1 {
-        .Some(id) => context_id_or_unk(m.model, id),
-        .None => if valid_id(m.model, BOS_ID) { BOS_ID } else { 0u32 },
-    }
-    let brow = rt_find_bigram_row(m.model.bigram_rows, bctx)
-    if brow >= 0 {
-        let _ = rt_bigram_add_ids(m.model, brow.to_u64(), mut ids, 0u64)
+    if prep.bigram_row {
+        let _ = rt_bigram_add_ids(m.model, prep.bigram_row_index, mut ids, 0u64)
     }
     for id in m.top_unigrams {
         if id >= SPECIAL_COUNT.to_u32() && valid_id(m.model, id) {
@@ -1006,7 +1084,7 @@ pub fn RuntimeModel.suggest_ids(m: RuntimeModel, prev2: Option<u32>, prev1: Opti
     }
     let items: Vec<Suggestion> = []
     for id in ids {
-        let score = score_ids(m.model, prev2, prev1, .Some(id))
+        let score = score_prepared(m.model, prep, "", "", .Some(id))
         items.push(Suggestion {
             word_id: id,
             word: cached_word_string(m, id),
