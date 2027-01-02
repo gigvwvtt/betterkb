@@ -55,19 +55,12 @@ fn gen_parse_u64_flag(args: Vec<str>, i: u64, flag: str) -> Option<u64> needs { 
 
 fn gen_parse_f64_flag(args: Vec<str>, i: u64, flag: str) -> Option<f64> needs { std.sys.Stdio } {
     let raw = args[i + 1].clone()
-    match std.num.parse_f64(raw) {
-        .Some(v) => {
-            if v >= 0.0 {
-                .Some(v)
-            } else {
-                std.sys.Stdio.eprintln("gen-ngrams: ${flag} expects a non-negative number")
-                .None
-            }
-        }
-        .None => {
-            std.sys.Stdio.eprintln("gen-ngrams: ${flag} expects a non-negative number")
-            .None
-        }
+    let v = std.num.parse_f64(raw) ?? -1.0
+    if v >= 0.0 {
+        .Some(v)
+    } else {
+        std.sys.Stdio.eprintln("gen-ngrams: ${flag} expects a non-negative number")
+        .None
     }
 }
 

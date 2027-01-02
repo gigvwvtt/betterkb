@@ -13,7 +13,7 @@ pub const INVALID_ID: u64 = 0xFFFFFFFFFFFFFFFFu64
 pub const LINE_BUFFER_CAP: u64 = 64 * 1024
 pub const MAX_LINE_BYTES: u64 = 1024 * 1024
 
-pub const REQUIRED_META_KEYS: [str; 46] = [
+pub const REQUIRED_META_KEYS: [str; 47] = [
     "format", "lang", "tokenizer", "normalizer", "quantization",
     "smoothing", "class_policy", "class_rules", "class_rule_count",
     "class_weight_bigram_q8", "class_weight_trigram_q8", "class_oov_mass_q8",
