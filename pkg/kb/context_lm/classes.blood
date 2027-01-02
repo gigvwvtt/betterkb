@@ -186,9 +186,7 @@ pub fn load_class_rules(lang: str, dir: str) -> (Vec<ClassRule>, str) needs { st
     if !dir.is_empty() {
         let file = if lang == "ru" { "ru_rules.tsv" } else { "en_rules.tsv" }
         let path = std.path.join(dir, file)
-        let text = try {
-            std.sys.Fs.read_text(path)?
-        } catch {
+        let text = std.sys.Fs.read_text(path) catch {
             std.sys.IoError { .. } => "",
             std.Malformed { .. } => "",
         }

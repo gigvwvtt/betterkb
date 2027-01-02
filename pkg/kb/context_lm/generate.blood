@@ -1091,7 +1091,7 @@ fn make_trigram_rows_v3(p: Pass2, cfg: GenerateConfig, t: V3ClassTables, direct:
     (rows, entries_total)
 }
 
-fn build_v3_model(cfg: GenerateConfig, p2: Pass2, selected_words: Vec<str>, selected_counts: Vec<u64>, selected_flags: Vec<u8>, sentences_total: u64, sentences_train: u64, sentences_heldout: u64, sentences_validation: u64, tokens_train: u64, candidate_cap: u64, bigram_cap: u64, trigram_cap: u64, rss_limit: u64) -> V3BuildOut fails { std.Malformed } {
+fn build_v3_model(cfg: GenerateConfig, p2: Pass2, selected_words: Vec<str>, selected_counts: Vec<u64>, selected_flags: Vec<u8>, sentences_total: u64, sentences_train: u64, sentences_heldout: u64, sentences_validation: u64, tokens_train: u64, candidate_cap: u64, bigram_cap: u64, trigram_cap: u64, rss_limit: u64) -> V3BuildOut needs { std.sys.Fs } fails { std.Malformed } {
     guard_generator_rss(rss_limit)?
     let vocab_count = selected_words.len()
     let total_ids = vocab_count + SPECIAL_COUNT
@@ -1310,9 +1310,9 @@ fn build_v3_model(cfg: GenerateConfig, p2: Pass2, selected_words: Vec<str>, sele
     meta_push(mut meta, "class_rule_count", "${rules.len()}")
     meta_push(mut meta, "class_count", "${CLASS_COUNT}")
     meta_push(mut meta, "class_endings", "${CLASS_ENDING_COUNT}")
-    meta_push(mut meta, "class_weight_bigram_q8", "${mu2_q8}")
-    meta_push(mut meta, "class_weight_trigram_q8", "${mu3_q8}")
-    meta_push(mut meta, "class_oov_mass_q8", "${oov_q8}")
+    meta_push(mut meta, "class_weight_bigram_q8", "${mu2_q8.to_u64()}")
+    meta_push(mut meta, "class_weight_trigram_q8", "${mu3_q8.to_u64()}")
+    meta_push(mut meta, "class_oov_mass_q8", "${oov_q8.to_u64()}")
     let d2_q16 = (d2 * 65536.0).to_u64()
     let d3_q16 = (d3 * 65536.0).to_u64()
     meta_push(mut meta, "discount_bigram_q16", "${d2_q16}")

@@ -253,19 +253,21 @@ enabled, structured events flow through `kb.logging`:
   unsupported_alphabet`) and the text fallback `result`.
 - `src=context_lm ev=q6.load` (debug) — existing load fields plus
   `retained_bytes`, `source_bytes`, `vocab_bytes`, `unigram_bytes`,
-  `bigram_bytes`, `trigram_bytes`, `id_width`, `cost_width` and
+  `bigram_bytes`, `trigram_bytes`, `class_bytes`, `id_width`, `cost_width` and
   `vocab_restarts` for the source-image model. `q6.state` repeats
   `retained_bytes`, `source_bytes`, `id_width`, `cost_width` and
-  `vocab_restarts`. Metrics `context_lm.retained_bytes` and
-  `context_lm.source_bytes` record the loaded model's retained total and
-  source-image capacity. `q6.score` (debug) carries `ctx_unknown`, `prev1_known`,
+  `vocab_restarts`. Metrics `context_lm.retained_bytes`,
+  `context_lm.source_bytes` and `context_lm.class_bytes` record the loaded
+  model's retained total, source-image capacity and v3 class-section bytes
+  (`0` for v1/v2). `q6.score` (debug) carries `ctx_unknown`, `prev1_known`,
   `considered`, `rejected_blocked`, `rejected_repeat`, `rejected_duplicate`,
   source counts, top source mask/layer/final score/user evidence, fallback and
   reason. `q6.candidate` (debug, up to three lines) carries `source_mask`,
   `lm_layer`, score components (`lm_term`, `uni_term`, `dict_term`,
   `user_term`, `recency_term`, `penalty_term`, `final_score`), `dict_prior`,
   `user_count`, `pair_prob`, `recency`, `user_evidence`, `fallback`,
-  `odd_low_frequency`, `reason` and candidate `gate`. `uni_term` stays present
+  `odd_low_frequency`, `class`, `class_applied`, `class_backoff`,
+  `class_within`, `oov_prior`, `reason` and candidate `gate`. `uni_term` stays present
   as `0` because fused ranking no longer adds the redundant unigram prior, and
   `odd_low_frequency` is false for candidates with explicit user, learned or
   n-gram evidence. Logs never include the typed context or candidate text.

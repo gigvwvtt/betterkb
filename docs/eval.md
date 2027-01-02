@@ -61,7 +61,7 @@ only from a built CLI with an intentional command and review the diff:
 autocorrect, swipe, spatial-gate noise levels, candidate prefixes and learned
 next-word ranking. `eval report --json` prints the same rows as JSON.
 
-`eval q6` loads one BKLM v1 or v2 model and prints stable `q6_eval key=value` lines.
+`eval q6` loads one BKLM v1, v2 or v3 model and prints stable `q6_eval key=value` lines.
 Without `--corpus`, it evaluates the authored RU/EN probes through the model
 and through the production keyboard next-word row with the context model off
 and on, then prints `prod_nextword_eval` pipeline metrics (top-1/top-3,
@@ -101,7 +101,7 @@ as the current measurement for a change.
 | `.github/workflows/android-bench.yml` | Manual | Builds debug APKs, runs instrumentation benchmarks on an API 35 x86_64 emulator with ARM translation, and compares optional `compare_ref` results. |
 | `.github/workflows/android-e2e.yml` | Manual | Runs Maestro flows on an API 35 x86_64 emulator with ARM translation using the debug APK and `DebugActivity`. |
 | `.github/workflows/android-release.yml` | Manual | Builds a release APK for the ABI matrix, verifies native libraries and signature, uploads workflow artifacts and optionally publishes a GitHub Release with `SHA256SUMS`. |
-| `.github/workflows/q6-data.yml` | Manual | Downloads pinned Tatoeba RU/EN exports, prepares sentences, generates BKLM models (RU v2, EN v1 by default) and manifest, and uploads data and evaluation artifacts. An optional experiment dispatch invokes `betterkb q6-experiments` to run validation/held-out matrices. It never runs on push or pull request. |
+| `.github/workflows/q6-data.yml` | Manual | Downloads pinned Tatoeba RU/EN exports, prepares sentences, generates BKLM v3 models with Kneser-Ney smoothing and morphology class backoff and manifest, and uploads data and evaluation artifacts. An optional experiment dispatch invokes `betterkb q6-experiments` to run validation/held-out matrices. It never runs on push or pull request. |
 
 The `check` job verifies the committed public data pack with
 `./build/betterkb check-public-assets --verify`. It also runs `eval golden` and
@@ -120,7 +120,7 @@ third-party corpus data for normal PR checks.
 - Context model diagnostics: debug logs use `src=context_lm` with events
   `q6.load`, `q6.state`, `q6.gate`, `q6.score` and `q6.candidate`. Metrics are
   `context_lm.load_ns`, `context_lm.model_bytes`, `context_lm.retained_bytes`,
-  `context_lm.source_bytes`, `context_lm.score_ns` and the
+  `context_lm.source_bytes`, `context_lm.class_bytes`, `context_lm.score_ns` and the
   bounded `context_lm.pred.*` production counters for source mix, fallback,
   odd-low-frequency, OOV context, user evidence and user demotion.
   See [context-lm-runtime.md](context-lm-runtime.md).

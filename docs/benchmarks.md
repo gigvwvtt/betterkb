@@ -136,7 +136,7 @@ Golden fixtures проверяются read-only в `blood test` и CI; обно
 и `rss_bytes`; харнесс пишет их медианы в поле `memory` сценария и отдельную
 таблицу в выводе. Строки Q6 также печатают поля удержанной памяти модели
 `q6_total_bytes`, `q6_source_bytes`, `q6_vocab_bytes`, `q6_unigram_bytes`,
-`q6_bigram_bytes`, `q6_trigram_bytes`, `q6_metadata_bytes` и `q6_top_bytes`. Для нового сценария `gen_ngrams_slice` старый baseline без
+`q6_bigram_bytes`, `q6_trigram_bytes`, `q6_metadata_bytes`, `q6_class_bytes` и `q6_top_bytes`. Для нового сценария `gen_ngrams_slice` старый baseline без
 него не считается ошибкой (`OPTIONAL_BENCH_SCENARIOS`).
 
 Обычный CI запускает только `--self-test`; manual dispatch запускает

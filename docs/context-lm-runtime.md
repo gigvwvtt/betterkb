@@ -1,6 +1,6 @@
 # Context LM runtime
 
-The runtime layer loads BKLM v1 or v2 files as an optional Q6 context model for
+The runtime layer loads BKLM v1, v2 or v3 files as an optional Q6 context model for
 next-word suggestions. It never replaces the existing next-word models or
 dictionaries. When a model is absent, malformed, checksum-bad, unsupported or
 disabled by the `context_model` setting, the non-Q6 prediction path runs
@@ -16,8 +16,8 @@ The runtime looks for two flat files in the active data directory:
 
 | File | Language | Metadata requirement |
 |---|---|---|
-| `<data_dir>/q6_ru.bin` | Russian (`ru`) | `format=BKLM1` or `BKLM2`, `lang=ru` |
-| `<data_dir>/q6_en.bin` | English (`en`) | `format=BKLM1` or `BKLM2`, `lang=en` |
+| `<data_dir>/q6_ru.bin` | Russian (`ru`) | `format=BKLM1`, `BKLM2` or `BKLM3`, `lang=ru` |
+| `<data_dir>/q6_en.bin` | English (`en`) | `format=BKLM1`, `BKLM2` or `BKLM3`, `lang=en` |
 
 The committed RU/EN files live in `data/public/q6/`; Android staging copies
 them into the active data directory under the runtime names `q6_ru.bin` and
@@ -25,8 +25,8 @@ them into the active data directory under the runtime names `q6_ru.bin` and
 rebuilding the engine. Language-specific loaders reject a file when its magic or section structure is
 invalid, the CRC-32 does not match, the format version or flags are unsupported,
 or the metadata language/policy fields do not match the target language. Versions
-1 and 2 are accepted; their quantization metadata strings are validated per
-format version. These checks return a status and never panic.
+1, 2 and 3 are accepted; their quantization metadata strings and v3
+smoothing/class policy fields are validated per format version. These checks return a status and never panic.
 
 The loader reads the model file once, verifies the header length and payload
 CRC-32 over the whole file, then validates every section and retains the
@@ -102,20 +102,20 @@ when it is turned on.
 
 ## Compact runtime representation
 
-The runtime keeps the validated BKLM v1/v2 file image as one `Vec<u8>` and does
+The runtime keeps the validated BKLM v1/v2/v3 file image as one `Vec<u8>` and does
 not expand all 50k words into `Vec<str>` or copy every row entry into flat CSR
 tables. The implementation is split by responsibility under
 `pkg/kb/context_lm/`: `runtime.blood` (public load/API facade),
 `runtime_compact.blood` (compact indexes, source-image views and memory
 accounting), `runtime_vocab.blood` (source-image front-coded vocabulary),
-`runtime_decode.blood` (BKLM v1/v2 validation and index build) and
+`runtime_decode.blood` (BKLM v1/v2/v3 validation and index build) and
 `runtime_score.blood` (context extraction, on-demand row decoding, scoring and
 suggestions).
 
 - Source image: `CompactModel.source` retains the validated file bytes,
-  including the header and all sections. No re-encoding and no separate format
-  version are introduced; the committed RU v2 and EN v1 bytes stay unchanged.
-  `RuntimeModel` stays cloneable because it owns the byte buffer.
+  including the header and all sections. No re-encoding is introduced; the
+  committed RU/EN models are BKLM v3. `RuntimeModel` stays cloneable because it
+  owns the byte buffer.
 - Vocabulary: the retained index is `CompactVocab { data_off, data_len,
   restarts: Vec<u32> }` pointing into the source image. No `Vec<str>` is
   allocated at load. Word-to-id lookup binary-searches restart words and decodes
@@ -135,7 +135,8 @@ suggestions).
 - Costs: BKLM v2 unigram costs and backoffs are read in place from the 2-byte
   source entries and the packed 2-bit flag stream is read with `read_bits`; bigram
   and trigram row costs read the 1-byte v2 source codes and convert each code
-  with the exact format mapping. BKLM v1 keeps compact decoded `u16` q16
+  with the exact format mapping; BKLM v3 uses the same packed v2 word sections
+  plus the class section. BKLM v1 keeps compact decoded `u16` q16
   unigram costs/backoffs/flags because its unigram cost is a varint, and reads
   row entry varints from the source image. There is no v2 `u8` to `u16` table
   expansion and no precision change; scores and suggestion probabilities match
@@ -248,21 +249,35 @@ For a candidate `w` and context `(prev2, prev1)`:
 ```text
 P1(w)     = 2^(-unigram[w].cost_q16 / 1024)
 P2(w|p1)  = stored bigram cost for (p1, w)
-            if present, otherwise (backoff_q8[p1] / 255) * P1(w)
+            if present, otherwise (backoff_q8[p1] / 255) * B2lower(w|p1)
+            for v1/v2; v3 uses the same stored costs with
+            B2lower = mu2 * Pclass2(c(w)|class(p1)) * within(w)
+                      + (1 - mu2) * P1(w)
 P3(w|p2,p1) = stored trigram cost for ((p2,p1), w)
               if present,
-              otherwise (trigram_row.backoff_q8 / 255) * P2(w|p1)
+              otherwise (trigram_row.backoff_q8 / 255) * B3lower(w|p2,p1)
               when the trigram row exists,
-              otherwise P2(w|p1)
+              otherwise B3lower(w|p2,p1)
+B3lower = mu3 * Pclass3(c(w)|class(p2),class(p1)) * within(w)
+          + (1 - mu3) * P2(w|p1)
 ```
 
-When `prev1` is absent the bigram context is `BOS_ID` and the effective
-probability is the bigram layer. When `prev1` is present and `prev2` is absent,
-the trigram lookup key is `(BOS_ID, prev1)`; if that row is missing the
-trigram layer backs off to the bigram layer. An OOV candidate returns
-probability `0.0`, cost `65535` and source `oov`. Missing rows, unknown context
-ids and out-of-range internal ids fall back safely to the next lower layer or
-zero probability.
+For v3, the stored costs already bake the interpolated absolute-discount
+Kneser-Ney distributions, `within(w) = min(1, P1(w) / Pclass1(c(w)))`, and
+`mu2`/`mu3` come from the class section weights (`q8 / 255`). Unknown context
+words use the base-other class; a missing context class falls back to the plain
+word layer. When `prev1` is absent the bigram context is `BOS_ID` and the
+effective probability is the bigram layer. When `prev1` is present and `prev2`
+is absent, the trigram lookup key is `(BOS_ID, prev1)`; if that row is missing
+the trigram layer backs off to the bigram layer. For v1/v2 an OOV candidate
+returns probability `0.0`, cost `65535` and source `oov`. For v3 an OOV
+candidate uses stored suffix rules to classify its canonical key and returns
+the bounded class prior
+`min(0.002, (oov_mass_q8 / 255) * Pclass_context)`, with zero word-layer
+probabilities, source `oov`, `oov_prior=true` and `class_applied=true`;
+`score_ids` without a canonical key keeps OOV probability `0.0`. Missing rows,
+unknown context ids and out-of-range internal ids fall back safely to the next
+lower layer or zero probability.
 
 `ScoreComponents` exposes every layer and gate:
 
@@ -276,6 +291,10 @@ zero probability.
 | `trigram_row`, `trigram_direct` | Trigram row presence and direct-continuation hit |
 | `bigram_row`, `bigram_direct` | Bigram row presence and direct-continuation hit |
 | `trigram_backoff_q8`, `bigram_backoff_q8` | Quantized backoff weight actually applied (`255` means `1.0`) |
+| `candidate_class` | v3 class id `0..15` (`255` when no class model or unknown key without rules) |
+| `class_applied` | v3 class backoff or OOV class prior contributed |
+| `class_backoff`, `class_within` | v3 class conditional probability and clamped within-class ratio used |
+| `oov_prior` | v3 bounded class OOV prior was applied |
 
 ## Next-word integration
 
@@ -334,11 +353,11 @@ and info-level logs stay silent for Q6 events. Events use source `context_lm`:
 
 | Event | Fields | When |
 |---|---|---|
-| `q6.load` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`, `words`, `bigram_rows`, `trigram_rows`, `id_width`, `cost_width`, `vocab_restarts`, `elapsed_us` | `ensure_q6` load attempt, flag-off skip or result |
+| `q6.load` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `retained_bytes`, `vocab_bytes`, `unigram_bytes`, `bigram_bytes`, `trigram_bytes`, `class_bytes`, `words`, `bigram_rows`, `trigram_rows`, `id_width`, `cost_width`, `vocab_restarts`, `elapsed_us` | `ensure_q6` load attempt, flag-off skip or result |
 | `q6.state` | `lang`, `path`, `flag`, `gate`, `result`, `bytes`, `words`, `bigram_rows`, `trigram_rows`, `id_width`, `cost_width`, `vocab_restarts` | CLI startup snapshot after logging is configured |
 | `q6.gate` | `gate`, `flag`, `lang`, `incognito` | Next-word prediction skipped because the flag is off or the model is absent |
 | `q6.score` | `gate`, `flag`, `lang`, `context_words`, `context_unknown`, `ctx_unknown`, `prev1_known`, `bos_prev2`, `legacy`, `added`, `blocked`, `rejected_blocked`, `rejected_repeat`, `rejected_duplicate`, `considered`, `kept`, `model_candidates`, `user_candidates`, `fallback_candidates`, `legacy_candidates`, `elapsed_us`, `top_source`, `top_lm_layer`, `top_origin`, `top_source_mask`, `top_cost`, `top_prob`, `final_score`, `user_count`, `recency`, `fallback`, `reason`, `incognito` | One summary per Q6-merged next-word refresh |
-| `q6.candidate` | `rank`, `origin`, `source`, `lm_layer`, `source_mask`, `bos_prev2`, `ctx_unknown`, `prev1_known`, `known`, `p1`, `p2`, `p3`, `prob`, `cost`, `bo_bi_q8`, `bo_tri_q8`, `tri_row`, `tri_direct`, `bi_row`, `bi_direct`, `display_rule`, `final_score`, `lm_log`, `lm_term`, `uni_term`, `dict_term`, `user_term`, `recency_term`, `penalty_term`, `dict_prior`, `user_count`, `pair_prob`, `recency`, `user_evidence`, `fallback`, `odd_low_frequency`, `reason`, `gate` | Up to `SHOWN` selected candidates per refresh |
+| `q6.candidate` | `rank`, `origin`, `source`, `lm_layer`, `source_mask`, `bos_prev2`, `ctx_unknown`, `prev1_known`, `known`, `p1`, `p2`, `p3`, `prob`, `cost`, `bo_bi_q8`, `bo_tri_q8`, `tri_row`, `tri_direct`, `bi_row`, `bi_direct`, `class`, `class_applied`, `class_backoff`, `class_within`, `oov_prior`, `display_rule`, `final_score`, `lm_log`, `lm_term`, `uni_term`, `dict_term`, `user_term`, `recency_term`, `penalty_term`, `dict_prior`, `user_count`, `pair_prob`, `recency`, `user_evidence`, `fallback`, `odd_low_frequency`, `reason`, `gate` | Up to `SHOWN` selected candidates per refresh |
 
 `bos_prev2=true` marks a one-word context where the trigram lookup used
 `BOS_ID` as the missing `prev2`. `ctx_unknown` is true when a present context
@@ -382,8 +401,8 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
   [q6-public-data.md](q6-public-data.md) for hashes and counts.
 - In-memory storage is the validated BKLM source image plus compact index
   metadata: restart offsets, width-aware bigram contexts and row offsets,
-  trigram block checkpoints and counts/ranges, v1 decoded unigram arrays (v2
-  reads costs/flags in place), metadata, and one `Vec<u32>` of at most 64
+  trigram block checkpoints and counts/ranges, v1 decoded unigram arrays (v2/v3
+  and v3 class tables and packed word classes read in place), metadata, and one `Vec<u32>` of at most 64
   top-unigram ids plus the bounded 64-entry decoded-word cache (a few KB
   estimate; `top_unigram_bytes` reports it). Row entries and words are not
   copied out of the source image. The decoder bounds counts and reserves exact
@@ -430,7 +449,8 @@ Event counts are also recorded automatically as `context_lm.q6.load`,
 
 The current layer is additive and static. It does not persist learned model
 updates, does not regenerate model weights from user history, and does not
-ship 4-grams. The production next-word layer now uses the bounded candidate
-union and fused score described above; smoothing, OOV suffix/class backoff and
-adaptive personal LM weights remain future phases. Blocked-word filtering and
+ship 4-grams. The production next-word layer uses the bounded candidate
+union and fused score described above; BKLM v3 adds baked Kneser-Ney smoothing
+and morphology/suffix class backoff, while adaptive personal LM weights remain
+a future phase. Blocked-word filtering and
 privacy gates stay hard rules.

@@ -199,6 +199,7 @@ test "q6 runtime lazy loading logs debug lifecycle and keeps release silent" {
         assert load_log.contains("id_width=16")
         assert load_log.contains("cost_width=16")
         assert load_log.contains("vocab_restarts=")
+        assert load_log.contains("class_bytes=")
         let metrics = k.log.metrics_snapshot()
         assert metrics.contains("metric name=context_lm.model_bytes")
         assert metrics.contains("metric name=context_lm.retained_bytes")
@@ -288,6 +289,11 @@ test "q6 runtime debug logs scoring components and release stays silent" {
         assert log_text.contains("p3=")
         assert log_text.contains("bo_bi_q8=")
         assert log_text.contains("bo_tri_q8=")
+        assert log_text.contains("class=")
+        assert log_text.contains("class_applied=")
+        assert log_text.contains("class_backoff=")
+        assert log_text.contains("class_within=")
+        assert log_text.contains("oov_prior=")
         assert log_text.contains("cost=")
         assert log_text.contains("origin=")
         assert log_text.contains("final_score=")
@@ -363,7 +369,7 @@ fn q6_context_override_model() -> Option<kb.context_lm.RuntimeModel> {
         unigrams: unigrams,
         bigram_rows: bigram_rows,
         trigram_rows: kb.context_lm.new_trigram_rows(),
-        classes: empty_class_model(),
+        classes: kb.context_lm.empty_class_model(),
     }
     kb.context_lm.wrap_model(model, "en")
 }

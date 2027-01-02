@@ -366,7 +366,7 @@ jobs:
               generated_by: ".github/workflows/q6-data.yml",
               generated_for: "betterkb",
               public_sources_only: true,
-              policy: "Derived only from the pinned public Tatoeba RU/EN detailed sentence exports recorded in pkg/kb/corpus_prep/tatoeba.lock. No other inputs are read.",
+              policy: "Derived only from the pinned public Tatoeba RU/EN detailed sentence exports recorded in pkg/kb/corpus_prep/tatoeba.lock plus the authored clean-room suffix rule tables in data/open_morphology. No other inputs are read.",
               license: {
                 id: "CC-BY-2.0-FR",
                 name: "Creative Commons Attribution 2.0 France",
