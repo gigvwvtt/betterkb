@@ -501,7 +501,7 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
     groups.push(ext_typo_group("all", results.clone()))
     for kind in ["spelling", "yo"] {
         let filtered: Vec<ExtTypoResult> = []
-        for row in results.clone() {
+        for row in results {
             if row.kind == kind {
                 filtered.push(row.clone())
             }
@@ -521,7 +521,7 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
     names.sort()
     for name in names {
         let filtered: Vec<ExtTypoResult> = []
-        for row in results.clone() {
+        for row in results {
             if row.domain == name {
                 filtered.push(row.clone())
             }
@@ -1057,7 +1057,7 @@ pub fn ext_typo_report_lines(fixture_path: str, report: ExtTypoReport) -> str {
     let bytes = report.fixture.bytes
     let sha = report.fixture.sha256.clone()
     for group in report.groups {
-        out.push(ext_typo_line(fixture_path.clone(), bytes, sha.clone(), stats, group))
+        out.push(ext_typo_line(fixture_path, bytes, sha, stats, group))
     }
     out
 }
