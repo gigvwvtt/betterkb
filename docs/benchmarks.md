@@ -372,6 +372,58 @@ runner'е.
 
 `dict_total_bytes`, `dict_pack_bytes` и `dict_mapped_bytes=0` не изменились. RU `heap_allocs` уменьшился на 25 за счёт предварительного резерва YO-таблицы, `heap_bytes` на 139,552 B. Предыдущий run [53201217616](https://github.com/gigvwvtt/betterkb/actions/runs/53201217616) на том же коде показал -11.1% RU и -9.4% EN; абсолютные миллисекунды на общем runner меняются между запусками, направление и неизменность памяти совпадают.
 
+## BKD2 compressed columns (engine bench)
+
+Замер `Bench` run [53249276065](https://github.com/gigvwvtt/betterkb/actions/runs/53249276065) на ветке `feat/bkd2-compression` (head `eee0909`) с `suite=engine`, `repeats=7`, `warmup=1`, `compare_ref=dev` в одном job. Публичные RU/EN паки пересобраны `Dictionary pack data` run [53248916129](https://github.com/gigvwvtt/betterkb/actions/runs/53248916129): BKD2 с delta/bit-packed id columns и raw `u8` `CODES` (`flags=15` RU, `flags=13` EN). `trend.json` имеет `status=ok`, 0 срабатываний порога +50%.
+
+| Сценарий | dev median | ветка median | delta |
+|---|---:|---:|---:|
+| `engine.dictionary_load_ru` | 64.193 ms | 12.706 ms | -80.2% |
+| `engine.dictionary_load_en` | 32.092 ms | 6.518 ms | -79.7% |
+| `engine.dictionary_prefix_ru` | 0.00898 ms | 0.00881 ms | -1.9% |
+| `engine.dictionary_fuzzy_candidate` | 0.04503 ms | 0.04680 ms | +3.9% |
+| `engine.dictionary_fuzzy_10k` | 0.03457 ms | 0.03412 ms | -1.3% |
+| `engine.dictionary_fuzzy_50k` | 0.20590 ms | 0.15412 ms | -25.1% |
+| `engine.dictionary_fuzzy_full` | 1.59864 ms | 1.05889 ms | -33.8% |
+| `engine.autocorrect_veerom` | 0.51230 ms | 0.47794 ms | -6.7% |
+| `engine.autocorrect_deep_scan` | 1.28667 ms | 1.10187 ms | -14.4% |
+| `engine.swipe_rabota` | 2.46655 ms | 2.40191 ms | -2.6% |
+| `engine.swipe_privet` | 1.45739 ms | 1.49657 ms | +2.7% |
+| `engine.swipe_mama` | 0.51938 ms | 0.63214 ms | +21.7% |
+| `engine.swipe_papa` | 0.39767 ms | 0.54015 ms | +35.8% |
+| `engine.swipe_match_rabota` | 2.42949 ms | 2.38858 ms | -1.7% |
+| `engine.tap_typing_deferred_candidates` | 0.09976 ms | 0.09503 ms | -4.7% |
+| `engine.tap_typing_eager_candidates` | 0.13791 ms | 0.13402 ms | -2.8% |
+| `engine.next_word_prediction` | 10.03778 ms | 6.85850 ms | -31.7% |
+| `engine.q6_score_merge` | 9.91769 ms | 7.06036 ms | -28.8% |
+| `engine.engine_load_next_word` | 137.886 ms | 69.235 ms | -49.8% |
+| `engine.cli_autocorrect_veerom` | 126.356 ms | 62.971 ms | -50.2% |
+| `engine.cli_layout_ru` | 125.506 ms | 61.995 ms | -50.6% |
+
+Память из того же `engine.json` (медианы, байты; baseline `dev` не читает BKD2 и падает в текстовый fallback, поэтому `dict_pack_bytes=0`):
+
+| Метрика | RU dev | RU ветка | EN dev | EN ветка |
+|---|---:|---:|---:|---:|
+| `dict_total_bytes` | 19,111,197 | 13,764,648 | 11,930,260 | 7,647,234 |
+| `dict_pack_bytes` | 0 | 13,514,831 | 0 | 7,631,728 |
+| `dict_pack_ids_bytes` | нет поля | 1,319,250 | нет поля | 748,555 |
+| `dict_pack_codes_bytes` | нет поля | 1,963,641 | нет поля | 1,078,001 |
+| `dict_pack_version` | нет поля | 2 | нет поля | 2 |
+| `dict_mapped_bytes` | 0 | 0 | 0 | 0 |
+| process `heap_bytes` | 37,726,726 | 13,785,528 | 21,531,857 | 7,650,393 |
+| `heap_allocs` | 2860 | 821 | 63 | 32 |
+| process `rss_bytes` | 66,117,632 | 52,760,576 | 57,671,680 | 46,821,376 |
+
+RU id-секции: 3,512,192 B в BKD1 -> 1,319,250 B в BKD2; `CODES` остаётся raw `u8` (1,963,641 B RU, 1,078,001 B EN). EN id-секции: 2,013,984 -> 748,555. Против BKD1 `dict_total_bytes` (15,957,590 RU, 8,912,663 EN) BKD2 уменьшил словарь на 2,192,942 B RU (-13.7%) и 1,265,429 B EN (-14.2%).
+
+### BKD2 6-bit `CODES` tradeoff (controlled experiments)
+
+Исходные 6-bit public packs (`run 53246117717`, head `5839db3`) дали `trend.json status=regression`: `swipe_mama` +78.8% (0.520 -> 0.930 ms) и `swipe_papa` +99.7% (0.413 -> 0.825 ms) против текстового fallback baseline. Для изоляции причины использованы только существующие GitHub Actions workflows и временные ветки (удалены после замера):
+
+- BKD1 packs, тот же BKD2-capable код: temp run [53248036665](https://github.com/gigvwvtt/betterkb/actions/runs/53248036665), `compare_ref=dev`; оба бинаря читают BKD1 packs. `status=ok`: `swipe_mama` 0.716 -> 0.738 ms (+3.0%), `swipe_papa` 0.595 -> 0.640 ms (+7.5%), `swipe_rabota` -6.1%, `swipe_privet` -7.3%. Значит изменения candidate scan в `swipe/{shape,matcher}.blood` не являются причиной.
+- BKD2 с raw `u8` `CODES` и теми же compressed id columns: temp run [53248611090](https://github.com/gigvwvtt/betterkb/actions/runs/53248611090). `status=ok`: `swipe_mama` 0.511 -> 0.641 ms (+25.4%), `swipe_papa` 0.397 -> 0.547 ms (+37.9%), `swipe_rabota` -1.6%, `swipe_privet` +4.8%. Пакеты: RU 13,514,831 B, EN 7,631,728 B, то есть на 490,906 B и 269,496 B больше 6-bit варианта, но всё ещё на 2,192,942 B / 1,265,429 B меньше BKD1.
+- Вывод: основной регресс давал per-candidate decode 6-bit `CODES` (около +40-60 п.п. к дельте), compressed id columns и pack metadata дают остаточные +22%/+36% к текстовому fallback на коротких свайпах при абсолютной разнице около 0.11-0.14 ms; на BKD1 packs тот же код укладывается в +3-7.5%. Публичные паки переведены на BKD2 с raw `u8` `CODES`; 6-bit режим сохранён явными флагами генератора (`--codes auto|6bit`) для случаев, где важнее размер. Один промежуточный прогон на `d46deda` дал пограничный `swipe_papa` +51.6% (0.281 -> 0.425 ms); после оптимизации переиспользования direct `u8` code span для принятых кандидатов финальный прогон выше имеет 0 срабатываний, но остаточная чувствительность коротких свайпов к runner noise сохраняется.
+
 ## Исторические заметки
 
 Ранее в этом файле хранились таблицы замеров с конкретных машин и запусков

@@ -21,7 +21,7 @@ attribution and generation command for every file in the table.
 |---|---:|---|
 | `data/public/ru_frequency.txt` | 219518 | TSV `word<TAB>f`, sorted by descending `f` then word. Russian frequency candidates from the AOSP LatinIME wordlist. |
 | `data/public/en_frequency.txt` | 154733 | TSV `word<TAB>f` with the same sorting. English (US) frequency candidates from the AOSP LatinIME wordlist. |
-| `data/public/ru_frequency.bkdict`, `en_frequency.bkdict` | derived | Immutable BKD1 dictionary packs generated from the two frequency text files by `kb.dictionary.generate_pack_bytes`; see `docs/dictionary-pack-format.md`. The text files remain the authoring and fallback source. |
+| `data/public/ru_frequency.bkdict`, `en_frequency.bkdict` | derived | Immutable BKD2 dictionary packs generated from the two frequency text files by `kb.dictionary.generate_pack_bytes_format(..., false)` (delta/bit-packed CSR id columns and raw `u8` codes); BKD1 remains readable. See `docs/dictionary-pack-format.md`. The text files remain the authoring and fallback source. |
 | `data/public/accents.tsv` | 52 | TSV `lang<TAB>base<TAB>alt...` with `#` comments. Latin alternatives come from UnicodeData 18.0.0; `ru` entries `е/ё` and `Е/Ё` are authored. |
 | `data/public/emojis.json` | 3963 emoji | JSON object with the eight catalog keys `face`, `flower`, `cake`, `car`, `ball`, `crown`, `triangle`, `flag`; each value is a list of fully-qualified emoji in Unicode emoji-test order. |
 | `data/public/emoji_keywords.tsv` | 1914 | TSV `emoji<TAB>keyword keyword ...` from muan/emojilib. Keywords are lowercased and whitespace-split into search tokens. |
@@ -162,7 +162,7 @@ success it prints one `[input] ok` line per pinned file, one `[output]` line
 per written file with path, bytes, rows and SHA-256, one `[manifest]` line and:
 
 ```text
-SUMMARY: gen_public_pack status=OK files=13 bytes=31607629 licenses=5 sources=6
+SUMMARY: gen_public_pack status=OK files=13 bytes=27388856 licenses=5 sources=6
 ```
 
 The renderers, hash helpers and manifest writer are deterministic. Running
@@ -174,6 +174,22 @@ are rebuilt from the checked-in `*_frequency.txt` files by the manual
 zero-weight rows already in the text stay unchanged; `gen-public-pack` also
 generates packs when regenerating a pack from upstream sources. The manifest
 hashes both packs and counts them in `output_files`/`output_bytes`.
+
+The committed BKD2 packs came from `Dictionary pack data` run
+[53248916129](https://github.com/gigvwvtt/betterkb/actions/runs/53248916129)
+on branch `feat/bkd2-compression` (`./build/betterkb gen-dict-pack` default
+BKD2, `--codes u8`):
+
+| Pack | Rows | Bytes | SHA-256 |
+|---|---:|---:|---|
+| `data/public/ru_frequency.bkdict` | 219518 | 13514831 | `1c5b6b1a76ec1169f6f35e8d9daf2862e8aeb1c3d13dcc69d1c19f5d0bdd702a` |
+| `data/public/en_frequency.bkdict` | 154733 | 7631728 | `4bf75b775a9cc66d26965d477f367139eb7a05061ba8ebbbbd770e6063a83e17` |
+
+Both packs report `format=bkd2 ids_encoding=delta128 codes_encoding=u8`; the
+previous BKD1 files were 15,707,773 B (RU) and 8,897,157 B (EN). The earlier
+6-bit versus `u8` tradeoff is documented in `docs/benchmarks.md`: 6-bit packs were
+490,906 B (RU) and 269,496 B (EN) smaller but regressed short-word swipe
+candidate decoding, so public packs keep raw `u8` codes and compressed ids.
 
 ## Verify
 

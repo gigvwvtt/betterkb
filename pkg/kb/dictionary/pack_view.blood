@@ -178,10 +178,25 @@ pub fn Dict.pack_base_text_len(d: Dict, id: u64) -> u8 {
 }
 
 pub fn Dict.pack_base_code(d: Dict, idx: u64) -> u8 {
-    if idx >= pack_section_len(d, PK_CODES) {
+    if !d.packed {
         return 0u8
     }
-    pack_sec_u8(d, PK_CODES, idx)
+    if d.pack_codes_6bit {
+        let section: [u8] = d.pack_section_bytes(PK_CODES)
+        if section.len < 4u64 {
+            return 0u8
+        }
+        let count = std.bytes.load_u32_le(section, 0u64).to_u64()
+        if idx >= count {
+            return 0u8
+        }
+        let v = pack_decode_code_6bit_fast(section, count, idx)
+        if v == 255u8 || v.to_u64() < d.n_alpha { v } else { 255u8 }
+    } else if idx >= pack_section_len(d, PK_CODES) {
+        0u8
+    } else {
+        pack_sec_u8(d, PK_CODES, idx)
+    }
 }
 
 pub fn Dict.pack_base_mask_pack(d: Dict, id: u64) -> u64 {
@@ -204,8 +219,23 @@ pub fn Dict.pack_prefix2_off(d: Dict, bucket: u64) -> u32 {
     pack_sec_u32(d, PK_PREFIX2_OFF, bucket * 4u64)
 }
 
+fn pack_sec_id_at(d: Dict, sec: u64, idx: u64) -> u32 {
+    if !d.packed {
+        return 0u32
+    }
+    if d.pack_ids_delta {
+        let section: [u8] = d.pack_section_bytes(sec)
+        match pack_id_column_at(section, idx) {
+            .Some(v) => v,
+            .None => 0u32,
+        }
+    } else {
+        pack_sec_u32(d, sec, idx * 4u64)
+    }
+}
+
 pub fn Dict.pack_prefix2_id_at(d: Dict, idx: u64) -> u32 {
-    pack_sec_u32(d, PK_PREFIX2_IDS, idx * 4u64)
+    pack_sec_id_at(d, PK_PREFIX2_IDS, idx)
 }
 
 pub fn Dict.pack_spatial_off(d: Dict, bucket: u64) -> u32 {
@@ -213,7 +243,7 @@ pub fn Dict.pack_spatial_off(d: Dict, bucket: u64) -> u32 {
 }
 
 pub fn Dict.pack_spatial_id_at(d: Dict, idx: u64) -> u32 {
-    pack_sec_u32(d, PK_SPATIAL_IDS, idx * 4u64)
+    pack_sec_id_at(d, PK_SPATIAL_IDS, idx)
 }
 
 pub fn Dict.pack_by_first_off(d: Dict, bucket: u64) -> u32 {
@@ -221,7 +251,7 @@ pub fn Dict.pack_by_first_off(d: Dict, bucket: u64) -> u32 {
 }
 
 pub fn Dict.pack_by_first_id_at(d: Dict, idx: u64) -> u32 {
-    pack_sec_u32(d, PK_BY_FIRST_IDS, idx * 4u64)
+    pack_sec_id_at(d, PK_BY_FIRST_IDS, idx)
 }
 
 pub fn Dict.pack_by_len_off(d: Dict, bucket: u64) -> u32 {
@@ -229,11 +259,72 @@ pub fn Dict.pack_by_len_off(d: Dict, bucket: u64) -> u32 {
 }
 
 pub fn Dict.pack_by_len_id_at(d: Dict, idx: u64) -> u32 {
-    pack_sec_u32(d, PK_BY_LEN_IDS, idx * 4u64)
+    pack_sec_id_at(d, PK_BY_LEN_IDS, idx)
 }
 
 pub fn Dict.pack_codes_len(d: Dict) -> u64 {
+    if !d.packed {
+        return 0u64
+    }
+    if d.pack_codes_6bit {
+        let off = pack_section_off(d, PK_CODES)
+        if pack_section_len(d, PK_CODES) < 4u64 {
+            return 0u64
+        }
+        return pack_read_u32_at(d, off).to_u64()
+    }
+    pack_section_len(d, PK_CODES)
+}
+
+pub fn Dict.pack_has_ids_delta(d: Dict) -> bool {
+    d.packed && d.pack_ids_delta
+}
+
+pub fn Dict.pack_has_codes_6bit(d: Dict) -> bool {
+    d.packed && d.pack_codes_6bit
+}
+
+pub fn Dict.pack_format_version(d: Dict) -> u64 {
+    if d.packed { d.pack_version.to_u64() } else { 0u64 }
+}
+
+pub fn Dict.pack_ids_encoding_name(d: Dict) -> str {
+    if !d.packed {
+        "none"
+    } else if d.pack_ids_delta {
+        "delta128"
+    } else {
+        "u32"
+    }
+}
+
+pub fn Dict.pack_codes_encoding_name(d: Dict) -> str {
+    if !d.packed {
+        "none"
+    } else if d.pack_codes_6bit {
+        "u6"
+    } else {
+        "u8"
+    }
+}
+
+pub fn Dict.pack_ids_section_bytes(d: Dict) -> u64 {
+    if !d.packed {
+        return 0u64
+    }
+    pack_section_len(d, PK_PREFIX2_IDS)
+        + pack_section_len(d, PK_SPATIAL_IDS)
+        + pack_section_len(d, PK_BY_FIRST_IDS)
+        + pack_section_len(d, PK_BY_LEN_IDS)
+}
+
+pub fn Dict.pack_codes_section_bytes(d: Dict) -> u64 {
     if d.packed { pack_section_len(d, PK_CODES) } else { 0u64 }
+}
+
+@inline
+pub fn Dict.pack_codes_direct_u8(d: Dict) -> bool {
+    d.code_mode == CODE_MODE_U8 && !d.pack_codes_6bit
 }
 
 pub fn Dict.pack_max_count(d: Dict) -> u64 {
@@ -281,15 +372,18 @@ fn pack_entry_base(d: Dict, id: u64) -> Entry {
     let text_len = ((mut_meta >> 16u32) & 0xFFu32).to_u8()
     let mut_first: i64 = -1
     let mut_last: i64 = -1
-    let code_len = pack_section_len(d, PK_CODES)
-    let code_sec = pack_section_off(d, PK_CODES)
+    let code_len = d.pack_codes_len()
     if len.to_u64() > 0u64 && mut_code_off.to_u64() + len.to_u64() <= code_len {
-        let first_off = code_sec + mut_code_off.to_u64()
-        let last_off = first_off + len.to_u64() - 1u64
-        if last_off < b.len {
-            let f = b[first_off].to_u64()
+        if d.pack_codes_6bit {
+            let section: [u8] = d.pack_section_bytes(PK_CODES)
+            let f = pack_decode_code_6bit_fast(section, code_len, mut_code_off.to_u64()).to_u64()
             if f < d.n_alpha { mut_first = f.to_i64() }
-            let l = b[last_off].to_u64()
+            let l = pack_decode_code_6bit_fast(section, code_len, mut_code_off.to_u64() + len.to_u64() - 1u64).to_u64()
+            if l < d.n_alpha { mut_last = l.to_i64() }
+        } else {
+            let f = d.code_at(mut_code_off.to_u64())
+            if f < d.n_alpha { mut_first = f.to_i64() }
+            let l = d.code_at(mut_code_off.to_u64() + len.to_u64() - 1u64)
             if l < d.n_alpha { mut_last = l.to_i64() }
         }
     }
@@ -462,6 +556,9 @@ pub fn Dict.entry_codes_u8(d: Dict, id: u64, code_off: u64, code_len: u64) -> [u
         return pb[0u64..0u64]
     }
     if d.packed && id < d.base_count {
+        if d.pack_codes_6bit {
+            return pb[0u64..0u64]
+        }
         let sec_off = pack_section_off(d, PK_CODES)
         let sec_len = pack_section_len(d, PK_CODES)
         if code_off > sec_len || code_len > sec_len - code_off || sec_off > pb.len || sec_off + code_off > pb.len || sec_off + code_off + code_len > pb.len {
@@ -485,6 +582,28 @@ pub fn Dict.entry_codes_u8(d: Dict, id: u64, code_off: u64, code_len: u64) -> [u
         return pb[0u64..0u64]
     }
     ub[code_off..code_off + code_len]
+}
+
+/// Decode or copy a short U8 code range into a reusable caller buffer. Base
+/// BKD2 6-bit codes decode in one pass; overlay codes fall back to code_at.
+pub fn Dict.fill_entry_codes_u8(d: Dict, code_off: u64, code_len: u64, mut out: [u8]) -> u64 {
+    if d.code_mode != CODE_MODE_U8 || code_len > out.len {
+        return 0u64
+    }
+    if d.packed && d.pack_codes_6bit && code_off + code_len <= d.pack_codes_len() {
+        let section: [u8] = d.pack_section_bytes(PK_CODES)
+        return pack_decode_codes_6bit_into(section, code_off, code_len, mut out)
+    }
+    let i: u64 = 0u64
+    while i < code_len {
+        let c = d.code_at(code_off + i)
+        if c > 255u64 {
+            return 0u64
+        }
+        out[i] = c.to_u8()
+        i += 1u64
+    }
+    code_len
 }
 
 pub fn Dict.eligible_len(d: Dict) -> u64 {
@@ -528,6 +647,9 @@ pub fn Dict.pack_cleanup(mut d: Dict) {
     d.pack_order_is_id = false
     d.pack_eligible_prefix = false
     d.pack_base_eligible = 0u64
+    d.pack_version = 0u16
+    d.pack_ids_delta = false
+    d.pack_codes_6bit = false
     d.base_count = 0u64
 }
 

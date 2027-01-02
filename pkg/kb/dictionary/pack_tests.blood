@@ -200,6 +200,9 @@ fn pack_parity_check(lang: kb.lang.Lang, text: str) needs { std.sys.Fs } fails {
         .En => load_file("data/public/en_frequency.txt", .En)?,
     }
     assert d.is_packed()
+    assert d.pack_format_version() == 2u64
+    assert d.pack_ids_encoding_name() == "delta128"
+    assert d.pack_codes_encoding_name() == "u8"
     assert d.entries_len() == ref_d.entries_len()
     let i: u64 = 0
     while i < ref_d.entries_len() {
@@ -334,4 +337,476 @@ test "pack stores noncompact metadata and explicit eligible ids when needed" {
         assert f1[k].0 == f2[k].0 && f1[k].1 == f2[k].1
     }
     d.pack_cleanup()
+}
+
+fn pack_reseal_bytes(bytes: Vec<u8>) -> Vec<u8> {
+    let out = bytes.clone()
+    let full: [u8] = out.view_of()
+    let hdr_len = std.bytes.load_u32_le(full, PACK_HDR_HEADER_LEN).to_u64()
+    if hdr_len <= out.len() {
+        let payload_crc = std.hash.crc32c(full[hdr_len..full.len])
+        out.put_u32_le(PACK_HDR_PAYLOAD_CRC, payload_crc)
+        let hdr: [u8] = out.view_of()
+        let header_crc = pack_header_crc(hdr[0u64..hdr_len])
+        out.put_u32_le(PACK_HDR_HEADER_CRC, header_crc)
+    }
+    out
+}
+
+fn pack_section_bounds(bytes: Vec<u8>, sec: u64) -> (u64, u64) {
+    let dir = PACK_HEADER_FIXED + sec * PACK_SECTION_DIR_BYTES
+    let view: [u8] = bytes.view_of()
+    let off = std.bytes.load_u32_le(view, dir + 4u64).to_u64()
+    let len = std.bytes.load_u32_le(view, dir + 8u64).to_u64()
+    (off, len)
+}
+
+fn pack_generated_text(rows: u64, seed: u64) -> str {
+    let alpha = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+    let alen = kb.text.char_count(alpha)
+    let s = ""
+    s.push("# generated property corpus seed=${seed}\n")
+    s.push("что-то\t50\n")
+    s.push("всё\t110\n")
+    let mut_state: u64 = seed
+    let i: u64 = 0
+    while i < rows {
+        let mut_c0 = ""
+        let mut_c1 = ""
+        let mut_c2 = ""
+        let mut_c3 = ""
+        let mut_c4 = ""
+        let j: u64 = 0
+        while j < 5u64 {
+            mut_state = (mut_state * 1103515245u64 + 12345u64) % 2147483648u64
+            let at = mut_state % alen
+            let ch = kb.text.char_slice(alpha, at, at + 1u64)
+            if j == 0u64 {
+                mut_c0 = ch
+            } else if j == 1u64 {
+                mut_c1 = ch
+            } else if j == 2u64 {
+                mut_c2 = ch
+            } else if j == 3u64 {
+                mut_c3 = ch
+            } else {
+                mut_c4 = ch
+            }
+            j += 1u64
+        }
+        let c0 = mut_c0
+        let c1 = mut_c1
+        let c2 = mut_c2
+        let c3 = mut_c3
+        let c4 = mut_c4
+        let word = "${c0}${c1}${c2}${c3}${c4}"
+        let weight = if i % 19u64 == 3u64 { 0u64 } else { 1u64 + ((i * 37u64 + seed) % 255u64) }
+        s.push("${word}\t${weight}\n")
+        if i % 47u64 == 0u64 {
+            s.push("# skipped comment line\n")
+        }
+        if i % 59u64 == 0u64 {
+            s.push("\n")
+        }
+        i += 1u64
+    }
+    s
+}
+
+fn pack_assert_entry_parity(d: Dict, ref_d: Dict) {
+    assert d.entries_len() == ref_d.entries_len()
+    let i: u64 = 0
+    while i < ref_d.entries_len() {
+        let r = ref_d.entry(i)
+        let p = d.entry(i)
+        assert p.text_len == r.text_len && p.len == r.len && p.points == r.points
+        assert p.order == r.order && p.code_off == r.code_off && p.weight == r.weight
+        assert p.rare == r.rare && p.user == r.user
+        assert p.first == r.first && p.last == r.last
+        assert d.entry_text(i) == ref_d.entry_text(i)
+        assert d.entry_count(i) == ref_d.entry_count(i)
+        assert d.entry_cost(i) == ref_d.entry_cost(i)
+        assert d.entry_mask(i) == ref_d.entry_mask(i)
+        assert d.entry_mask_count(i) == ref_d.entry_mask_count(i)
+        let masks = d.entry_masks(i)
+        let rmasks = ref_d.entry_masks(i)
+        assert masks.0 == rmasks.0 && masks.1 == rmasks.1
+        let ci: u64 = 0
+        while ci < r.len.to_u64() {
+            assert d.code_at(p.code_off.to_u64() + ci) == ref_d.code_at(r.code_off.to_u64() + ci)
+            ci += 1u64
+        }
+        i += 1u64
+    }
+}
+
+fn pack_assert_index_parity(d: Dict, ref_d: Dict) {
+    let b: u64 = 0
+    while b < ref_d.by_len_count() {
+        assert d.by_len_len(b) == ref_d.by_len_len(b)
+        let i: u64 = 0
+        while i < ref_d.by_len_len(b) {
+            assert d.by_len_at(b, i) == ref_d.by_len_at(b, i)
+            i += 1u64
+        }
+        b += 1u64
+    }
+    let n2 = ref_d.n_alpha * ref_d.n_alpha
+    let p: u64 = 0
+    while p < n2 {
+        assert d.prefix2_len(p) == ref_d.prefix2_len(p)
+        let i: u64 = 0
+        while i < ref_d.prefix2_len(p) {
+            assert d.prefix2_at(p, i) == ref_d.prefix2_at(p, i)
+            i += 1u64
+        }
+        assert d.buckets_len(p) == ref_d.buckets_len(p)
+        let j: u64 = 0
+        while j < ref_d.buckets_len(p) {
+            assert d.buckets_at(p, j) == ref_d.buckets_at(p, j)
+            j += 1u64
+        }
+        p += 1u64
+    }
+    let f: u64 = 0
+    while f < ref_d.n_alpha {
+        assert d.by_first_len(f) == ref_d.by_first_len(f)
+        let i: u64 = 0
+        while i < ref_d.by_first_len(f) {
+            assert d.by_first_at(f, i) == ref_d.by_first_at(f, i)
+            i += 1u64
+        }
+        f += 1u64
+    }
+}
+
+test "bkd2 id column codec handles empty single and boundary blocks" {
+    let empty_v: Vec<u32> = []
+    let empty_enc = pack_encode_id_column(empty_v.view_of())
+    let empty_sec: [u8] = empty_enc.view_of()
+    assert pack_validate_id_column(empty_sec, 0u64, 100u64)
+    assert pack_id_column_at(empty_sec, 0u64) is .None
+    let empty_block = [0u32; 128]
+    assert pack_decode_id_block_into(empty_sec, 0u64, mut empty_block[0u64..128u64]) == 0u64
+
+    let one_v: Vec<u32> = []
+    one_v.push(7u32)
+    let one_enc = pack_encode_id_column(one_v.view_of())
+    let one_sec: [u8] = one_enc.view_of()
+    assert pack_validate_id_column(one_sec, 1u64, 10u64)
+    match pack_id_column_at(one_sec, 0u64) {
+        .Some(v) => assert v == 7u32,
+        .None => assert false,
+    }
+    assert pack_id_column_at(one_sec, 1u64) is .None
+    let one_block = [0u32; 128]
+    assert pack_decode_id_block_into(one_sec, 0u64, mut one_block[0u64..128u64]) == 1u64
+    assert one_block[0] == 7u32
+
+    for n in [1u64, 127u64, 128u64, 129u64, 255u64, 256u64, 257u64, 300u64] {
+        let v: Vec<u32> = Vec.with_capacity(n)
+        let mut_state: u64 = n + 17u64
+        let i: u64 = 0
+        while i < n {
+            mut_state = (mut_state * 1103515245u64 + 12345u64) % 2147483648u64
+            v.push((mut_state % 5000u64).to_u32())
+            i += 1u64
+        }
+        let enc = pack_encode_id_column(v.view_of())
+        let sec: [u8] = enc.view_of()
+        assert pack_validate_id_column(sec, n, 5000u64)
+        let blocks = (n + 127u64) / 128u64
+        assert std.bytes.load_u32_le(sec, 4u64).to_u64() == blocks
+        let k: u64 = 0
+        while k < n {
+            match pack_id_column_at(sec, k) {
+                .Some(id) => assert id == v[k],
+                .None => assert false,
+            }
+            k += 1u64
+        }
+        let buf = [0u32; 128]
+        let b: u64 = 0
+        while b < blocks {
+            let count = pack_decode_id_block_into(sec, b, mut buf[0u64..128u64])
+            let start = b * 128u64
+            let remain = n - start
+            let expected = if remain < 128u64 { remain } else { 128u64 }
+            assert count == expected
+            let j: u64 = 0
+            while j < expected {
+                assert buf[j] == v[start + j]
+                j += 1u64
+            }
+            b += 1u64
+        }
+    }
+}
+
+test "bkd2 six bit codes roundtrip and eight bit fallback" {
+    let codes: Vec<u8> = Vec.with_capacity(400)
+    let i: u64 = 0
+    while i < 380u64 {
+        codes.push((i % 33u64).to_u8())
+        i += 1u64
+    }
+    let j: u64 = 0
+    while j < 20u64 {
+        codes.push(255u8)
+        j += 1u64
+    }
+    let encoded = match pack_encode_codes_6bit(codes.view_of(), 33u64) {
+        .Some(v) => v,
+        .None => {
+            assert(false)
+            std.bytes.Bytes.new()
+        },
+    }
+    let sec: [u8] = encoded.view_of()
+    assert pack_validate_codes_6bit(sec, 1000u64, 33u64)
+    let k: u64 = 0
+    while k < codes.len() {
+        let got = match pack_decode_code_6bit(sec, k) {
+            .Some(v) => v,
+            .None => {
+                assert(false)
+                0u8
+            },
+        }
+        assert got == codes[k]
+        k += 1u64
+    }
+    let short = sec[0u64..sec.len - 1u64]
+    assert !pack_validate_codes_6bit(short, 1000u64, 33u64)
+    assert pack_encode_codes_6bit(codes.view_of(), 64u64) is .None
+
+    let one: Vec<u8> = []
+    one.push(40u8)
+    let encoded_one = match pack_encode_codes_6bit(one.view_of(), 50u64) {
+        .Some(v) => v,
+        .None => {
+            assert(false)
+            std.bytes.Bytes.new()
+        },
+    }
+    let one_sec: [u8] = encoded_one.view_of()
+    assert pack_validate_codes_6bit(one_sec, 10u64, 50u64)
+    assert !pack_validate_codes_6bit(one_sec, 10u64, 33u64)
+
+    let text = pack_test_text()
+    let ref_d = load_text(.Ru, text.clone())
+    let bytes = generate_pack_bytes_format(.Ru, text.clone(), PACK_FORMAT_BKD2, false)?
+    let flags = std.bytes.load_u16_le(bytes.view_of(), PACK_HDR_FLAGS)
+    assert (flags & PACK_FLAG_IDS_DELTA) != 0u16
+    assert (flags & PACK_FLAG_CODES_6BIT) == 0u16
+    let checked = load_pack_bytes_checked(move bytes, .Ru)
+    assert checked.status == "loaded"
+    assert checked.version == 2u64
+    assert checked.ids_encoding == "delta128"
+    assert checked.codes_encoding == "u8"
+    let d = match checked.dict {
+        .Some(v) => v,
+        .None => {
+            assert(false)
+            new(.Ru)
+        },
+    }
+    assert d.pack_codes_encoding_name() == "u8"
+    pack_assert_entry_parity(d, ref_d)
+    pack_assert_index_parity(d, ref_d)
+    d.pack_cleanup()
+}
+
+test "bkd2 deterministic pack matches text and bkd1 across generated corpus" {
+    let text = pack_generated_text(260u64, 7u64)
+    let ref_d = load_text(.Ru, text.clone())
+    let b1 = generate_pack_bytes(.Ru, text.clone())?
+    let b2 = generate_pack_bytes_v2(.Ru, text.clone())?
+    let b2_again = generate_pack_bytes_v2(.Ru, text.clone())?
+    assert b2.len() == b2_again.len()
+    let bi: u64 = 0
+    while bi < b2.len() {
+        assert b2[bi] == b2_again[bi]
+        bi += 1u64
+    }
+    assert b2[0] == PACK_MAGIC_0 && b2[3] == PACK_MAGIC_BKD2_3
+    let flags = std.bytes.load_u16_le(b2.view_of(), PACK_HDR_FLAGS)
+    assert (flags & PACK_FLAG_IDS_DELTA) != 0u16
+    assert (flags & PACK_FLAG_CODES_6BIT) != 0u16
+    let checked = load_pack_bytes_checked(move b2.clone(), .Ru)
+    assert checked.status == "loaded" && checked.checksum_ok
+    assert checked.version == 2u64
+    assert checked.ids_encoding == "delta128"
+    assert checked.codes_encoding == "u6"
+    assert checked.ids_bytes > 0u64 && checked.codes_bytes > 0u64
+    let d = match checked.dict {
+        .Some(v) => v,
+        .None => {
+            assert(false)
+            new(.Ru)
+        },
+    }
+    let d1 = load_pack_bytes(move b1, .Ru)?
+    pack_assert_entry_parity(d, ref_d)
+    pack_assert_entry_parity(d1, ref_d)
+    pack_assert_index_parity(d, ref_d)
+    pack_assert_index_parity(d1, ref_d)
+    assert d.memory_bytes().packed
+    assert d.memory_bytes().pack_version == 2u64
+    assert d.memory_bytes().pack_ids_delta
+    assert d.memory_bytes().pack_codes_6bit
+    assert d.memory_bytes().pack_ids_bytes == checked.ids_bytes
+    assert d.memory_bytes().pack_codes_bytes == checked.codes_bytes
+
+    let seq = ["привет", "мир", "что-то", "всё", "неттакого"]
+    for w in seq {
+        assert d.lookup(w) == ref_d.lookup(w)
+        assert d.contains(w) == ref_d.contains(w)
+        assert d.word_count(w) == ref_d.word_count(w)
+    }
+    for prefix in ["прив", "мир", "что", "вс"] {
+        let a = d.suggest_prefix(prefix, 8)
+        let r = ref_d.suggest_prefix(prefix, 8)
+        assert a.len() == r.len()
+        for k in 0..a.len() {
+            assert a[k] == r[k]
+        }
+    }
+    for q in ["превет", "веером"] {
+        let a = d.suggest_fuzzy(q, 8, 2, 5000)
+        let r = ref_d.suggest_fuzzy(q, 8, 2, 5000)
+        assert a.len() == r.len()
+        for k in 0..a.len() {
+            assert a[k].0 == r[k].0 && a[k].1 == r[k].1
+        }
+    }
+    let raw_ids: [u32] = ref_d.by_len_ids.view_of()
+    let section = d.pack_section_bytes(PK_BY_LEN_IDS)
+    let id_count = std.bytes.load_u32_le(section, 0u64).to_u64()
+    assert id_count >= 128u64
+    for at in [0u64, 1u64, 127u64, 128u64, 129u64, id_count - 1u64] {
+        assert d.pack_by_len_id_at(at) == raw_ids[at]
+    }
+
+    let uid = d.add_user_word("кит", USER_MANUAL_WEIGHT, .None)
+    assert d.contains("кит") && d.entry_user(uid)
+    let extra = d.suggest_prefix("ки", 500)
+    let mut_found = false
+    for w in extra {
+        if w == "кит" {
+            mut_found = true
+        }
+    }
+    assert mut_found
+    d.remove_user_word(uid, "кит", .None)
+    assert !d.contains("кит")
+    d.pack_cleanup()
+    d1.pack_cleanup()
+}
+
+test "bkd2 stores noncompact metadata and explicit eligible ids" {
+    let text = pack_test_text_generic()
+    let ref_d = load_text(.Ru, text.clone())
+    let bytes = generate_pack_bytes_v2(.Ru, text.clone())?
+    let flags = std.bytes.load_u16_le(bytes.view_of(), PACK_HDR_FLAGS)
+    assert (flags & PACK_FLAG_ORDER_IS_ID) == 0u16
+    assert (flags & PACK_FLAG_ELIGIBLE_PREFIX) == 0u16
+    let checked = load_pack_bytes_checked(move bytes, .Ru)
+    assert checked.status == "loaded"
+    assert checked.meta_record_bytes == PACK_META_RECORD_BYTES
+    let d = match checked.dict {
+        .Some(v) => v,
+        .None => {
+            assert(false)
+            new(.Ru)
+        },
+    }
+    pack_assert_entry_parity(d, ref_d)
+    assert d.eligible_len() == ref_d.eligible_len()
+    let i: u64 = 0
+    while i < ref_d.eligible_len() {
+        assert d.eligible_at(i) == ref_d.eligible_at(i)
+        i += 1u64
+    }
+    d.pack_cleanup()
+}
+
+test "bkd2 loader prefers bkd2 then bkd1 and falls back to text" {
+    provide { std.sys.MemFs } {
+        let text = pack_test_text()
+        std.sys.write_text("/ru_frequency.txt", text.clone())?
+        let b2 = generate_pack_bytes_v2(.Ru, text.clone())?
+        std.sys.Fs.write("/ru_frequency.bkdict", b2.clone())?
+        let d2 = load_file("/ru_frequency.txt", .Ru)?
+        assert d2.is_packed()
+        assert d2.pack_format_version() == 2u64
+        assert d2.pack_ids_encoding_name() == "delta128"
+        assert d2.pack_codes_encoding_name() == "u6"
+        d2.pack_cleanup()
+
+        let b1 = generate_pack_bytes(.Ru, text.clone())?
+        std.sys.Fs.write("/ru_frequency.bkdict", b1)?
+        let d1 = load_file("/ru_frequency.txt", .Ru)?
+        assert d1.is_packed()
+        assert d1.pack_format_version() == 1u64
+        assert d1.pack_ids_encoding_name() == "u32"
+        assert d1.pack_codes_encoding_name() == "u8"
+        d1.pack_cleanup()
+
+        let bad = b2.clone()
+        bad[0] = 0u8
+        std.sys.Fs.write("/ru_frequency.bkdict", bad)?
+        let text_d = load_file("/ru_frequency.txt", .Ru)?
+        assert !text_d.is_packed()
+        assert text_d.contains("привет")
+        text_d.pack_cleanup()
+    }
+}
+
+test "bkd2 rejects corrupted truncated and malformed columns" {
+    let text = pack_test_text()
+    let bytes = generate_pack_bytes_v2(.Ru, text)?
+
+    let bad_magic = bytes.clone()
+    bad_magic[0] = 0u8
+    assert load_pack_bytes_checked(move bad_magic, .Ru).status == "bad_magic"
+
+    let bad_version = bytes.clone()
+    bad_version[4] = 1u8
+    assert load_pack_bytes_checked(move bad_version, .Ru).status == "unsupported_version"
+
+    let bad_flags = bytes.clone()
+    let flags_lo = bad_flags[6]
+    bad_flags[6] = flags_lo | 32u8
+    let bad_flags = pack_reseal_bytes(bad_flags)
+    assert load_pack_bytes_checked(move bad_flags, .Ru).status == "unsupported_flags"
+
+    let no_delta = bytes.clone()
+    let flags_lo2 = no_delta[6]
+    no_delta[6] = flags_lo2 - 8u8
+    let no_delta = pack_reseal_bytes(no_delta)
+    assert load_pack_bytes_checked(move no_delta, .Ru).status == "unsupported_flags"
+
+    let bad_crc = bytes.clone()
+    let last = bad_crc.len() - 1u64
+    bad_crc[last] = bad_crc[last] ^ 1u8
+    assert load_pack_bytes_checked(move bad_crc, .Ru).status == "bad_checksum"
+
+    let truncated = bytes.clone()
+    truncated.truncate(bytes.len() - 1u64)
+    let st = load_pack_bytes_checked(move truncated, .Ru).status
+    assert st == "bounds" || st == "bad_checksum"
+
+    let bad_ids = bytes.clone()
+    let bounds = pack_section_bounds(bad_ids.clone(), PK_SPATIAL_IDS)
+    bad_ids.put_u32_le(bounds.0 + 4u64, 99u32)
+    let bad_ids = pack_reseal_bytes(bad_ids)
+    assert load_pack_bytes_checked(move bad_ids, .Ru).status == "malformed"
+
+    let bad_codes = bytes.clone()
+    let cb = pack_section_bounds(bad_codes.clone(), PK_CODES)
+    let count = std.bytes.load_u32_le(bad_codes.view_of(), cb.0).to_u64()
+    bad_codes.put_u32_le(cb.0, (count + 1u64).to_u32())
+    let bad_codes = pack_reseal_bytes(bad_codes)
+    assert load_pack_bytes_checked(move bad_codes, .Ru).status == "malformed"
 }

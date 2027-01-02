@@ -256,16 +256,21 @@ enabled, structured events flow through `kb.logging`:
 - `src=dictionary ev=dict.load` (debug) — `lang`, `gate=load`, result,
   `freq_mode=weight_u8_lut|raw_counts`, `code_mode=u8|u16|none`, entries,
   entry/word/code/mask/index/bucket/eligible/map/freq/other/total bytes,
-  `packed`, `pack_bytes`, `mapped_bytes`, `allocs_delta`, `heap_bytes_delta`
-  and `elapsed_us` after a lazy dictionary load; metrics
+  `pack_version` (`0` for text, `1`/`2` for packed), `pack_ids_encoding`
+  (`none|u32|delta128`), `pack_codes_encoding` (`none|u8|u6`),
+  `pack_ids_bytes`, `pack_codes_bytes`, `packed`, `pack_bytes`,
+  `mapped_bytes`, `heap_bytes`, `allocs_delta`, `heap_bytes_delta` and
+  `elapsed_us` after a lazy dictionary load; metrics
   `dictionary.retained_bytes` and `dictionary.load_ns`.
   Failure logs `src=loading ev=resource.load_failed` with `reason=io|malformed`.
-- `src=dictionary ev=dict.pack.load` (debug) — loaded a sibling BKD1 pack:
-  `lang`, `path`, `gate=pack`, `result=loaded`, `version`, `words`,
-  `meta_record_bytes` (`8` compact or `12` explicit-order), `bytes`, `mapped`,
-  `checksum_ok`, `elapsed_us`, `read_us`, `validate_us` and `crc_us`
-  (`read_us` is companion exists/read, `validate_us` is in-buffer validation
-  and parsing including CRC, `crc_us` is the payload CRC subset). A rejected/missing pack
+- `src=dictionary ev=dict.pack.load` (debug) — loaded a sibling BKD1 or BKD2
+  pack: `lang`, `path`, `gate=pack`, `result=loaded`, `version` (`1` or `2`),
+  `ids_encoding` (`u32|delta128`), `codes_encoding` (`u8|u6`), `words`,
+  `meta_record_bytes` (`8` compact or `12` explicit-order), `bytes`,
+  `ids_bytes`, `codes_bytes`, `mapped`, `checksum_ok`, `elapsed_us`, `read_us`,
+  `validate_us` and `crc_us` (`read_us` is companion exists/read, `validate_us`
+  is in-buffer validation and parsing including CRC, `crc_us` is the payload
+  CRC subset). A rejected/missing pack
   logs `src=dictionary ev=dict.pack.fallback` with `reason` from the pack loader
   (`missing|io|bounds|bad_magic|unsupported_version|unsupported_flags|
   bad_header_checksum|bad_checksum|malformed|unsupported_language|
@@ -316,11 +321,14 @@ enabled, structured events flow through `kb.logging`:
 - `src=memory ev=memory.trim` (debug) — `gate=trim`, `emoji_released=true` when
   the emoji keyword index was loaded and cleared.
 - `src=memory ev=engine.memory` (debug) — `gate=cli`, active language, loaded
-  flags, `dict_bytes`, `dict_mapped_bytes`, `q6_bytes`, `model_bytes`, RSS and
-  heap counters. `dict_bytes` is heap-retained dictionary storage (including the
-  flat pack buffer when not mapped); `dict_mapped_bytes` is the file-backed
-  mapping total, currently 0 while the flat loader snapshots packs into the
-  owned buffer.
+  flags, `dict_bytes`, `dict_heap_bytes`, `dict_mapped_bytes`,
+  `dict_pack_bytes`, `dict_pack_ids_bytes`, `dict_pack_codes_bytes`,
+  `q6_bytes`, `model_bytes`, RSS and heap counters. `dict_bytes` is
+  heap-retained dictionary storage (including the flat pack buffer when not
+  mapped); `dict_heap_bytes` is `dict_bytes` minus `dict_mapped_bytes`;
+  `dict_mapped_bytes` is the file-backed mapping total, currently 0 while the
+  flat loader snapshots packs into the owned buffer. The pack sums cover the
+  loaded RU/EN dictionaries and are `0` before lazy load.
 - `src=cli ev=load` in CLI sessions.
 
 The Android UI/touch layer routes its existing `betterkb.perf` strings

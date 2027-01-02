@@ -1,7 +1,7 @@
 name: Dictionary pack data
 
 on:
-  # Manual: regenerates the BKD1 dictionary packs from the checked-in public
+  # Manual: regenerates the BKD2 dictionary packs from the checked-in public
   # frequency text and uploads them for review/commit.
   workflow_dispatch:
 

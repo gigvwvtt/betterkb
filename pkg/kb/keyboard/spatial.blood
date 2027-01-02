@@ -285,10 +285,15 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
     let found: Vec<(u64, u64, u64, str)> = []
     let cbuf = [0u64; 36]
     let ccnt = [0u64; 36]
+    let code_buf = [0u8; 64]
     let use_codes = d.alphabet != "*" && d.n_alpha < 65535
     let sentinel = d.code_sentinel()
     let is_packed = d.is_packed()
     let packed_direct = is_packed && !d.has_by_len_extra_ids()
+    let ids_delta = d.pack_has_ids_delta()
+    let codes_direct = d.pack_codes_direct_u8()
+    let mut_id_block = [0u32; 128]
+    let mut_loaded_block: u64 = std.u64.MAX
     let packed_len_off: [u8] = d.pack_section_bytes(kb.dictionary.PK_BY_LEN_OFF)
     let packed_len_ids: [u8] = d.pack_section_bytes(kb.dictionary.PK_BY_LEN_IDS)
     let packed_mask_pack: [u8] = d.pack_section_bytes(kb.dictionary.PK_MASK_PACK)
@@ -323,7 +328,17 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                     break
                 }
                 let id = if packed_direct {
-                    std.bytes.load_u32_le(packed_len_ids, (mut_bucket_off + mut_id_index) * 4u64)
+                    let gid = mut_bucket_off + mut_id_index
+                    if ids_delta {
+                        let blk = gid / kb.dictionary.PACK_ID_BLOCK_SIZE
+                        if blk != mut_loaded_block {
+                            let _ = kb.dictionary.pack_decode_id_block_into(packed_len_ids, blk, mut mut_id_block)
+                            mut_loaded_block = blk
+                        }
+                        mut_id_block[gid % kb.dictionary.PACK_ID_BLOCK_SIZE]
+                    } else {
+                        std.bytes.load_u32_le(packed_len_ids, gid * 4u64)
+                    }
                 } else {
                     d.by_len_at(len, mut_id_index)
                 }
@@ -376,11 +391,21 @@ fn spatial_suggest_dict(d: kb.dictionary.Dict, mat: SpatialMatrix, word: str, ma
                 let ci: u64 = 0
                 if use_codes {
                     let codes = d.entry_codes_u8(id64, mut_code_off, clen)
-                    if codes.len() < clen {
+                    if codes_direct && codes.len() < clen {
+                        valid = false
+                    }
+                    let use_buf = !codes_direct && clen <= 64u64
+                    if use_buf && d.fill_entry_codes_u8(mut_code_off, clen, mut code_buf[0u64..64u64]) != clen {
                         valid = false
                     }
                     while ci < clen {
-                        let raw = if ci < codes.len() { codes[ci].to_u64() } else { sentinel }
+                        let raw = if codes_direct {
+                            if ci < codes.len() { codes[ci].to_u64() } else { sentinel }
+                        } else if use_buf {
+                            if valid { code_buf[ci].to_u64() } else { sentinel }
+                        } else {
+                            d.code_at(mut_code_off + ci)
+                        }
                         let idx = if raw == sentinel { mat.special } else { raw }
                         cbuf[ci] = idx
                         let before = ccnt[idx]

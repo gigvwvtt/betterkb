@@ -36,7 +36,7 @@
   "generator": {
     "path": "pkg/kb/public_pack/generate.blood",
     "version": "1.0.0",
-    "sha256": "a7f4ba7f37b8d25ce132acca360d9715aac5ccfd0ca74c474ba8c597fe5b75bc",
+    "sha256": "80da621196cde5ae45af7bba73dae4e05894d0e98e76aad8a570cccd1db54fdf",
     "language": "blood"
   },
   "sources": [
@@ -226,9 +226,9 @@
     },
     {
       "path": "data/public/en_frequency.bkdict",
-      "sha256": "08c7190abc67f9ce38aaa003ba13a9843937077b4cb4a1ad50a460d4e00f2032",
-      "bytes": 8897157,
-      "format": "BKD1 immutable dictionary pack encoded from en_frequency.txt; deterministic little-endian layout with header and payload CRC-32C",
+      "sha256": "4bf75b775a9cc66d26965d477f367139eb7a05061ba8ebbbbd770e6063a83e17",
+      "bytes": 7631728,
+      "format": "BKD2 immutable dictionary pack encoded from en_frequency.txt; deterministic little-endian layout with header and payload CRC-32C, delta/bit-packed CSR id columns and raw u8 codes",
       "license": "Apache-2.0",
       "license_text": "data/licenses/public/Apache-2.0.txt",
       "source_ids": [
@@ -236,7 +236,7 @@
         "authored_betterkb"
       ],
       "attribution": "AOSP LatinIME English (US) combined wordlist, Apache-2.0; encoded by betterkb",
-      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to lowercase Latin letters, apostrophe and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD1 dictionary pack preserving entry ids and all index grids",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to lowercase Latin letters, apostrophe and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD2 dictionary pack preserving entry ids and all index grids",
       "generator": "pkg/kb/public_pack/generate.blood@1.0.0",
       "rows": 154733,
       "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt"
@@ -319,9 +319,9 @@
     },
     {
       "path": "data/public/ru_frequency.bkdict",
-      "sha256": "7ec65b3d754da75b56af5f21d847dcd828ffa6d4ab961bc6e06c23213794782f",
-      "bytes": 15707773,
-      "format": "BKD1 immutable dictionary pack encoded from ru_frequency.txt; deterministic little-endian layout with header and payload CRC-32C",
+      "sha256": "1c5b6b1a76ec1169f6f35e8d9daf2862e8aeb1c3d13dcc69d1c19f5d0bdd702a",
+      "bytes": 13514831,
+      "format": "BKD2 immutable dictionary pack encoded from ru_frequency.txt; deterministic little-endian layout with header and payload CRC-32C, delta/bit-packed CSR id columns and raw u8 codes",
       "license": "Apache-2.0",
       "license_text": "data/licenses/public/Apache-2.0.txt",
       "source_ids": [
@@ -329,7 +329,7 @@
         "authored_betterkb"
       ],
       "attribution": "AOSP LatinIME Russian combined wordlist, Apache-2.0; encoded by betterkb",
-      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to Russian letters and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD1 dictionary pack preserving entry ids and all index grids",
+      "changes": "base64/gzip decoded, parsed word/f/flags fields, dropped abbreviation, shortcut and not-a-word flags, lowercased, filtered to Russian letters and hyphen, kept maximum f per word, sorted by descending f then word; f is the AOSP dictionary weight (0..255), not a raw corpus count; encoded deterministically as BKD2 dictionary pack preserving entry ids and all index grids",
       "generator": "pkg/kb/public_pack/generate.blood@1.0.0",
       "rows": 219518,
       "notice_text": "data/licenses/public/AOSP-LatinIME-NOTICE.txt"
@@ -378,7 +378,7 @@
     "junk_rows": 7,
     "languages": 49,
     "output_files": 13,
-    "output_bytes": 31607629,
+    "output_bytes": 28149258,
     "license_files": 5,
     "license_bytes": 26261
   },
