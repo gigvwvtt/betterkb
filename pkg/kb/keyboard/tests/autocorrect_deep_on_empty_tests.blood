@@ -155,7 +155,7 @@ test "deep on empty respects length boundary shallow nonempty and candidate abse
         assert short_log.contains("reason=\"len_below_min\"")
         assert !short_log.contains("ev=deep_search")
 
-        let shallow = deo_load_en("qwertyui 100000\nqwertyuq 100\n")?
+        let shallow = deo_load_en("qwertyui 100000\n")?
         shallow.autocorrect_deep_on_empty = true
         kb.keyboard.enable_log(mut shallow, .Debug, 65536)
         shallow.editor.set_text("qwertyuq")
