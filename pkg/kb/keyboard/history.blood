@@ -327,12 +327,14 @@ fn apply_learned_redo(mut k: Keyboard, r: CommitReceipt) {
 }
 
 fn store_redo(mut k: Keyboard, r: CommitReceipt, keep_separator: bool) {
+    sync_pending_ngram_text(mut k)
     k.history.latest = .None
     k.history.redo = .Some(HistoryRedo { receipt: r.clone(), keep_separator: keep_separator })
     k.history.epoch += 1
 }
 
 fn install_receipt(mut k: Keyboard, r: CommitReceipt) {
+    sync_pending_ngram_text(mut k)
     k.history.epoch += 1
     let id = k.history.next_id
     k.history.next_id += 1

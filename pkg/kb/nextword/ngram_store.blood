@@ -100,6 +100,43 @@ pub fn empty_ngram_undo() -> NgramUndo {
     }
 }
 
+/// Combine sequential capture records for one locale so a single rollback
+/// receipt can undo every flush batch applied under it. The first record keeps
+/// the pre-commit baseline; the last record supplies the redo endpoint.
+pub fn ngram_merge_undo(first: NgramUndo, second: NgramUndo) -> NgramUndo {
+    if !first.captured {
+        return second.clone()
+    }
+    if !second.captured {
+        return first.clone()
+    }
+    if first.locale != second.locale {
+        return first.clone()
+    }
+    let edits: Vec<NgramEdit> = []
+    let i: u64 = 0
+    while i < first.edits.len() {
+        edits.push(first.edits[i].clone())
+        i += 1
+    }
+    let j: u64 = 0
+    while j < second.edits.len() {
+        edits.push(second.edits[j].clone())
+        j += 1
+    }
+    NgramUndo {
+        captured: true,
+        locale: first.locale.clone(),
+        edits: edits,
+        old_tick: first.old_tick,
+        new_tick: second.new_tick,
+        old_clock: first.old_clock,
+        new_clock: second.new_clock,
+        old_total: first.old_total,
+        new_total: second.new_total,
+    }
+}
+
 pub fn new_locale_ngrams() -> LocaleNgrams {
     LocaleNgrams {
         entries: Map.new(),

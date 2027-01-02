@@ -205,6 +205,43 @@ test "ngram capture undo redo restores exact state across decay and eviction" {
     assert kb.nextword.store_locale(t, "en").entries.len() < full_len
 }
 
+test "merged ngram undo restores the pre-commit baseline across captures" {
+    let s = kb.nextword.ngram_store()
+    let empty: Vec<str> = []
+    kb.nextword.observe_locale(mut s, "en", ["pre"], "word")
+    kb.nextword.ngram_begin_capture(mut s, "en")
+    kb.nextword.observe_locale(mut s, "en", ["a"], "b")
+    let u1 = kb.nextword.ngram_take_capture(mut s, "en")
+    kb.nextword.ngram_begin_capture(mut s, "en")
+    kb.nextword.observe_locale(mut s, "en", ["a"], "b")
+    let u2 = kb.nextword.ngram_take_capture(mut s, "en")
+    let both = kb.nextword.ngram_merge_undo(u1, u2)
+    assert both.captured
+    assert both.edits.len() == u1.edits.len() + u2.edits.len()
+    assert both.old_total == 1 && both.new_total == 3
+    assert kb.nextword.ngram_count_phrase(s, "en", "a b") == 2
+    assert kb.nextword.sample_total(s, "en") == 3
+
+    kb.nextword.ngram_apply_undo(mut s, both)
+    assert kb.nextword.sample_total(s, "en") == 1
+    assert kb.nextword.ngram_count_phrase(s, "en", "pre word") == 1
+    assert kb.nextword.ngram_count_phrase(s, "en", "a b") == 0
+    let loc = kb.nextword.store_locale(s, "en")
+    assert kb.nextword.denominator(loc, 1, empty.view_of()) == 1
+    assert kb.nextword.denominator(loc, 2, ["a"]) == 0
+
+    kb.nextword.ngram_apply_redo(mut s, both)
+    assert kb.nextword.sample_total(s, "en") == 3
+    assert kb.nextword.ngram_count_phrase(s, "en", "a b") == 2
+    let loc2 = kb.nextword.store_locale(s, "en")
+    assert kb.nextword.denominator(loc2, 1, empty.view_of()) == 3
+    assert kb.nextword.denominator(loc2, 2, ["a"]) == 2
+
+    let none = kb.nextword.empty_ngram_undo()
+    assert kb.nextword.ngram_merge_undo(none, u1).captured
+    assert kb.nextword.ngram_merge_undo(u1, none).captured
+}
+
 test "pending ngram evidence is deferred coalesced and cancellable" {
     let s = kb.nextword.ngram_store()
     let p = kb.nextword.pending_ngram_writes()
