@@ -26,7 +26,86 @@ test "unified scoring context eval uses non-empty context and reports counts" {
         assert lines.contains("ext_context_typo_eval lang=en fixture_sha256=")
         assert lines.contains("ext_context_typo_family lang=en family=single_key")
         assert lines.contains("ext_context_typo_family lang=en family=untouched")
+        assert lines.contains("ext_scoring_diag scope=context lang=en family=single_key")
+        assert lines.contains("ext_scoring_diag scope=context lang=en family=all split=all")
+        assert lines.contains("cand=") && lines.contains("margin_hist=")
+        assert !lines.contains("hello world the keyboard friend")
     }
+}
+
+fn scoring_test_typo_fixture(cases: Vec<ExtTypoCase>) -> ExtTypoFixture {
+    let stats = ExtParseStats {
+        lines: cases.len(),
+        comments: 0,
+        blank: 0,
+        malformed: 0,
+        duplicates: 0,
+        conflicts: 0,
+        missing_author: 0,
+        rows: cases.len(),
+    }
+    ExtTypoFixture {
+        cases: cases.clone(),
+        stats: stats,
+        bytes: 0,
+        sha256: "test",
+    }
+}
+
+test "unified scoring typo eval emits counts-only attribution and legacy stays silent" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", kb.eval.sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "mini", kind: "spelling", typed: "превет", expected: "привет" })
+        let fixture = scoring_test_typo_fixture(cases)
+        let legacy = evaluate_ext_typo(mut k, fixture.clone())
+        let legacy_lines = ext_typo_report_lines("inline.tsv", legacy)
+        assert !legacy_lines.contains("ext_scoring_diag")
+        k.autocorrect_scoring = .Unified
+        let unified = evaluate_ext_typo(mut k, fixture)
+        let unified_lines = ext_typo_report_lines("inline.tsv", unified)
+        assert unified_lines.contains("ext_scoring_diag scope=isolated")
+        assert unified_lines.contains("lang=ru family=spelling")
+        assert unified_lines.contains("split=")
+        assert unified_lines.contains("outcome=corrected_ok")
+        assert unified_lines.contains("family=all split=all")
+        assert unified_lines.contains("rows=1")
+        assert !unified_lines.contains("превет")
+        assert !unified_lines.contains("привет")
+        assert !unified_lines.contains("cand=\"world\"")
+    }
+}
+
+test "scoring diag parser selects matching decision gate and aggregates counts only" {
+    let lines: Vec<str> = []
+    lines.push("lvl=debug src=autocorrect ev=decision gate=\"accepted\" accepted=true")
+    lines.push("lvl=debug src=autocorrect ev=scoring_decision gate=\"accepted\" accepted=true has_candidate=true has_runner=true context_terms=true q6_model=true typed_ctx_known=false cand_ctx_known=true typed_ctx_floor=false cand_ctx_floor=false typed_ctx_logp=-1.5 cand_ctx_logp=-0.5 typed_ctx_lift=0.1 cand_ctx_lift=0.4 typed_ctx_term=0.055 cand_ctx_term=0.22 spatial=-0.2 word_prior=1.2 class_prior=-0.08 personal=0.0 typed_no_error_score=0.5 candidate_score=1.2 margin=0.7 threshold=0.28 rival_margin=0.05 runner_score=0.9")
+    let sample = ext_scoring_sample_from_lines(lines, "unit", "ru", "spelling", "dev", "corrected_ok")
+    assert sample.accepted && sample.has_candidate && sample.has_runner
+    assert sample.gate == "accepted"
+    assert sample.typed_ctx_logp == -1.5 && sample.cand_ctx_lift == 0.4
+    assert sample.spatial == -0.2 && sample.margin == 0.7
+    assert sample.runner_gap > 0.29 && sample.runner_gap < 0.31
+    let samples: Vec<ExtScoringSample> = []
+    samples.push(sample)
+    let diag = ext_scoring_diag_lines(samples, "unit")
+    assert diag.contains("ext_scoring_diag scope=unit lang=ru family=spelling split=dev outcome=corrected_ok rows=1 cand=1 accepted=1")
+    assert diag.contains("family=all split=all outcome=corrected_ok")
+    assert diag.contains("mean_margin=0.7000")
+    assert diag.contains("gates=\"accepted:1,\"")
+    assert diag.contains("margin_hist=")
+    assert !diag.contains("word=") && !diag.contains("candidate=\"")
+
+    let kept_lines: Vec<str> = []
+    kept_lines.push("lvl=debug src=autocorrect ev=decision gate=\"unified_below_margin\" accepted=false")
+    kept_lines.push("lvl=debug src=autocorrect ev=scoring_decision gate=\"accepted\" accepted=true has_candidate=true has_runner=false context_terms=false q6_model=true typed_ctx_known=false cand_ctx_known=false typed_ctx_floor=false cand_ctx_floor=false typed_ctx_logp=0.0 cand_ctx_logp=0.0 typed_ctx_lift=0.0 cand_ctx_lift=0.0 typed_ctx_term=0.0 cand_ctx_term=0.0 spatial=-0.2 word_prior=1.0 class_prior=-0.08 personal=0.0 typed_no_error_score=0.0 candidate_score=0.72 margin=0.72 threshold=0.8 rival_margin=0.05 runner_score=-1000000.0")
+    kept_lines.push("lvl=debug src=autocorrect ev=scoring_decision gate=\"unified_below_margin\" accepted=false has_candidate=false has_runner=false context_terms=false q6_model=true typed_ctx_known=false cand_ctx_known=false typed_ctx_floor=false cand_ctx_floor=false typed_ctx_logp=0.0 cand_ctx_logp=0.0 typed_ctx_lift=0.0 cand_ctx_lift=0.0 typed_ctx_term=0.0 cand_ctx_term=0.0 spatial=0.0 word_prior=0.0 class_prior=0.0 personal=0.0 typed_no_error_score=0.0 candidate_score=-1000000.0 margin=-1000000.0 threshold=0.0 rival_margin=0.0 runner_score=-1000000.0")
+    let kept = ext_scoring_sample_from_lines(kept_lines, "unit", "ru", "spelling", "val", "kept_miss")
+    assert kept.has_candidate && !kept.accepted
+    assert kept.gate == "unified_below_margin"
+    assert kept.margin == 0.72
 }
 
 test "unified scoring protected negatives keep hard-guarded words" {

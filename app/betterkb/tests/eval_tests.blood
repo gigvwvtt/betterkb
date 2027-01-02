@@ -34,6 +34,8 @@ test "eval external usage documents report-only options" {
     assert usage.contains("--model-en")
     assert usage.contains("--limit")
     assert usage.contains("--max-targets")
+    assert usage.contains("--autocorrect-scoring")
+    assert usage.contains("--autocorrect-scoring-variant")
     assert usage.contains("--autocorrect-pool")
     assert usage.contains("Report-only")
 }

@@ -515,12 +515,31 @@ true and the context prefix is non-empty; isolated word-pair evals therefore
 measure priors, spatial cost and class priors without context, and
 `eval external --autocorrect-scoring unified` measures the context-bearing
 `ext_context_typo_eval`/`ext_context_typo_family` path as well as protected
-negatives (`ext_negative_eval`/`ext_negative_summary`). Debug logs emit
-`src=autocorrect ev=scoring` and `ev=scoring_decision` (see
-[logging.md](logging.md)); `q6_model`, `q6_flag`, `context_empty`,
-`context_terms`, typed/candidate context log-probabilities and every score
-component are included so an agent can reconstruct why a candidate won or
-stayed.
+negatives (`ext_negative_eval`/`ext_negative_summary`).
+
+The context term has two modes. `RawLogProb` multiplies the floor-clamped Q6 log
+probability by `ctx_weight` (baseline floor `0.001`). `Lift` uses the
+contextual lift over the unigram distribution: `log P(word|context) -
+log P_unigram(word)` for Q6-known words and `log P_class(context) -
+log P_class(unigram)` for Q6-OOV words, with a `1e-9` probability floor. Spatial
+cost is either normalized by word length or flat per `SPATIAL_NORMAL_COST`.
+The default parameter set uses lift at weight `0.55`, normalized spatial weight
+`0.20`, rival margins `0.05` OOV / `0.08` known and unchanged acceptance
+thresholds `0.28` OOV / `0.50` known. The public `base` variant keeps the first
+unified parameter set. `Keyboard.autocorrect_scoring_variant` selects
+report-only variants (`base`, `default`, `lift_lo`, `lift_hi`, `lift_margin`,
+`lift_spatial`, `lift_thresh`, `old_fix`) and
+`eval external --autocorrect-scoring-variant NAME` passes one through for
+paired experiments.
+
+Debug logs emit `src=autocorrect ev=scoring`, `ev=scoring_decision` and
+`ev=calibration` (see [logging.md](logging.md)); fields include `variant_mode`,
+`spatial_mode`, `q6_model`, `q6_flag`, `context_empty`, `context_terms`,
+typed/candidate raw log probabilities, lifts, weighted terms, probabilities,
+known and floor flags, and every score component so an agent can reconstruct
+why a candidate won or stayed. Evaluation diagnostics aggregate these events
+into bounded counts-only `ext_scoring_diag` lines by scope, language, family,
+deterministic split and outcome; no word text is emitted.
 
 ## Deferred work
 

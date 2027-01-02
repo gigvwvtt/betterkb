@@ -145,31 +145,58 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" external-eval.log
 
-      - name: Autocorrect scoring eval legacy vs unified (report-only)
+      - name: Autocorrect scoring eval legacy vs unified variants (report-only)
         run: |
           set -euo pipefail
+          specs="legacy:default:legacy unified:base:unified-base unified:default:unified-default unified:lift_lo:unified-lift_lo unified:lift_hi:unified-lift_hi unified:lift_margin:unified-lift_margin unified:lift_spatial:unified-lift_spatial unified:lift_thresh:unified-lift_thresh unified:old_fix:unified-old_fix"
           {
-            echo "## Autocorrect scoring legacy vs unified (report-only)"
+            echo "## Autocorrect scoring legacy vs unified variants (report-only)"
             echo '```'
-            for mode in legacy unified; do
-              echo "autocorrect_scoring_section mode=${mode}"
+            for spec in $specs; do
+              mode=${spec%%:*}
+              rest=${spec#*:}
+              variant=${rest%%:*}
+              label=${rest#*:}
+              echo "autocorrect_scoring_section mode=${mode} variant=${variant} label=${label}"
               start=$(date +%s%N)
-              ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" > "autocorrect-scoring-${mode}.log"
+              timeout 180 ./build/betterkb eval external --data-dir build/data --autocorrect-scoring "$mode" --autocorrect-scoring-variant "$variant" > "autocorrect-scoring-${label}.log"
               end=$(date +%s%N)
-              echo "autocorrect_scoring_timing mode=${mode} eval_external_ms=$(((end - start) / 1000000))"
-              grep -E '^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|context_v2_eval|context_v2_family|context_v2_split|negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary|hard_negative_summary)' "autocorrect-scoring-${mode}.log" || true
-              grep -E '^ext_hard_negative_eval lang=(ru|en) group=(all|combined) split=(all|dev|val|test) category=all' "autocorrect-scoring-${mode}.log" || true
-              grep -E '^ext_hard_negative_eval lang=(ru|en) group=category:(valid_words|inflections|names|slang|abbreviations|oov|distractor|injected) split=(all|dev|val) category=(valid_words|inflections|names|slang|abbreviations|oov|distractor|injected)' "autocorrect-scoring-${mode}.log" || true
+              echo "autocorrect_scoring_timing mode=${mode} variant=${variant} label=${label} eval_external_ms=$(((end - start) / 1000000))"
+              grep -E '^autocorrect_scoring_config|^ext_(autocorrect_scoring_eval|typo_eval|context_typo_eval|context_typo_family|context_v2_eval|context_v2_family|context_v2_split|negative_eval lang=(ru|en) group=(all|combined) split=all category=all|negative_summary|hard_negative_summary)' "autocorrect-scoring-${label}.log" || true
+              grep -E '^ext_hard_negative_eval lang=(ru|en) group=(all|combined) split=(all|dev|val|test) category=all' "autocorrect-scoring-${label}.log" || true
+              grep -E '^ext_hard_negative_eval lang=(ru|en) group=category:(valid_words|inflections|names|slang|abbreviations|oov|distractor|injected) split=(all|dev|val) category=(valid_words|inflections|names|slang|abbreviations|oov|distractor|injected)' "autocorrect-scoring-${label}.log" || true
+              if [ "$mode" = "unified" ]; then
+                grep '^ext_scoring_diag' "autocorrect-scoring-${label}.log" > "autocorrect-scoring-diag-${label}.log" || true
+              fi
               for marker in ext_typo_candidate_probe ext_typo_winner_trace; do
-                if grep -q "^${marker}" "autocorrect-scoring-${mode}.log"; then
-                  echo "ext_attribution_present mode=${mode} marker=${marker} present=true"
+                if grep -q "^${marker}" "autocorrect-scoring-${label}.log"; then
+                  echo "ext_attribution_present mode=${mode} variant=${variant} marker=${marker} present=true"
                 else
-                  echo "ext_attribution_present mode=${mode} marker=${marker} present=false"
+                  echo "ext_attribution_present mode=${mode} variant=${variant} marker=${marker} present=false"
                 fi
               done
             done
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-scoring-eval.log
+          for spec in $specs; do
+            mode=${spec%%:*}
+            rest=${spec#*:}
+            variant=${rest%%:*}
+            label=${rest#*:}
+            if [ "$mode" = "unified" ]; then
+              echo "autocorrect_scoring_diag_section mode=${mode} variant=${variant} label=${label}"
+              grep -E '^ext_scoring_diag .* family=all split=all ' "autocorrect-scoring-diag-${label}.log" | head -n 40 || true
+            fi
+          done
+
+      - name: Upload autocorrect scoring diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: betterkb-autocorrect-scoring-diag
+          path: autocorrect-scoring-diag-unified-*.log
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Tap geometry paired eval (report-only)
         env:

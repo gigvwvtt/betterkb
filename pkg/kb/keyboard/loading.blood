@@ -238,6 +238,7 @@ priv fn load_impl_timed(data_dir: str, settings: kb.settings.Settings, lazy_load
         tuning: kb.keyboard.default_tuning_config(),
         autocorrect_scoring: kb.keyboard.AutocorrectScoringMode.Legacy,
         autocorrect_pool: false,
+        autocorrect_scoring_variant: "default",
         lang: lang,
         mode: .Letters,
         shift: .Off,
