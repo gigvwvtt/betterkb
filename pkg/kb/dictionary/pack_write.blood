@@ -180,7 +180,7 @@ pub fn generate_pack_bytes_format(lang: kb.lang.Lang, text: str, format: u8, pre
     let hash_id_sec = std.bytes.Bytes.with_capacity(slots * 4u64)
     let hi: u64 = 0
     while hi < slots {
-        let slot = d.index.slots[hi]
+        let slot = word_index_legacy_slot(d, d.index.slots[hi])
         let id_part = (slot & 0xFFFFFFFFu64).to_u32()
         let tag_part = ((slot >> 48u64) & 0xFFFFu64).to_u16()
         hash_tag_sec.push_u16_le(tag_part)
