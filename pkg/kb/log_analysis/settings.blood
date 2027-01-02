@@ -85,12 +85,15 @@ fn event_tail2(event: str) -> str {
     event.clone()
 }
 
-pub fn settings_ui_observe(mut s: SettingsState, line: NormalizedLine) {
-    let key = if line.event.starts_with("variant.") {
-        line.event.clone()
-    } else {
-        "${line.source}.${line.event}"
+fn ui_event_label(source: str, event: str) -> str {
+    if event.starts_with("variant.") || event.starts_with("${source}.") {
+        return event.clone()
     }
+    "${source}.${event}"
+}
+
+pub fn settings_ui_observe(mut s: SettingsState, line: NormalizedLine) {
+    let key = ui_event_label(line.source.clone(), line.event.clone())
     bump_count(mut s.ui_event_counts, key)
     let fields = line.fields
     match event_tail2(line.event.clone()) {
@@ -156,7 +159,8 @@ fn append_ui_records(mut out: str, records: Vec<UiEventRecord>, limit: u64) {
     let i: u64 = 0
     while i < records.len() && i < limit {
         let r = records[i].clone()
-        out.push("    ${r.timestamp} ${r.file}:${r.line} ${r.source}.${r.event} ${format_fields(r.fields, 5)}\n")
+        let label = ui_event_label(r.source.clone(), r.event.clone())
+        out.push("    ${r.timestamp} ${r.file}:${r.line} ${label} ${format_fields(r.fields, 5)}\n")
         i += 1
     }
     if records.len() > limit {
