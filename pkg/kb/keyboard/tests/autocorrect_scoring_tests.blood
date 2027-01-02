@@ -646,7 +646,7 @@ test "unified evidence guard rejects only short oov and distant plain candidates
         neighbor: false
         split: false
     }
-    let short2 = unified_evidence_guard_decision(unified_params_for_variant("evshort2"), len2_typed.clone(), len2_cand.clone(), false, 0.0)
+    let short2 = unified_evidence_guard_decision(unified_params_for_variant("evshort2"), len2_typed, len2_cand, false, 0.0)
     assert short2.rejected && short2.reason == "short_oov_keep"
     let mid_typed = TypedWord {
         lc: "пример"
