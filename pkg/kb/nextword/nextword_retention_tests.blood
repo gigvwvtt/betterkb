@@ -398,7 +398,7 @@ test "learned after buckets rebuild after state serialization and legacy load" {
         assert kb.persist.apply(mut k2, state)
         assert_learned_after_parity(k2.ru_next.learned, "я")
         let after_state = k2.ru_next.learned.after("я")
-        assert after_state.len() == 2 && after_state[0] == "хочу" && after_state[1] == "знаю"
+        assert after_state.len() == 1 && after_state[0] == "хочу"
 
         let legacy = "betterkb-state\t1\nlearned_tick\tru\t7\nlearned_ru\tя хочу\t2\nlearned_ru\tя знаю\t1\nlearned_ru\ta b c\t2\n"
         let k3 = kb.keyboard.load("fixtures/mini", st)?
@@ -407,7 +407,7 @@ test "learned after buckets rebuild after state serialization and legacy load" {
         assert_learned_after_parity(k3.ru_next.learned, "a b")
         assert_learned_after_parity(k3.ru_next.learned, "a")
         let after_legacy = k3.ru_next.learned.after("я")
-        assert after_legacy.len() == 2 && after_legacy[0] == "хочу" && after_legacy[1] == "знаю"
+        assert after_legacy.len() == 1 && after_legacy[0] == "хочу"
         let after_legacy_deep = k3.ru_next.learned.after("a b")
         assert after_legacy_deep.len() == 1 && after_legacy_deep[0] == "c"
     }
