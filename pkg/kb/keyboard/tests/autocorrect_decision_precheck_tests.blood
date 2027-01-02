@@ -329,7 +329,7 @@ test "precheck user fixed precedes typo url spatial and honors its guard toggle"
     assert !precheck_shape_morph_redirect(fixed_disabled)
 }
 
-test "precheck typo blocks length zero and one and allows two plus" {
+test "precheck empty blocks before typo and typo blocks length one and allows two plus" {
     let zero_input = PrecheckInput {
         entry_policy_allowed: true
         shape_guard_enabled: true
@@ -344,13 +344,13 @@ test "precheck typo blocks length zero and one and allows two plus" {
         spatial_gate_allowed: true
     }
     let zero = decide_precheck(zero_input)
-    assert zero == .TypoBlocked
-    assert precheck_guard_id(zero) == .Some(.TypoGuard)
+    assert zero == .EmptyBlocked
+    assert precheck_guard_id(zero) == .Some(.PrecheckEmpty)
     assert precheck_guard_phase(zero) == .Precheck
-    assert precheck_gate_label(zero) == "typo_guard"
-    assert precheck_stage_label(zero) == "typo_guard"
+    assert precheck_gate_label(zero) == "empty"
+    assert precheck_stage_label(zero) == "empty"
     assert precheck_pipeline_label(zero) == "precheck"
-    assert precheck_keep_reason(zero) == .None
+    assert precheck_keep_reason(zero) == .Some(.Empty)
 
     let one_input = PrecheckInput {
         entry_policy_allowed: true
