@@ -11,7 +11,7 @@ The Android Enter key does not always insert `\n`. The IME mirrors the current
 
 All three paths commit the current word through the existing autocorrect,
 learning, candidate-clear and tracking-clear logic. `EDITOR_ACTION` and
-`KEY_EVENT` never insert `\n`. The legacy `tap("⏎")` and `bkb_tap(h, "⏎")`
+`KEY_EVENT` never insert `\n`. The `tap("⏎")` and `bkb_tap(h, "⏎")`
 paths keep the newline behavior; `Engine.tap` tests and CLI simulation stay
 compatible.
 
@@ -91,7 +91,7 @@ Debug counters: `enter.action.<kind>`, `enter.fallback`, `enter.exception`,
   `KeyEvent` action/keycode order and custom action ids.
 - Blood tests: `pkg/kb/keyboard/tests/editing_tests.blood` and
   `app/betterkb-mobile/tests/engine_tests.blood` cover newline vs action commit,
-  learning, candidate clearing, caps reset and FFI/legacy tap parity.
+  learning, candidate clearing, caps reset and FFI tap parity.
 
 Manual device checks (arm64 device):
 

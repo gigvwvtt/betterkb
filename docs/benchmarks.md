@@ -160,8 +160,8 @@ BETTERKB_DATA="$PWD/build/data" ./build/betterkb memory en
 Команда поднимает lazy-движок, загружает активный словарь и Q6 (если файл есть
 и флаг включён) и печатает `key=value` байты по компонентам, `model_bytes`,
 `process_rss_bytes`, `process_heap_allocs` и `process_heap_bytes`. Модель
-памяти, аудит представления словарей и план streaming-генератора для NEWSru
-описаны в [memory-architecture.md](memory-architecture.md).
+памяти, аудит представления словарей и план streaming-генератора для крупных
+корпусов описаны в [memory-architecture.md](memory-architecture.md).
 
 ## CI benchmark workflows
 
