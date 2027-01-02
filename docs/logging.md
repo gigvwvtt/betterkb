@@ -177,8 +177,11 @@ enabled, structured events flow through `kb.logging`:
   (metric `autocorrect.guard.short_length_edit`). `context_resolved` marks an
   accepted OOV correction whose rival-margin abstention was resolved by strong
   next-word context. `same_length_neighbor` and `split` mark accepted fallback
-  paths; rejected split/neighbor decisions keep the last candidate and reason
-  instead of a stale tier-1 candidate.
+  paths. A rejected split or neighbor attempt updates the decision candidate
+  and reason from the fallback, except when tier 1 already stopped on a hard
+  guard reason (`short_length_edit`, `proper_like_oov`, `blocked`,
+  `prefix_drop_guard`, `multiword_guard`, `phrase_guard`,
+  `morphology_guard`); that guard reason stays on the decision.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
