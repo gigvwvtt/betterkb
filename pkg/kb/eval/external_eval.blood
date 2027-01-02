@@ -4317,6 +4317,9 @@ pub fn evaluate_ext_hard_negatives(mut k: kb.keyboard.Keyboard, lang: str, cases
 fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases: Vec<ExtNegativeCase>, existing: Vec<kb.eval.EvalCase>, capture_attr: bool) -> ExtNegativeReport {
     let scoring_mode = kb.keyboard.autocorrect_scoring_name(k.autocorrect_scoring)
     let pool_mode = ext_pool_mode_name(k.autocorrect_pool)
+    let attr_lang = lang.clone()
+    let attr_scoring = scoring_mode.clone()
+    let attr_pool = pool_mode.clone()
     let counts: Map<str, u64> = Map.new()
     let funnel_counts: Map<str, u64> = Map.new()
     let hard_attr: Vec<ExtHardNegAttrSample> = []
@@ -4346,7 +4349,7 @@ fn evaluate_ext_negatives_capture(mut k: kb.keyboard.Keyboard, lang: str, cases:
         if capture_attr {
             let lines = k.log.drain_lines()
             if false_correction == 1u64 && (split == "dev" || split == "val") {
-                hard_attr.push(ext_hard_neg_attr_sample_from_lines(lines, lang.clone(), c.category.clone(), split.clone(), scoring_mode.clone(), pool_mode.clone()))
+                hard_attr.push(ext_hard_neg_attr_sample_from_lines(lines, attr_lang, c.category.clone(), split.clone(), attr_scoring, attr_pool))
             }
         }
         let outcome = if kept == 1u64 { "negative_safe" } else { "negative_unsafe" }

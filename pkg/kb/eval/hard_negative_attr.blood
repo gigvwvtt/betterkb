@@ -223,7 +223,7 @@ pub fn ext_hard_neg_attr_sample_from_lines(lines: Vec<str>, lang: str, category:
         if ev == "scoring_decision" {
             let has_candidate = kb.log_analysis.fbool(fields.clone(), "has_candidate")
             if has_candidate {
-                let parsed = ext_attr_parse_unified(fields.clone(), base.clone())
+                let parsed = ext_attr_parse_unified(fields.clone(), base)
                 last_unified = parsed.clone()
                 has_last_unified = true
                 let accepted = kb.log_analysis.fbool(fields.clone(), "accepted")
@@ -245,7 +245,7 @@ pub fn ext_hard_neg_attr_sample_from_lines(lines: Vec<str>, lang: str, category:
         } else if ev == "calibration" {
             let accepted = kb.log_analysis.fbool(fields.clone(), "accepted")
             if accepted {
-                let parsed = ext_attr_parse_legacy(fields.clone(), base.clone())
+                let parsed = ext_attr_parse_legacy(fields.clone(), base)
                 legacy_fallback = parsed.clone()
                 has_legacy_fallback = true
                 let cand = kb.log_analysis.fstr(fields.clone(), "cand")
