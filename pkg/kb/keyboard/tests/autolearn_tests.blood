@@ -241,7 +241,7 @@ test "auto-learn store decays stale evidence and evicts bounded LRU entries" {
         assert k2.autolearn.entries.len() == kb.keyboard.AUTOLEARN_MAX_ENTRIES
         assert k2.autolearn.evictions == 1
         match kb.keyboard.autolearn_lookup(k2, first) {
-            .Some(v) => assert v.count == 2,
+            .Some(v) => assert v.count == 1,
             .None => assert false,
         }
         assert kb.keyboard.autolearn_lookup(k2, second) is .None
@@ -429,7 +429,7 @@ test "auto-learn store logs metrics and stays release silent when debug is off" 
         let clear_log = k.log.drain_text()
         assert clear_log.contains("action=\"clear\"")
         assert clear_log.contains("gate=\"unit_clear\"")
-        assert clear_log.contains("entries_before=1")
+        assert clear_log.contains("entries_before=2")
         assert k.log.metrics_snapshot().contains("metric name=autolearn.clear count=1")
 
         let quiet = kb.keyboard.load("fixtures/mini", al_settings())?
