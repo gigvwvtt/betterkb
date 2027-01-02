@@ -236,6 +236,7 @@ final class KeyboardRenderer {
         float bottom = stripHeight - 4f * kit.density;
         float radius = metrics.radiusDp * kit.density;
         canvas.save();
+        canvas.clipRect(0f, 0f, width, stripHeight);
         canvas.translate(0f, offset);
         if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
             view.candidateStrip().drawFeedback(canvas, kit, width, feedbackText, theme,
@@ -264,6 +265,7 @@ final class KeyboardRenderer {
         float alpha = view.stripAlpha();
         float offset = view.stripSlideOffset();
         canvas.save();
+        canvas.clipRect(0f, 0f, width, stripHeight);
         canvas.translate(0f, offset);
         if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
             view.candidateStrip().drawFeedback(canvas, kit, width, feedbackText, theme,

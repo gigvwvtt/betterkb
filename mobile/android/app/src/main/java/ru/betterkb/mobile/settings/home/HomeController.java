@@ -115,6 +115,10 @@ public final class HomeController extends SettingsFeature {
         checklist.refreshFromSystem(animate);
     }
 
+    public void resetOnboardingTest() {
+        checklist.resetOnboardingTest();
+    }
+
     @Override
     public LinearLayout buildFailurePage() {
         return checklist.buildEngineFailurePage();

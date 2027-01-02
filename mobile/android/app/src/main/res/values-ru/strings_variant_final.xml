@@ -250,6 +250,15 @@
     <string name="variant_final_keys_icon_style_sub">Вид значков Shift, Backspace и Enter</string>
     <string name="variant_final_keys_icon_outline">Контурные</string>
     <string name="variant_final_keys_icon_filled">Залитые</string>
+    <string name="variant_final_strip_motion_title">Продвинутые настройки вида</string>
+    <string name="variant_final_strip_motion_sub">Тонкая настройка появления и скрытия строки подсказок над клавиатурой.</string>
+    <string name="variant_final_strip_duration_title">Длительность анимации</string>
+    <string name="variant_final_strip_duration_value">%1$d мс</string>
+    <string name="variant_final_strip_slide_title">Дистанция сдвига</string>
+    <string name="variant_final_strip_slide_value">%1$d dp</string>
+    <string name="variant_final_strip_ease_title">Сила сглаживания</string>
+    <string name="variant_final_strip_ease_value">%1$d%%</string>
+    <string name="variant_final_strip_reset">Сбросить анимацию строки</string>
 
     <!-- Preview -->
     <string name="variant_final_preview_title">Предпросмотр</string>

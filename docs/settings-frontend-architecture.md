@@ -9,7 +9,7 @@ The Android settings screen is a Java/View Material3 frontend. It keeps the exis
 | `SettingsActivity.java` | 7414 lines, 248 methods, 128 fields | 502 lines, host/lifecycle/engine wiring only |
 | `VariantFinalUIKit.java` | 602 lines | split into `SettingsUiKit` facade and focused factories |
 | `VariantFinalShareSheet.java` | 528 lines | split into `LogShareSheet` and `ShareWarningDialog` |
-| `HomeController.java` | 1314 lines | 132 lines; `HomeChecklistSection` (510), `HomeSearchSection` (215), `HomeTilesSection` (335), `HomeMenuSection` (209), `HomeReadiness`/`SearchMatcher`/`SettingsSearchIndex` |
+| `HomeController.java` | 1314 lines | 136 lines; `HomeChecklistSection` (565), `HomeSearchSection` (215), `HomeTilesSection` (335), `HomeMenuSection` (209), `HomeReadiness`/`HomeOnboardingPrefs`/`SearchMatcher`/`SettingsSearchIndex` |
 | `TuningController.java` | 1091 lines | 63 lines; `TuningTextSection` (273), `TuningParamsSection` (525), `TuningParamEditor` (178), `TuningTunerSection` (157), `TuningMath`/`TuningToggleGroups` |
 | `DictionaryController.java` | 851 lines | 91 lines; `DictionaryListSection` (285), `DictionaryTabsSection` (280), `DictionarySwipeSection` (137), `DictionaryWordsSection` (142), `DictionaryPrivatePackSection` (local frequency-list route), `DictionaryModel`/`DictionaryAdapter`/`DictSwipeLayout` |
 | `AppearanceController.java` | 809 lines | 99 lines; `AppearancePreviewSection` (293), `AppearanceSettingsSection` (436), `PreviewController` (209) |
@@ -60,7 +60,8 @@ ru/betterkb/mobile/settings/
     HomeSearchSection.java           search field wiring, cached index results, open result
     HomeTilesSection.java            three home tiles, card backgrounds and look/typing/sound summaries
     HomeMenuSection.java             secondary menu rows, footer links and summary text rules
-    HomeReadiness.java               pure step/collapse/warning rules
+    HomeReadiness.java               pure step/collapse/warning/reset rules
+    HomeOnboardingPrefs.java         boolean-only persistence for home test completion
     SearchMatcher.java               pure search match/range
     SearchEntry.java / SettingsSearchIndex.java  cached localized search index
   tuning/
@@ -74,7 +75,8 @@ ru/betterkb/mobile/settings/
   appearance/
     AppearanceController.java        thin appearance coordinator: page skeleton and lifecycle
     AppearancePreviewSection.java    inline live keyboard preview, typing bubble, animated height
-    AppearanceSettingsSection.java   theme cards/picker, size/text/fonts/key options, scroll memory
+    AppearanceSettingsSection.java   theme cards/picker, size/text/fonts/key options,
+                                     advanced strip motion sliders, scroll memory
     PreviewController.java           fullscreen preview screen and keyboard lifecycle
   sound/
     SoundController.java             sound/vibration settings and feedback test UI
@@ -107,7 +109,8 @@ ru/betterkb/mobile/settings/
     DeveloperAutocorrectSection.java autocorrect profile and four feature switches
     DeveloperShareSection.java       diagnostics share card and log share sheet opener
     LogShareSheet.java / ShareWarningDialog.java
-  QuickActionsPrefs.java, HapticSettings.java, LicenseCatalog.java,
+  QuickActionsPrefs.java, HapticSettings.java, StripMotionSettings.java,
+  LicenseCatalog.java,
   TuningSettings.java, TuningCatalog.java, TuningParam.java, TunerStatus.java,
   AutocorrectFeatureSettings.java, FeaturePolicy.java
 ```
@@ -119,7 +122,7 @@ ru/betterkb/mobile/settings/
 - **Template/Controller**: `SettingsFeature` defines the page contract (`screens`, `build`, lifecycle, cleanup); each feature controller implements one route family with constructor injection from `SettingsDependencies`.
 - **Command/State**: `SettingsNavigator` owns route transitions, direction, pending anchors and saved scroll positions; `SettingsRenderer` applies render reasons and animations; pure `HomeReadiness`, `SearchMatcher`, `ThemeState`, `DictionaryModel`, `QuickActionsModel`, `TuningMath`, and `SettingsPalette` carry testable rules.
 - **Observer**: `SettingsTelemetry` fans out to existing `DebugLog`/`DebugMetrics` through one sink; `SettingsNavigator`/`ThemeController` notify feature runtime through injected `SettingsHost`.
-- **Controller composition**: each large page controller is now a thin coordinator (58-132 lines) for its screen contract/lifecycle, while constructor-injected `SettingsSection` presenters under the same feature package own cohesive UI/state groups. Presenters receive the controller/owner plus shared host/gateway/telemetry/theme/UI dependencies through `SettingsSection`; `attach(palette, ui)` propagates palette changes to every section. Cross-section wiring stays explicit (`DictionaryList`/`Tabs`/`Swipe`/`Words`, `QuickLists`/`QuickDrag`, `AppearancePreview`/`Settings`), and `PreviewController` still owns the fullscreen keyboard separately from the inline appearance preview.
+- **Controller composition**: each large page controller is now a thin coordinator (58-136 lines) for its screen contract/lifecycle, while constructor-injected `SettingsSection` presenters under the same feature package own cohesive UI/state groups. Presenters receive the controller/owner plus shared host/gateway/telemetry/theme/UI dependencies through `SettingsSection`; `attach(palette, ui)` propagates palette changes to every section. Cross-section wiring stays explicit (`DictionaryList`/`Tabs`/`Swipe`/`Words`, `QuickLists`/`QuickDrag`, `AppearancePreview`/`Settings`), and `PreviewController` still owns the fullscreen keyboard separately from the inline appearance preview.
 
 ## Behavior preservation and release gating
 
@@ -156,6 +159,8 @@ ru/betterkb/mobile/settings/
 
 ## Observability
 
+Home onboarding completion persists only the boolean `home_test_typed` flag in `betterkb_ui` through `PrefsGateway`; the typed text stays in instance state for rotation and is never written to preferences or logs. Effective completion is current non-empty text OR the persisted flag. Normal reopen, navigation back to Home and rotation keep the flag; step 3 stays done and the checklist collapses after 1300 ms when enable and select are healthy and the engine is open. HomeReadiness clears the flag on any real readiness warning (keyboard disabled, keyboard not selected, engine failure or failure page). The debug profile switch clears it before the overlay as an explicit reset. Clearing app data deletes the `betterkb_ui` SharedPreferences file and therefore clears it; no other action resets completion.
+
 All settings frontend events use the existing debug-only facade: tag `betterkb.final`, line prefix `ev=variant.final.<event>`, and matching counter metric `variant.final.<event>` (`<event>.ms` for timed operations). No parallel logger exists. Fields are key=value, bounded to 280 characters, newline-sanitized, and never include typed text, dictionary words, clipboard contents, or passwords. Release builds have `DebugLog.isEnabled() == false`, so events and metrics are no-ops and no files are written.
 
 Key greps:
@@ -167,8 +172,10 @@ ev=variant.final.render screen=... reason=... duration_ms=...
 ev=variant.final.nav.push screen=... depth=...
 ev=variant.final.home.search query_len=... results=...
 ev=variant.final.home.test_input chars=... has_text=...
-ev=variant.final.home.readiness enabled=... selected=... typed=... warning=...
+ev=variant.final.home.readiness enabled=... selected=... typed=... persisted=... warning=...
+ev=variant.final.home.test_persist action=save|clear source=... reason=... persisted=...
 ev=variant.final.palette.refresh cached=... dark=...
+ev=variant.final.appearance.strip_motion gate=live|reset duration_ms=... slide_dp=... ease_pct=...
 ev=variant.final.theme.change stored=... resolved=...
 ev=variant.final.tuning.preset id=... ok=... duration_ms=...
 ev=variant.final.dictionary.filter tab=... shown=... total=... duration_ms=...
@@ -186,12 +193,12 @@ Feature coverage: navigation/render, engine ready/failed/retry, theme/palette/ca
 
 ## Tests and manual QA points
 
-Automated JUnit coverage lives under `mobile/android/app/src/test/java/ru/betterkb/mobile/` (settings packages plus `theme/` and `panels/`):
-`SettingsNavigatorTest` (back stack/direction/anchor/scroll/release-gated restore), `SettingsTelemetryTest` (line format, timing metrics, bounded fields, silent disabled/release sink), `ThemePaletteCacheTest`, `ThemeStateTest`, `ThemeCycleTest`, `ThemePickerModelTest`, `SettingsPaletteTest`, `HomeReadinessTest`, `SearchMatcherTest`, `SettingsSearchIndexTest` (debug gating/cache/filter), `DictionaryModelTest`, `QuickActionsModelTest`, `SnippetsModelTest`, `TuningMathTest`, `TuningSettingsTest` (UI toggle group wiring; now checks `TuningTextSection`/`TuningParamsSection` own the toggle-group references), `HapticSettingsTest`, `QuickActionsPrefsTest`, `AutocorrectFeatureSettingsTest`, `FeaturePolicyTest`, `StringsParityTest` (EN/RU parity and no Telegram wording).
+Automated JUnit coverage lives under `mobile/android/app/src/test/java/ru/betterkb/mobile/` (settings packages plus `theme/`, `panels/` and `ui/`):
+`SettingsNavigatorTest` (back stack/direction/anchor/scroll/release-gated restore), `SettingsTelemetryTest` (line format, timing metrics, bounded fields, silent disabled/release sink), `ThemePaletteCacheTest`, `ThemeStateTest`, `ThemeCycleTest`, `ThemePickerModelTest`, `SettingsPaletteTest`, `HomeReadinessTest` (effective completion and persistence reset rules), `HomeOnboardingPrefsTest` (boolean-only prefs wiring), `SearchMatcherTest`, `SettingsSearchIndexTest` (debug gating/cache/filter), `DictionaryModelTest`, `QuickActionsModelTest`, `SnippetsModelTest`, `TuningMathTest`, `TuningSettingsTest` (UI toggle group wiring; now checks `TuningTextSection`/`TuningParamsSection` own the toggle-group references), `HapticSettingsTest`, `StripMotionSettingsTest` (strip animation bounds/defaults and fake `PrefsGateway` persistence), `QuickActionsPrefsTest`, `AutocorrectFeatureSettingsTest`, `FeaturePolicyTest`, `StringsParityTest` (EN/RU parity and no Telegram wording); instrumentation `AppearanceStripMotionTest` (advanced appearance sliders present, live preview/persistence, reset) and `HomeOnboardingPrefsDeviceTest` (SharedPrefsGateway roundtrip).
 
 Manual QA on a device after CI install:
-1. Cold open: loading card, home three cards (`Theme/Typing/Sound`, RU `Как выглядит/Как печатает/Звук и вибрация`), onboarding checklist enable/select/test steps, test-input collapse after 1300ms and warning line.
-2. Appearance: theme cards and horizontal scroll position, 16 open/original themes + System, font samples, size/text size/space label/icon style/transparent/boxed/hints, live typing bubble, fullscreen preview prev/next theme, system bars follow light/dark.
+1. Cold open: loading card, home three cards (`Theme/Typing/Sound`, RU `Как выглядит/Как печатает/Звук и вибрация`), onboarding checklist enable/select/test steps, test-input collapse after 1300ms and warning line. Type in Test typing: step 3 shows done, then close/reopen Settings and rotate; completion stays done and the checklist stays collapsed while enable/select are healthy and the engine opens. Disable or unselect the keyboard, trigger engine failure, switch the debug data profile, or clear app data: warning/failure UI appears, the checklist re-expands, and the persisted completion resets so a fresh open shows step 3 unchecked. Check logcat debug `ev=variant.final.home.test_persist` has only booleans/reasons, never the typed text.
+2. Appearance: theme cards and horizontal scroll position, 16 open/original themes + System, font samples, size/text size/space label/icon style/transparent/boxed/hints, advanced appearance strip motion sliders (duration 60–400 ms default 200, slide 0–12 dp default 6, easing 0–100% default 65) showing current values, live preview typing update, persistence after reopening, reset to defaults, live typing bubble, fullscreen preview prev/next theme, system bars follow light/dark.
 3. Tuning: Strict/Balanced/Relaxed preset selection highlight, reset confirmation, parameter groups/accordion, bottom-sheet editor reset/done, tuner switch/apply/reset and incognito caption.
 4. Dictionary: three tabs, debounced search over cached lists, live horizontal swipe between tabs, add/exists/blocked/learned toasts, block/unblock/forget/forget-all, add/remove words reflected in tabs. Open «Локальный частотный список…»/«Local frequency list…»: verify the self-provided/outside-support copy, active language status, picker open/cancel, valid RU and EN lists, wrong-language/malformed/ZIP/BKD/too-large errors, replace, remove confirmation, built-in dictionary restored after removal, and that debug private profile disables the buttons.
 5. Quick actions: header mini placement preview updates in place, drag reorder, drop-zone hide, restore from hidden (including opt-in Snippets), action preview bottom sheet close; Snippets panel shows only pinned clipboard entries, inserts on tap, closes to letters, and scrolls on drag.
@@ -203,6 +210,6 @@ Manual QA on a device after CI install:
 ## Risks and follow-ups
 
 - Visual regressions are guarded by keeping the same widget factory code, colors, strings, ids/anchors and layout params; final visual check still needs a manual device pass because CI only builds and runs JVM/unit/instrumentation compile checks.
-- Feature controllers are thin coordinators, with behavior split into focused section presenters. The largest sections are `TuningParamsSection` (525 lines, parameter catalog/formatting/editor glue) and `HomeChecklistSection` (510 lines, onboarding/readiness/failure card); both stay focused on one cohesive screen part and can be split further only if they grow again.
+- Feature controllers are thin coordinators, with behavior split into focused section presenters. The largest sections are `TuningParamsSection` (525 lines, parameter catalog/formatting/editor glue) and `HomeChecklistSection` (565 lines, onboarding/readiness/persistence/failure card); both stay focused on one cohesive screen part and can be split further only if they grow again.
 - Profile switching still relies on `EngineHolder` process-global state; no engine/backend files were changed.
 - Gradle and device verification runs through CI (`check`, `android`, `gate`) and the manual device QA above.

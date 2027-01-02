@@ -220,8 +220,25 @@ enabled, structured events flow through `kb.logging`:
   `*_gate`. Counts are bounded by the candidate search limits; no word or
   candidate text is added beyond the existing debug events. The external typo
   eval enables debug logging for one bounded case at a time, drains the buffer
-  immediately and emits only aggregate gate and stage counts. Silent when
-  logging is off.
+  immediately and emits only aggregate gate, stage and no-candidate
+  target-coverage counts. For kept spelling rows whose expected target exists
+  in the public dictionary the same eval also emits counts-only
+  `ext_typo_candidate_probe` lines for bounded report-only cap/scope probes
+  (`stage`, `probe`, `state`, `reason`, `gate`, `count`) without changing
+  defaults or emitting text. No raw typed, expected or candidate text leaves
+  the eval. Silent when logging is off.
+- `src=autocorrect ev=morph_guard` (debug only, release-silent) — guarded
+  block attribution with bounded metadata and no word or candidate text:
+  `lang`, `gate` (`morphology_guard`/`morph_known_keep`), `point`
+  (`early`/`post_candidate`/`no_candidate`/`known_candidate`), `reason`
+  (`public_lexicon`/`hyphenated`/`particle`/`possessive`/`contraction`/
+  `inflection`/`irregular`/`yo_form`), `rule_class` (`noun`/`adj`/`verb`/
+  `verb_guard`/`none`), `rule_suffix`, `feature`, `typed_len`, `stem_len`, and
+  for candidate checks `cand_protected`, `cand_reason`, `cand_rule_class`,
+  `cand_rule_suffix`, `stem_match` and `suffix_match`. Emitted only when a
+  morphology or known-morphology guard blocks a row. The external typo eval
+  drains the debug buffer per case and emits only counts-only
+  `ext_typo_morph_guard_eval` lines.
 - `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
   dictionary neighbor fallback used when tier 1, deep scan and split found
   nothing: `lang`, `typed`, `hits`, `cand` (the accepted or rejected attempted
@@ -402,8 +419,12 @@ events without changing existing e2e log strings:
   `theme.picker.open`, `theme.picker.apply(.applied/.failed)`,
   `theme.picker.close`), layout size, space label, one-handed, phonetic, font and engine
   setting changes (`betterkb.state` `ev=setting.change`/`language.change`/
-  `theme.change`/`layout.size.change`/`one_handed.change`); debug-only
-  `ev=snippets.insert len=<n>` and counter `snippets.insert`.
+  `theme.change`/`layout.size.change`/`one_handed.change`), candidate strip
+  show/hide decisions and live motion settings (`betterkb.ui`
+  `ev=strip.transition gate=target|collapse target=show|hide layout=expanded|collapsed duration_ms=... slide_dp=... ease_pct=... interrupted=0|1`
+  and `betterkb.state ev=strip.motion.change gate=settings|reload ...` with
+  `ui.strip.*`/`state.strip_motion.*` metrics; no candidate/text content);
+  debug-only `ev=snippets.insert len=<n>` and counter `snippets.insert`.
 - engine/storage/exceptions: cold-open/init/save timing histograms
   (`engine.cold_open_ms`, `engine.cold_profile_ms`, `engine.cold_hints_ms`,
   `engine.cold_stage_ms`, `engine.cold_engine_ms`, `engine.cold_data_ms`,
@@ -770,7 +791,9 @@ betterkb --log info --data data autocorrect ru превет
   (stable `ev=variant.final.*` formatter, timed `duration_ms` and `.ms`
   metric, bounded newline-safe fields, silent disabled/release-gated sink),
   `SettingsNavigatorTest`, `SettingsSearchIndexTest`, `ThemePaletteCacheTest`,
-  `DictionaryModelTest`, `QuickActionsModelTest` and model tests.
+  `DictionaryModelTest`, `QuickActionsModelTest`, `StripMotionSettingsTest`
+  (strip animation bounds/defaults, normalization, fake `PrefsGateway`
+  persistence) and model tests.
 
 ### Settings frontend observability (`betterkb.final`)
 
@@ -784,14 +807,20 @@ Fields are key=value only, newline-sanitized and bounded to 280 characters;
 typed input, dictionary words, clipboard content and passwords are never
 logged. Grep `ev=variant.final.` (or `variant.final.` in metrics snapshots)
 for navigation/render reasons, palette cache hits/misses, theme sync/change,
-home search/readiness/collapse/test-input transitions, tuning presets/editor/
-tuner, appearance keys/font/size/preview, sound/vibration test results,
-language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/
+home search/readiness/collapse/test-input transitions, home test completion persistence (`ev=variant.final.home.test_persist` with `action=save|clear`, bounded `source=`, `reason=`, `persisted=` fields; never typed text), tuning presets/editor/
+tuner, appearance keys/font/size/preview (including
+`ev=variant.final.appearance.strip_motion gate=live|reset duration_ms=... slide_dp=... ease_pct=...`
+when the advanced strip motion sliders change or reset), sound/vibration test
+results, language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/
 swipe/refresh, local frequency-list picker/import/apply/remove
 (`ev=variant.final.private_pack.*` with `gate=`, `lang=`, `result=`, `reason=`,
 `bytes=`, `words=`, `line=`, `sha256=`, `duration_ms=`; never the file name or
 file contents), quick drag/reorder/preview, license open/read and debug-only
-profile/autocorrect/share flows. `betterkb analyze-logs --section settings`
+profile/autocorrect/share flows. Keyboard runtime (debug only) also logs
+`betterkb.state ev=strip.motion.change gate=settings|reload ...` and
+`betterkb.ui ev=strip.transition gate=target|collapse target=show|hide layout=expanded|collapsed duration_ms=... slide_dp=... ease_pct=... interrupted=0|1`
+with bounded `state.strip_motion.*`/`ui.strip.*` counters.
+`betterkb analyze-logs --section settings`
 classifies these lines as UI events/counts and keeps the existing
 `theme.change`, `language.change`, `setting.change`, `share.warning`,
 `dictionary.swipe` and `quick.preview.open` aggregations.

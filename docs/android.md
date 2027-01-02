@@ -18,11 +18,15 @@
   доступен только при `BuildConfig.DEBUG`; release-сборка его не показывает.
 - **Настройка вида**: маршрут `APPEARANCE` внутри `SettingsActivity` (тонкий
   хост) открывает живое интерактивное превью `KeyboardView`, темы, открытые
-  шрифты, стиль значков, размер `XXS..XXL`, текстовый размер и параметры
-  клавиш. Быстрое действие «Темы» открывает панель выбора темы прямо на
-  клавиатуре: две колонки карточек с превью, прокрутка перетаскиванием, Close
-  возвращает буквы, тап применяет тему. Маршрут `APPEARANCE` в
-  `SettingsActivity` по-прежнему открывается из «Вид → Настройка вида». Изменения применяются и сохраняются сразу, без перезапуска;
+  шрифты, стиль значков, размер `XXS..XXL`, текстовый размер, параметры
+  клавиш и «Продвинутые настройки вида» с ползунками анимации строки подсказок:
+  длительность (60–400 мс, по умолчанию 200 мс), дистанция сдвига (0–12 dp,
+  по умолчанию 6 dp) и сила сглаживания (0–100%, по умолчанию 65%) плюс
+  сброс к значениям по умолчанию. Быстрое действие «Темы» открывает панель
+  выбора темы прямо на клавиатуре: две колонки карточек с превью, прокрутка
+  перетаскиванием, Close возвращает буквы, тап применяет тему. Маршрут
+  `APPEARANCE` в `SettingsActivity` по-прежнему открывается из «Вид → Настройка
+  вида». Изменения применяются и сохраняются сразу (в `betterkb_ui`), без перезапуска;
   старые удалённые значения темы/шрифта безопасно откатываются к
   `fresh`/`Manrope-Medium.ttf`.
 - **Отладка** `DebugActivity`: собирается только в debug-варианте
@@ -255,8 +259,12 @@ adb shell ime reset
   feedback и без панели, которой нужна строка, она сворачивается до 0 dp и
   окно IME отдаёт хосту 30 dp; размер клавиш не меняется. Панели Clipboard и
   Editor строку не используют, Emoji search сохраняет её. Показ и скрытие
-  анимируются ограниченными fade/slide 140 мс; высота окна IME меняется
-  платформой мгновенно, без покадровой анимации resize.
+  анимируются ограниченными fade/slide (по умолчанию 200 мс, 6 dp, ease-out
+  65%) с непрерывным продолжением при быстрой смене show→hide и кроссфейдом
+  содержимого за 120 мс; параметры регулируются в «Вид → Настройка вида →
+  Продвинутые настройки вида». Высота окна IME меняется платформой мгновенно,
+  без покадровой анимации resize; интерполируется только содержимое внутри
+  строки (clip по её высоте).
 - **Инкогнито**: обычный чекбокс в «Набор»; новые слова и буфер не
   записываются, при переключении показывается короткий тост. Менеджер выученных
   слов всегда доступен в словаре.
@@ -274,7 +282,9 @@ adb shell ime reset
 
 - **Настройка вида** (`SettingsActivity`, маршрут `APPEARANCE`): тема, шрифт,
   стиль значков, размер, текстовый размер, подсказки/прозрачность/boxed,
-  живое интерактивное превью и полноэкранный предпросмотр; ссылка из
+  продвинутые ползунки анимации строки подсказок (длительность/сдвиг/
+  сглаживание) и сброс, живое интерактивное превью и полноэкранный
+  предпросмотр; ссылка из
   «Вид → Настройка вида»; быстрое действие «Темы» открывает отдельную
   встроенную панель выбора темы на клавиатуре. Архитектура,
   паттерны, оптимизации и observability: [settings-frontend-architecture.md](settings-frontend-architecture.md).
@@ -350,7 +360,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   logging/          DebugLog, DebugLogConfig, LogSink, LogcatSink,
                     DebugLogFileSink, LogFormatter, LogEvent, LogLevel,
                     DebugMetrics, DebugLogExportCopier, DebugLogExport
-  settings/         QuickActionsPrefs, HapticSettings, LicenseCatalog,
+  settings/         QuickActionsPrefs, HapticSettings, StripMotionSettings,
+                    LicenseCatalog,
                     TuningSettings, TuningCatalog, AutocorrectFeatureSettings,
                     FeaturePolicy; feature-пакеты core/theme/ui/home/tuning/
                     appearance/sound/language/gestures/dictionary/quick/info/
@@ -358,7 +369,8 @@ Java-слой (mobile/android/app/src/main/java/ru/betterkb/mobile):
   theme/            ThemeRoles, ThemePickerModel, ThemeResolver
   ui/               KeyboardView, KeyboardRenderer, KeyboardTouchRouter,
                     KeyboardCanvas, KeyPainter, CandidateStrip,
-                    CandidateStripVisibility, StripTransition, KeyboardFeedback,
+                    CandidateStripVisibility, StripTransition, StripEasing,
+                    KeyboardFeedback,
                     KeyboardAccessibility, KeyboardGeometry, KeyboardSize,
                     TapRules, HoldPanelLayout, SlideModifier, SideDeleteGesture,
                     EdgeToEdge, ImeWindowChrome, UiDialogs и диалоги (темы,
@@ -503,6 +515,17 @@ debug APK; обёртка сама запускает `DebugActivity` через
 если IME включить не удалось, `all` пишет `SKIP`, а явный `--scenario ime`
 завершается ошибкой. На TinyDroid сторонний IME недоступен, поэтому там
 проверяется `DebugActivity`.
+
+Ручная проверка плавности строки подсказок на Redmi (после CI-сборки):
+пустое поле → ввод → очистка (пустая → непустая → пустая строка кандидатов);
+быстрый набор нескольких слов и знаков; принудительное быстрое show→hide и
+hide→show; переходы Letters ↔ Emoji search ↔ Clipboard ↔ Editor ↔ Letters;
+feedback при видимых/скрытых кандидатах; переключение светлой/тёмной/системной
+темы; смена размера/ориентации/one-handed без изменения размера клавиш;
+в «Вид → Настройка вида → Продвинутые настройки вида» ползунки 60/400 мс,
+0/12 dp, 0/100%, сброс к 200 мс / 6 dp / 65%, живое обновление в превью и
+сохранение после повторного открытия. Полный чек-лист и ограничения —
+[testing-matrix.md](testing-matrix.md).
 
 Логи производительности пишутся с тегом `betterkb.perf`:
 `candidates bg=..ms refresh=..ms ...`, `flick ...`, `swipe trace=...`,

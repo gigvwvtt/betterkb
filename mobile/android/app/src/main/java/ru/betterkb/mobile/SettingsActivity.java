@@ -384,6 +384,7 @@ public class SettingsActivity extends AppCompatActivity implements SettingsHost 
 
     @Override
     public void showProfileSwitchOverlay(String requested) {
+        if (home != null) home.resetOnboardingTest();
         profileSwitching = true;
         renderer.showProfileSwitchOverlay(requested, telemetry);
     }
