@@ -991,3 +991,26 @@ test "config validation rejects bad v3 smoothing and class options" {
     ok3.format_version = 3u64
     assert validate_config(ok3) is .None
 }
+
+test "generator v3 loads suffix rules from morphology directory" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/morph")?
+        std.sys.write_text("/morph/en_rules.tsv", "verb\ting\t3\t5\tnone\tverb\nnoun\ts\t3\t4\tnone\tnoun\n")?
+        std.sys.write_text("/rules.txt", "cats testing\ncats running\ncats jumping\n")?
+        let cfg = test_config("en")
+        cfg.format_version = 3u64
+        cfg.class_rules_dir = "/morph"
+        let summary = generate_file("/rules.txt", "/rules.bin", cfg)?
+        assert summary.class_rule_count == 2u64
+        let bytes = std.sys.Fs.read("/rules.bin")?
+        let model = match decode_bytes(bytes) {
+            .Some(m) => m,
+            .None => { assert false; return }
+        }
+        match meta_value(model, "class_rules") {
+            .Some(v) => assert v == "morphology-rules-v1",
+            .None => assert false,
+        }
+        assert model.classes.rules.len() == 2u64
+    }
+}
