@@ -59,6 +59,7 @@ fn prepare_enter(mut k: Keyboard) -> bool {
     } else {
         flush_pending_learn(mut k)
     }
+    observe_word_tap_bias(mut k, word_before)
     clear_word_taps(mut k)
     did
 }

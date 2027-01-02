@@ -73,6 +73,7 @@ pkg/kb/
   editor/      editor, editor_ops, clipboard
   keyboard/    state, input_policy, loading, candidates, spatial, fuzzy_prefix,
                prediction, context_fix, previous_word, typing, autocorrect,
+               tap_bias,
                autocorrect_policy, autocorrect_costs, autocorrect_guards,
                autocorrect_prefix, autocorrect_morphology, autocorrect_phrases,
                autocorrect_search,
@@ -81,7 +82,7 @@ pkg/kb/
   emoji/       emoji
   logging/     logging, metrics, observability, file_sink, std_log
   eval/        autocorrect_corpus, autocorrect_scorecard, swipe_corpus,
-               swipe_scorecard, spatial_noise_eval, noise_sweep,
+               swipe_scorecard, spatial_noise_eval, noise_sweep, tap_bias_eval,
                heldout_corpus, nextword_eval, morphology_cases,
                unified_scorecard, timing, golden, golden_snapshots,
                fixtures/

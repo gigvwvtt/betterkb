@@ -57,9 +57,17 @@ def main():
     check("eval golden", "golden snapshots ok" in r.stdout, r.stdout.strip())
     r = run(binary, "eval", "report", "--json")
     report = json.loads(r.stdout)
-    families = {row.get("family") for row in report.get("rows", [])}
+    rows = report.get("rows", [])
+    families = {row.get("family") for row in rows}
     check("eval report --json", report.get("schema") == "betterkb.eval.unified.v1"
           and {"autocorrect", "swipe"} <= families, "families=%s" % sorted(families))
+    bias_rows = [row for row in rows if str(row.get("family", "")).startswith("tap_bias_")]
+    bias_detail = " | ".join(
+        "%s:%s pass=%s/%s keep=%s/%s %s" % (
+            row.get("lang"), row.get("family"), row.get("passed"), row.get("total"),
+            row.get("protected_kept"), row.get("protected_total"), row.get("note"))
+        for row in bias_rows)
+    check("eval report tap bias rows", bool(bias_rows), bias_detail)
     r = run(binary, "repl", stdin="type привет\nkey space\nkey space\nquit\n")
     check("double space -> period", "Привет. " in r.stdout, "; ".join(r.stdout.strip().splitlines()[-2:]))
     r = run(binary, "repl", stdin="set doubleSpaceTapAddsPunctuation off\ntype привет\nkey space\nkey space\nquit\n")
