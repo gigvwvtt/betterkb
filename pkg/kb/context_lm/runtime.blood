@@ -57,7 +57,7 @@ pub struct LoadOutcome {
 /// unigram or none for an OOV candidate.
 /// Resolved context rows for one `(prev2, prev1)` pair. Built once per refresh
 /// or score batch so every candidate reuses the same bigram/trigram row hits.
-#[derive(Copy)]
+@derive(Copy)
 pub struct ScorePrep {
     pub class_ready: bool,
     pub ctx1: u32,

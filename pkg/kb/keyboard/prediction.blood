@@ -450,7 +450,7 @@ fn q6_add_candidate(mut b: RankBuilder, k: Keyboard, raw_word: str, source_mask:
     if key.is_empty() {
         return
     }
-    let mut attached_id = known_model_id
+    let attached_id = known_model_id
     match attached_id {
         .Some(_) => {
             if key != raw {
@@ -934,10 +934,10 @@ fn q6_merge(mut k: Keyboard, model: kb.context_lm.RuntimeModel, lang: str, tb: s
     let t_stage1 = if phase_on { std.perf.now_ns() } else { 0u64 }
     let staging_ns = if phase_on && t_stage1 >= t_stage0 { t_stage1 - t_stage0 } else { 0u64 }
     let t_loop0 = if phase_on { std.perf.now_ns() } else { 0u64 }
-    let mut score_math_ns: u64 = 0u64
-    let mut id_scored: u64 = 0u64
-    let mut vocab_lookups: u64 = 0u64
-    let mut oov_scored: u64 = 0u64
+    let score_math_ns: u64 = 0u64
+    let id_scored: u64 = 0u64
+    let vocab_lookups: u64 = 0u64
+    let oov_scored: u64 = 0u64
     let slots: Vec<RankedSlot> = []
     for cand in candidates {
         let t_score0 = if phase_on { std.perf.now_ns() } else { 0u64 }
