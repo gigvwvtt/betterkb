@@ -103,11 +103,6 @@ public class BetterKbService extends InputMethodService {
             }
 
             @Override
-            public void onOpenEditor() {
-                UiDialogs.showEditor(BetterKbService.this, keyboardView);
-            }
-
-            @Override
             public void onOpenLauncher() {
                 UiDialogs.showLauncher(BetterKbService.this, keyboardView);
             }

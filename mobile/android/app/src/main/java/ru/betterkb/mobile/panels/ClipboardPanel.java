@@ -121,10 +121,12 @@ public final class ClipboardPanel {
         // list
         float listTop = top + headerH + 4f * density;
         List<Engine.ClipboardEntry> entries = engine.clipboardEntries();
+        boolean showHint = ClipboardPanelState.showsSwipeHint(pro, entries.size());
+        float listBottom = ClipboardPanelState.listBottom(bottom, showHint, density);
         float cardH = 52f * density;
         float gap = 4f * density;
         float contentH = entries.size() * (cardH + gap);
-        float visibleH = bottom - listTop;
+        float visibleH = listBottom - listTop;
         float maxScroll = Math.max(0f, contentH - visibleH);
         if (scrollY > maxScroll) scrollY = maxScroll;
         if (scrollY < 0f) scrollY = 0f;
@@ -135,18 +137,18 @@ public final class ClipboardPanel {
             kit.textPaint.setTextAlign(Paint.Align.CENTER);
             kit.textPaint.setColor(emptyFg);
             kit.drawCentered(canvas, host.context().getString(R.string.clipboard_empty),
-                    width / 2f, (listTop + bottom) / 2f, kit.textPaint);
+                    width / 2f, (listTop + listBottom) / 2f, kit.textPaint);
             return;
         }
         String pinnedMarker = pro
                 ? host.context().getString(R.string.clipboard_pinned_marker) : "";
         canvas.save();
-        canvas.clipRect(0f, listTop, width, bottom);
+        canvas.clipRect(0f, listTop, width, listBottom);
         float y = listTop - scrollY;
         for (int i = 0; i < entries.size(); i++) {
             Engine.ClipboardEntry entry = entries.get(i);
             float cardBottom = y + cardH;
-            if (cardBottom >= listTop && y <= bottom) {
+            if (cardBottom >= listTop && y <= listBottom) {
                 RectF card = KeyboardCanvas.pooledRect(cardRects, cardCount,
                         margin, y, width - margin, cardBottom);
                 setEntry(cardEntries, cardCount, i);
@@ -173,18 +175,27 @@ public final class ClipboardPanel {
                 kit.textPaint.setColor(fg);
                 String shown = ClipboardPanelState.cardTitle(
                         entry.text, pro, entry.pinned, pinnedMarker);
+                float textRight = Math.max(textLeft,
+                        ClipboardPanelState.cardTextRight(pin.left, density));
+                String fitted = ClipboardPanelState.ellipsize(shown,
+                        textRight - textLeft, kit.textPaint.measureText("\u2026"),
+                        kit.textPaint::measureText);
                 canvas.save();
                 canvas.clipRect(textLeft, card.top + 2f * density,
-                        pin.left - 2f * density, card.bottom - 2f * density);
-                kit.drawCenteredLeft(canvas, shown, textLeft, titleCy, kit.textPaint);
+                        textRight, card.bottom - 2f * density);
+                kit.drawCenteredLeft(canvas, fitted, textLeft, titleCy, kit.textPaint);
                 canvas.restore();
                 if (pro) {
                     String meta = formatClipTime(entry.time);
                     if (!meta.isEmpty()) {
                         kit.textPaint.setTextSize(9.5f * density);
                         kit.textPaint.setColor(metaFg);
+                        canvas.save();
+                        canvas.clipRect(textLeft, card.top + 2f * density,
+                                textRight, card.bottom - 2f * density);
                         kit.drawCenteredLeft(canvas, meta, textLeft,
                                 card.top + cardH * 0.70f, kit.textPaint);
+                        canvas.restore();
                     }
                     kit.fill.setColor(entry.pinned ? accent : btnBg);
                     canvas.drawRoundRect(pin, pin.height() / 2f, pin.height() / 2f, kit.fill);
@@ -201,14 +212,15 @@ public final class ClipboardPanel {
             y += cardH + gap;
         }
         canvas.restore();
-        if (pro && entries.size() > 1) {
+        if (showHint) {
             kit.textPaint.setTypeface(kit.keyFont);
-        kit.textPaint.setFakeBoldText(false);
+            kit.textPaint.setFakeBoldText(false);
             kit.textPaint.setTextSize(9f * density);
             kit.textPaint.setTextAlign(Paint.Align.CENTER);
             kit.textPaint.setColor(emptyFg);
             kit.drawCentered(canvas, host.context().getString(R.string.clipboard_swipe_hint),
-                    width / 2f, bottom - 5f * density, kit.textPaint);
+                    width / 2f, ClipboardPanelState.hintCenterY(bottom, true, density),
+                    kit.textPaint);
         }
         kit.textPaint.setAlpha(255);
     }

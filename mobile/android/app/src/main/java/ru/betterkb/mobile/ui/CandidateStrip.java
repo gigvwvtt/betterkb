@@ -65,7 +65,8 @@ final class CandidateStrip {
     }
 
     void drawFeedback(Canvas canvas, KeyboardCanvas kit, float width, String feedbackText,
-                      Engine.Theme theme, int surface, boolean darkSurface, float centerY) {
+                      Engine.Theme theme, int surface, boolean darkSurface, float centerY,
+                      float alpha) {
         float size = 15f * kit.density;
         kit.textPaint.setTypeface(kit.keyFont);
         kit.textPaint.setFakeBoldText(false);
@@ -73,13 +74,19 @@ final class CandidateStrip {
         kit.textPaint.setTextAlign(android.graphics.Paint.Align.CENTER);
         kit.textPaint.setColor(ThemeRoles.candidateColor(
                 theme.selectedFg, theme.keyFg, surface, darkSurface));
+        kit.textPaint.setAlpha(Math.round(255f * clampAlpha(alpha)));
         float offset = kit.centerOffset(kit.keyFont, size);
         kit.drawCentered(canvas, feedbackText, width / 2f, centerY, kit.textPaint, offset);
+        kit.textPaint.setAlpha(255);
+    }
+
+    private static float clampAlpha(float alpha) {
+        return alpha < 0f ? 0f : Math.min(1f, alpha);
     }
 
     void draw(Canvas canvas, KeyboardCanvas kit, float width, Engine engine,
               Engine.Theme theme, int surface, boolean darkSurface,
-              float top, float bottom, float radiusPx) {
+              float top, float bottom, float radiusPx, float stripAlpha) {
         List<String> candidates = engine.text().isEmpty()
                 ? Collections.emptyList() : engine.candidates();
         boolean hasFix = engine.hasContextFix();
@@ -103,13 +110,14 @@ final class CandidateStrip {
             animFixLabel = hasFix ? fixOld + " → " + fixNew : "";
             candidateAnimStart = now;
         }
+        float alpha = clampAlpha(stripAlpha);
         float animT = Math.min(1f, (now - candidateAnimStart) / (float) CANDIDATE_ANIM_MS);
         if (candidates.isEmpty() && !hasFix) {
             kit.textPaint.setAlpha(255);
             return;
         }
         if (animT < 1f) view.postInvalidateOnAnimation();
-        int animAlpha = Math.round(0.45f * 255f + 0.55f * 255f * animT);
+        int animAlpha = Math.round((0.45f + 0.55f * animT) * 255f * alpha);
         if (colorTheme != theme || colorSurface != surface || colorDark != darkSurface) {
             colorTheme = theme;
             colorSurface = surface;
@@ -163,7 +171,7 @@ final class CandidateStrip {
             r.set(6f * density, top + 2f * density, 6f * density + cw, bottom - 2f * density);
             int pill = KeyboardCanvas.solidOrFallback(theme.actionBg,
                     ThemeRoles.keycapFallback(surface, theme.keyFg, darkSurface), surface);
-            kit.fill.setColor(pill);
+            kit.fill.setColor(ThemeRoles.withAlpha(pill, Math.round(255f * alpha)));
             canvas.drawRoundRect(r, radiusPx, radiusPx, kit.fill);
             kit.textPaint.setColor(KeyboardCanvas.readableOn(pill, theme.actionFg, theme));
             kit.textPaint.setAlpha(animAlpha);

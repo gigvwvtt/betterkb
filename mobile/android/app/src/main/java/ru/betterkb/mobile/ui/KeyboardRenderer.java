@@ -50,8 +50,13 @@ final class KeyboardRenderer {
         this.kit = view.canvas();
         this.clearFeedback = () -> {
             feedbackText = "";
+            view.onFeedbackEnded();
             view.invalidate();
         };
+    }
+
+    boolean hasVisibleFeedback(long nowMs) {
+        return !feedbackText.isEmpty() && nowMs < feedbackUntil;
     }
 
     void showFeedback(String text) {
@@ -220,32 +225,57 @@ final class KeyboardRenderer {
     private void drawToolbarAndCandidates(Canvas canvas, float width, Engine.Theme theme,
                                           ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
         view.candidateStrip().beginFrame();
-        float top = view.toolbarHeight() + 4f * kit.density;
-        float bottom = view.stripHeight() - 4f * kit.density;
-        float radius = metrics.radiusDp * kit.density;
-        if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
-            view.candidateStrip().drawFeedback(canvas, kit, width, feedbackText, theme,
-                    surface, darkSurface, (top + bottom) / 2f);
+        float stripHeight = view.stripHeight();
+        if (stripHeight <= 0f) {
+            kit.textPaint.setAlpha(255);
             return;
         }
-        if (view.panelMode() != PanelMode.LETTERS) return;
+        float alpha = view.stripAlpha();
+        float offset = view.stripSlideOffset();
+        float top = view.toolbarHeight() + 4f * kit.density;
+        float bottom = stripHeight - 4f * kit.density;
+        float radius = metrics.radiusDp * kit.density;
+        canvas.save();
+        canvas.translate(0f, offset);
+        if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
+            view.candidateStrip().drawFeedback(canvas, kit, width, feedbackText, theme,
+                    surface, darkSurface, (top + bottom) / 2f, alpha);
+            canvas.restore();
+            return;
+        }
+        if (view.panelMode() != PanelMode.LETTERS) {
+            canvas.restore();
+            return;
+        }
         view.candidateStrip().draw(canvas, kit, width, view.engine(), theme, surface, darkSurface,
-                top, bottom, radius);
+                top, bottom, radius, alpha);
+        canvas.restore();
     }
 
     private void drawPanelStrip(Canvas canvas, float width, Engine.Theme theme,
                                 ThemeRoles.Metrics metrics, int surface, boolean darkSurface) {
         view.candidateStrip().beginFrame();
         view.emojiPanel().beginFrame();
+        float stripHeight = view.stripHeight();
+        if (stripHeight <= 0f) {
+            kit.textPaint.setAlpha(255);
+            return;
+        }
+        float alpha = view.stripAlpha();
+        float offset = view.stripSlideOffset();
+        canvas.save();
+        canvas.translate(0f, offset);
         if (!feedbackText.isEmpty() && SystemClock.uptimeMillis() < feedbackUntil) {
             view.candidateStrip().drawFeedback(canvas, kit, width, feedbackText, theme,
-                    surface, darkSurface, view.stripHeight() / 2f);
+                    surface, darkSurface, stripHeight / 2f, alpha);
+            canvas.restore();
             kit.textPaint.setAlpha(255);
             return;
         }
         if (view.panelMode() == PanelMode.EMOJI) {
-            view.emojiPanel().drawStrip(canvas, width, theme, surface, darkSurface);
+            view.emojiPanel().drawStrip(canvas, width, theme, surface, darkSurface, alpha);
         }
+        canvas.restore();
         kit.textPaint.setAlpha(255);
     }
 
@@ -255,6 +285,8 @@ final class KeyboardRenderer {
             view.emojiPanel().drawContent(canvas, width, theme, surface, darkSurface);
         } else if (view.panelMode() == PanelMode.CLIPBOARD) {
             view.clipboardPanel().drawContent(canvas, width, theme, surface, darkSurface);
+        } else if (view.panelMode() == PanelMode.EDITOR) {
+            view.editorPanel().drawContent(canvas, width, theme, surface, darkSurface);
         }
     }
 
