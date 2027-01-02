@@ -239,6 +239,9 @@ enabled, structured events flow through `kb.logging`:
   These events and metrics are silent when logging is off and in release.
 - `src=gestures ev=swipe` / `side_flick` — outcome/gate, gesture, duration,
   point count, first candidate, candidate list, language/mode.
+  `src=gestures ev=double_space` — trigger (`space`/`side_flick`), `applied`,
+  `gate` (`accepted`/`no_words`), language, mode and text length; logged only
+  at debug level and silent when logging is off.
 - `src=state ev=language.change|mode.change|setting.change|theme.change|
   phonetic.change|layout.variant|incognito.change|input.change|extension.toggle|tuning.preset|tuning.reset`
   and `src=engine ev=log.configured`. `input.change` carries `input_type`,

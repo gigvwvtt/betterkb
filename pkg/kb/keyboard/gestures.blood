@@ -70,7 +70,12 @@ pub fn side_flick(mut k: Keyboard, left: bool) {
         let n = kb.text.char_count(tb)
         let insert = double_space_replacement(k, tb)
         if !insert.is_empty() {
-            k.editor.replace_range(cursor - 1, cursor, insert)
+            if k.allows_words {
+                k.editor.replace_range(cursor - 1, cursor, insert)
+                log_double_space(mut k, "side_flick", true, "accepted")
+            } else {
+                log_double_space(mut k, "side_flick", false, "no_words")
+            }
         } else if tb.is_empty() || !kb.text.is_ws_cp(kb.text.cp_index(tb, n - 1)) {
             k.editor.insert(" ")
         }
