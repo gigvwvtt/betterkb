@@ -322,6 +322,7 @@ pub fn Dict.pack_codes_section_bytes(d: Dict) -> u64 {
     if d.packed { pack_section_len(d, PK_CODES) } else { 0u64 }
 }
 
+@inline
 pub fn Dict.pack_codes_direct_u8(d: Dict) -> bool {
     d.code_mode == CODE_MODE_U8 && !d.pack_codes_6bit
 }

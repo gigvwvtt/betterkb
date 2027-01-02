@@ -13,6 +13,7 @@ pub fn pack_zigzag(value: i64) -> u64 {
     }
 }
 
+@inline
 pub fn pack_unzigzag(value: u64) -> i64 {
     let base = (value >> 1u64).to_i64()
     if (value & 1u64) == 0u64 {
