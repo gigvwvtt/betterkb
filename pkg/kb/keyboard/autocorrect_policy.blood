@@ -390,13 +390,51 @@ pub fn calibration_features(lang: kb.lang.Lang, typed: TypedWord, cand: Candidat
     }
 }
 
-fn candidate_base_decision(cfg: CalibrationConfig, cand: CandidateWord, typed: TypedWord, lang: kb.lang.Lang) -> Decision {
-    if typed.len > cand.len + 1 || cand.len > typed.len + 1 {
+@derive(Copy, Eq)
+pub struct CandidatePolicyToggles {
+    pub known_common: bool
+    pub length_diff: bool
+    pub cost_limit: bool
+    pub rank_floor: bool
+    pub freq_floor: bool
+    pub distant_edits: bool
+    pub calibration_confidence: bool
+    pub calibration_evidence: bool
+}
+
+pub fn default_candidate_policy_toggles() -> CandidatePolicyToggles {
+    CandidatePolicyToggles {
+        known_common: true
+        length_diff: true
+        cost_limit: true
+        rank_floor: true
+        freq_floor: true
+        distant_edits: true
+        calibration_confidence: true
+        calibration_evidence: true
+    }
+}
+
+pub fn candidate_policy_toggles_from_experiment(k: Keyboard) -> CandidatePolicyToggles {
+    CandidatePolicyToggles {
+        known_common: k.experiment.guard_known_common
+        length_diff: k.experiment.guard_length_diff
+        cost_limit: k.experiment.guard_cost_limit
+        rank_floor: k.experiment.guard_rank_floor
+        freq_floor: k.experiment.guard_freq_floor
+        distant_edits: k.experiment.guard_distant_edits
+        calibration_confidence: k.experiment.guard_calibration_confidence
+        calibration_evidence: k.experiment.guard_calibration_evidence
+    }
+}
+
+fn candidate_base_decision_with(toggles: CandidatePolicyToggles, cfg: CalibrationConfig, cand: CandidateWord, typed: TypedWord, lang: kb.lang.Lang) -> Decision {
+    if toggles.length_diff && (typed.len > cand.len + 1 || cand.len > typed.len + 1) {
         if !cand.elongation {
             return Decision { reason: .LengthDiff, confidence: 0.0 }
         }
     }
-    if cand.cost > max_weighted_cost(typed.len) {
+    if toggles.cost_limit && cand.cost > max_weighted_cost(typed.len) {
         return Decision { reason: .CostLimit, confidence: 0.0 }
     }
     if !cand.user {
@@ -423,14 +461,14 @@ fn candidate_base_decision(cfg: CalibrationConfig, cand: CandidateWord, typed: T
         } else {
             AUTOCORRECT_LOG_FREQ_FLOOR
         }
-        if cand.count == 0 || cand.rank_score < rank_floor {
+        if toggles.rank_floor && (cand.count == 0 || cand.rank_score < rank_floor) {
             return Decision { reason: .CandidateRank, confidence: 0.0 }
         }
-        if cand.log_freq < freq_floor {
+        if toggles.freq_floor && cand.log_freq < freq_floor {
             return Decision { reason: .CandidateFrequency, confidence: 0.0 }
         }
     }
-    if !cand.elongation && !cand.split {
+    if toggles.distant_edits && !cand.elongation && !cand.split {
         let edits = plain_edits(typed.lc, cand.lc)
         if edits >= 2 && cand.cost.to_f64() > edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST {
             return Decision { reason: .DistantEdits, confidence: 0.0 }
@@ -439,16 +477,36 @@ fn candidate_base_decision(cfg: CalibrationConfig, cand: CandidateWord, typed: T
     // A 2-3 letter unknown word is easily rewritten by a single arbitrary
     // substitution (ухй -> уха). Keep proximity/transposition/indel slips
     // (теh -> the, естт -> есть) but require more than a full distant edit.
-    if !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
+    if toggles.distant_edits && !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
         return Decision { reason: .DistantEdits, confidence: 0.0 }
     }
     let features = calibration_features(lang, typed, cand)
     let cal = calibrate_candidate(cfg, features)
     match cal.reason {
         .Acceptable => Decision { reason: .Acceptable, confidence: cal.confidence }
-        .WeakEvidence => Decision { reason: .WeakEvidence, confidence: cal.confidence }
-        .LowConfidence => Decision { reason: .LowConfidence, confidence: cal.confidence }
+        .WeakEvidence => if toggles.calibration_evidence {
+            Decision { reason: .WeakEvidence, confidence: cal.confidence }
+        } else {
+            Decision { reason: .Acceptable, confidence: cal.confidence }
+        }
+        .LowConfidence => if toggles.calibration_confidence {
+            Decision { reason: .LowConfidence, confidence: cal.confidence }
+        } else {
+            Decision { reason: .Acceptable, confidence: cal.confidence }
+        }
     }
+}
+
+fn candidate_base_decision(cfg: CalibrationConfig, cand: CandidateWord, typed: TypedWord, lang: kb.lang.Lang) -> Decision {
+    candidate_base_decision_with(default_candidate_policy_toggles(), cfg, cand, typed, lang)
+}
+
+pub fn evaluate_unknown_candidate_with_toggles(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig, toggles: CandidatePolicyToggles) -> Decision {
+    candidate_base_decision_with(toggles, cfg, cand, typed, lang)
+}
+
+pub fn evaluate_unknown_candidate_experiment(k: Keyboard, typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig) -> Decision {
+    evaluate_unknown_candidate_with_toggles(typed, cand, lang, cfg, candidate_policy_toggles_from_experiment(k))
 }
 
 pub fn evaluate_unknown_candidate_with(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig) -> Decision {
@@ -466,19 +524,21 @@ pub fn evaluate_unknown_candidate(typed: TypedWord, cand: CandidateWord) -> Deci
 /// A known word is only rewritten when it is rare, the candidate is at least
 /// AUTOCORRECT_RARE_RATIO times more frequent, and the edit is one confident
 /// slip. Common and user words always stay.
-pub fn evaluate_known_candidate_with_features(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig, features: AutocorrectFeatures) -> Decision {
-    if typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
+pub fn evaluate_known_candidate_with_features_toggles(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig, features: AutocorrectFeatures, toggles: CandidatePolicyToggles) -> Decision {
+    if toggles.known_common && (typed.user || typed.count == 0 || typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ) {
         return Decision { reason: .KnownValid, confidence: 0.0 }
     }
-    if typed.len <= AUTOCORRECT_KNOWN_SHORT_KEEP_LEN {
+    if toggles.known_common && typed.len <= AUTOCORRECT_KNOWN_SHORT_KEEP_LEN {
         return Decision { reason: .KnownShortKept, confidence: 0.0 }
     }
-    let base = candidate_base_decision(cfg, cand, typed, lang)
+    let base = candidate_base_decision_with(toggles, cfg, cand, typed, lang)
     if base.reason != .Acceptable {
         return base
     }
-    if cand.cost > SPATIAL_NORMAL_COST
-            || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7) {
+    if toggles.cost_limit && cand.cost > SPATIAL_NORMAL_COST {
+        return Decision { reason: .CostLimit, confidence: base.confidence }
+    }
+    if toggles.cost_limit && cand.cost == SPATIAL_NORMAL_COST && typed.len < 7 {
         return Decision { reason: .CostLimit, confidence: base.confidence }
     }
     if autocorrect_feature_enabled(features, .KnownWeakKept)
@@ -489,6 +549,14 @@ pub fn evaluate_known_candidate_with_features(typed: TypedWord, cand: CandidateW
         return Decision { reason: .KnownRareKept, confidence: base.confidence }
     }
     base
+}
+
+pub fn evaluate_known_candidate_with_features_experiment(k: Keyboard, typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig, features: AutocorrectFeatures) -> Decision {
+    evaluate_known_candidate_with_features_toggles(typed, cand, lang, cfg, features, candidate_policy_toggles_from_experiment(k))
+}
+
+pub fn evaluate_known_candidate_with_features(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang, cfg: CalibrationConfig, features: AutocorrectFeatures) -> Decision {
+    evaluate_known_candidate_with_features_toggles(typed, cand, lang, cfg, features, default_candidate_policy_toggles())
 }
 
 pub fn evaluate_known_candidate_for(typed: TypedWord, cand: CandidateWord, lang: kb.lang.Lang) -> Decision {

@@ -924,7 +924,7 @@ pub fn prepare_unified_score_context(k: Keyboard, typed_lc: str, typed_known: bo
     mut_ctx.q6_present = unified_q6_model_present(k)
     mut_ctx.q6_flag = k.settings.context_model
     mut_ctx.context_empty = context_before.trim().is_empty()
-    mut_ctx.context_terms = mut_ctx.q6_present && mut_ctx.q6_flag && !mut_ctx.context_empty && k.experiment.guard_context
+    mut_ctx.context_terms = mut_ctx.q6_present && mut_ctx.q6_flag && !mut_ctx.context_empty && k.experiment.guard_context && k.experiment.context_source_q6
     mut_ctx.personal_next = unified_personal_next(k, context_before)
     if mut_ctx.context_terms {
         mut_ctx.prep = unified_prepare_prep(k, context_before)
@@ -1066,12 +1066,12 @@ pub fn unified_rival_margin(typed: TypedWord, cls: CorrectionClass) -> f64 {
 /// scoring; legacy rank/frequency and calibration floors are intentionally
 /// replaced by score + margin.
 pub fn unified_candidate_guard(k: Keyboard, typed: TypedWord, cand: CandidateWord) -> KeepReason {
-    if typed.len > cand.len + 1 || cand.len > typed.len + 1 {
+    if k.experiment.guard_length_diff && (typed.len > cand.len + 1 || cand.len > typed.len + 1) {
         if !cand.elongation {
             return .LengthDiff
         }
     }
-    if cand.cost > max_weighted_cost(typed.len) {
+    if k.experiment.guard_cost_limit && cand.cost > max_weighted_cost(typed.len) {
         return .CostLimit
     }
     if typed.known && k.experiment.guard_known {
@@ -1081,7 +1081,7 @@ pub fn unified_candidate_guard(k: Keyboard, typed: TypedWord, cand: CandidateWor
         if k.experiment.guard_known_common && typed.len <= AUTOCORRECT_KNOWN_SHORT_KEEP_LEN {
             return .KnownShortKept
         }
-        if cand.cost > SPATIAL_NORMAL_COST || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7) {
+        if k.experiment.guard_cost_limit && (cand.cost > SPATIAL_NORMAL_COST || (cand.cost == SPATIAL_NORMAL_COST && typed.len < 7)) {
             return .CostLimit
         }
         if k.experiment.guard_known_common && autocorrect_feature_enabled(k.tuning.features, .KnownWeakKept)
@@ -1092,13 +1092,13 @@ pub fn unified_candidate_guard(k: Keyboard, typed: TypedWord, cand: CandidateWor
             return .KnownRareKept
         }
     }
-    if !cand.elongation && !cand.split {
+    if k.experiment.guard_distant_edits && !cand.elongation && !cand.split {
         let edits = plain_edit_count(typed.lc.clone(), cand.lc.clone())
         if edits >= 2 && cand.cost.to_f64() > edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST {
             return .DistantEdits
         }
     }
-    if !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
+    if k.experiment.guard_distant_edits && !typed.known && typed.len <= 3 && !cand.elongation && cand.cost >= SPATIAL_NORMAL_COST {
         return .DistantEdits
     }
     .Acceptable
@@ -1522,7 +1522,11 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             continue
         }
         let cand = candidate_word(raw)
-        let guard = candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
+        let guard = if k.experiment.guard_multiword {
+            candidate_guard(guard_ctx, typed_lc, cand.lc, cand.count)
+        } else {
+            .Acceptable
+        }
         if guard != .Acceptable {
             last_reason = guard
             let guard_decision = if guard == .PrefixProtected { "prefix_protect" } else { "multiword_protect" }
@@ -1576,7 +1580,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             last_reason = .KnownMorphKept
             record_morph_point_outcome(mut k, "known_candidate", true)
             if log_on {
-                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), cand.lc, true, "none", .None)
+                log_morph_guard_block(mut k, typed_morph, "known_candidate", "morph_known_keep", kb.text.char_count(typed_lc), typed_lc.clone(), cand.lc.clone(), true, "none", .None)
                 if mut_trace_emitted < 16u64 {
                     log_candidate_trace(mut k, source, raw_word.clone(), "guard", "morph_known_keep", 0.0, "known_morph", "morph_known_keep", 0.0, 0.0)
                     mut_trace_emitted += 1
@@ -1706,7 +1710,8 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         }
     }
     if final_best is .Some(_) {
-        if final_score.delta < final_score.threshold {
+        let threshold_failed = k.experiment.guard_unified_threshold && final_score.delta < final_score.threshold
+        if threshold_failed {
             gate_record_metric(mut k, "scoring_gate", "below_margin")
             match final_best.clone() {
                 .Some(top) => {
@@ -1720,7 +1725,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             margin_rejected = true
         } else {
             gate_record_metric(mut k, "scoring_gate", "threshold_ok")
-            if runner is .Some(_) && final_score.total - runner_score < final_score.rival_margin {
+            if k.experiment.guard_rival_margin && runner is .Some(_) && final_score.total - runner_score < final_score.rival_margin {
                 gate_record_metric(mut k, "scoring_gate", "below_rival_margin")
                 match final_best.clone() {
                     .Some(top) => {

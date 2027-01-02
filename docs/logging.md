@@ -451,12 +451,19 @@ enabled, structured events flow through `kb.logging`:
   privacy clearing rules are documented in [tuning.md](tuning.md).
 - `src=autocorrect ev=deep_search` — multi-edit commit path that retries the
   tier-1 candidate search with `scan_limit=12000`: typed word, shallow
-  candidate/edits, deep candidate, accepted/changed flags, `feature="deep_scan"`,
-  `enabled=true` and `gate="multi_edit_deep_scan"`. When the `deep_scan` flag
-  is off during a debug run the same event is emitted with `enabled=false`,
-  `scan_limit=0` and `gate="feature_disabled"`; metrics
+  candidate/edits, `trigger` (`multi_edit_deep_scan`, or
+  `no_shallow_candidate` when the default-off `deep_scan_trigger` knob is on
+  and the shallow pick accepts nothing), deep candidate, accepted/changed
+  flags, `feature="deep_scan"`, `enabled=true` and `gate`. When the
+  `deep_scan` flag is off during a debug run the same event is emitted with
+  `enabled=false`, `scan_limit=0` and `gate="feature_disabled"`; metrics
   `autocorrect.deep_search` and `autocorrect.feature.deep_scan.enabled|disabled`
   count the path. Only emitted at debug level.
+- `src=autocorrect ev=commit_scan` (debug only, release-silent) — emitted when
+  the default-off `commit_scan_cap` knob raises the commit tier-1 scan cap:
+  `lang`, `feature="commit_scan_cap"`, `scan_limit=12000`,
+  `gate="commit_scan_cap"` and `enabled=true`; metric
+  `autocorrect.commit_scan_cap.enabled` counts the path.
 - `src=autocorrect ev=availability` — per-unknown-word candidate stage trace
   with counts and stage gates only: `lang`, `tier1_hits`, `tier1_gate`,
   `pool_used`, `pool_size`, `pool_cap_hit`, and
@@ -576,8 +583,8 @@ enabled, structured events flow through `kb.logging`:
   or `none`), `reason`
   (`public_lexicon`/`hyphenated`/`particle`/`possessive`/`contraction`/
   `inflection`/`irregular`/`yo_form`), `rule_class` (`noun`/`adj`/`verb`/
-  `verb_guard`/`none`), `rule_suffix`, `feature`, `protected`, `typed_len`,
-  `stem_len`, `stem_known_via`
+  `verb_guard`/`none`), `rule_suffix`, `suffix_bucket`, `feature`, `protected`,
+  `typed_len`, `len_bucket`, `typed_oov`, `stem_len`, `stem_known_via`
   (`none`/`lexicon`/`filter`/`dict`/`base`/`irregular`),
   `matched_rule_index` (`-1` when no rule matched), `rules_seen`,
   `rules_total`, `rules_skipped_min_len`, `rules_skipped_suffix`,
@@ -595,6 +602,15 @@ enabled, structured events flow through `kb.logging`:
   external typo eval drains the debug buffer per case and emits only
   counts-only
   `ext_typo_morph_guard_eval` lines.
+- `src=autocorrect ev=morph_oov_strict` (debug only, release-silent) — opt-in
+  `morph_variant=oov_strict` decision attribution with bounded fields only:
+  `lang`, `variant="oov_strict"`, `point`, `decision` (`allow`/`block`),
+  `reason` (`allow`, `not_protected`, `reason_not_lexicon`, `typed_short`,
+  `typed_known`, `reason_unsupported`, `same_word`, `cand_not_dict`,
+  `distance_zero`, `distance_far`), `morph_reason`, `rule_class`,
+  `suffix_bucket`, `typed_len`, `len_bucket`, `typed_oov`, `cand_in_dict` and
+  `edit_bucket`. Metrics `autocorrect.morph_oov_strict.checked`, `.allowed` and
+  `.blocked` count the variant path. No typed or candidate text is emitted.
 - `src=autocorrect ev=morph_guard_allow` (debug only, release-silent) — paired
   allow attribution with the same bounded guard fields and no word or
   candidate text: `point` (`early`/`post_candidate`/`no_candidate`/`shape`),

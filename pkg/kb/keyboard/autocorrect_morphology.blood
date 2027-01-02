@@ -16,6 +16,21 @@ fn experiment_blank_morph_guard() -> kb.morphology.Guard {
         suffix: ""
         feature: ""
         rule_class: ""
+        decision: .EmptyWord
+        trace: kb.morphology.GuardTrace {
+            stem_known_via: .None
+            matched_rule_index: .None
+            rules_seen: 0
+            rules_total: 0
+            rules_skipped_min_len: 0
+            rules_skipped_suffix: 0
+            rules_skipped_too_short: 0
+            rules_skipped_min_stem: 0
+            rules_skipped_stem_unknown: 0
+            rules_skipped_verb_guard: 0
+            pack_empty: false
+            pack_errors: 0
+        }
     }
 }
 
@@ -154,8 +169,92 @@ pub fn morphology_correction_check(k: Keyboard, typed_lc: str, cand_lc: str, g: 
     }
 }
 
+// Opt-in morphology OOV-strict experiment variant. Default `default` keeps
+// built-in guard behavior unchanged.
+pub const MORPH_VARIANT_DEFAULT: str = "default"
+pub const MORPH_VARIANT_OOV_STRICT: str = "oov_strict"
+pub const MORPH_OOV_STRICT_MIN_LEN: u64 = 5
+pub const MORPH_OOV_STRICT_MAX_EDIT: u64 = 1
+
+pub fn morph_variant_valid(raw: str) -> bool {
+    let name = kb.text.lower(raw.trim())
+    name == MORPH_VARIANT_DEFAULT || name == MORPH_VARIANT_OOV_STRICT
+}
+
+pub fn morph_variant_normalize(raw: str) -> str {
+    let name = kb.text.lower(raw.trim())
+    if morph_variant_valid(name.clone()) {
+        name
+    } else {
+        MORPH_VARIANT_DEFAULT
+    }
+}
+
+pub fn morph_oov_strict_active(k: Keyboard) -> bool {
+    k.autocorrect_morph_variant == MORPH_VARIANT_OOV_STRICT
+}
+
+pub fn morph_oov_strict_early_reason(k: Keyboard, typed_lc: str, g: kb.morphology.Guard) -> str {
+    if !g.protected {
+        return "not_protected"
+    }
+    if g.reason != .Lexicon {
+        return "reason_not_lexicon"
+    }
+    if kb.text.char_count(typed_lc.clone()) < MORPH_OOV_STRICT_MIN_LEN {
+        return "typed_short"
+    }
+    let tw = typed_word(k, typed_lc.clone())
+    if tw.known || tw.user {
+        return "typed_known"
+    }
+    "allow"
+}
+
+pub fn morph_early_guard_skips(k: Keyboard, typed_lc: str, g: kb.morphology.Guard) -> bool {
+    morph_oov_strict_active(k) && morph_oov_strict_early_reason(k, typed_lc, g) == "allow"
+}
+
+/// Strict OOV class: unknown typed token protected by lexicon or inflection
+/// rules, plus an active-dictionary word form at edit distance 1. Keeps all
+/// known/dictionary typed words and non-lexicon/inflection reasons protected.
+pub fn morph_oov_strict_candidate_reason(k: Keyboard, typed_lc: str, cand_lc: str, g: kb.morphology.Guard) -> str {
+    if !g.protected {
+        return "not_protected"
+    }
+    if g.reason != .Lexicon && g.reason != .Inflection {
+        return "reason_unsupported"
+    }
+    if kb.text.char_count(typed_lc.clone()) < MORPH_OOV_STRICT_MIN_LEN {
+        return "typed_short"
+    }
+    let tw = typed_word(k, typed_lc.clone())
+    if tw.known || tw.user {
+        return "typed_known"
+    }
+    if typed_lc == cand_lc {
+        return "same_word"
+    }
+    let cw = typed_word(k, cand_lc.clone())
+    if !cw.known || cw.user || !dict_contains(k, cand_lc.clone()) {
+        return "cand_not_dict"
+    }
+    let d = kb.row_logic.distance(typed_lc, cand_lc, MORPH_OOV_STRICT_MAX_EDIT)
+    if d == 0 {
+        return "distance_zero"
+    }
+    if d > MORPH_OOV_STRICT_MAX_EDIT {
+        return "distance_far"
+    }
+    "allow"
+}
+
 pub fn morphology_allows_correction(k: Keyboard, typed_lc: str, cand_lc: str, g: kb.morphology.Guard) -> bool {
-    morphology_correction_check(k, typed_lc, cand_lc, g).allowed
+    let base = morphology_correction_check(k, typed_lc.clone(), cand_lc.clone(), g).allowed
+    if base {
+        return true
+    }
+    morph_oov_strict_active(k) && morph_oov_strict_candidate_reason(k, typed_lc, cand_lc, g) == "allow"
 }
 
 fn known_stem_len_ok(s: str) -> bool {

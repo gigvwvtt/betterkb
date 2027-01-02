@@ -247,7 +247,7 @@ pub struct SpatialGateEval {
 pub fn spatial_gate_eval(k: Keyboard, word: str) -> SpatialGateEval {
     let samples = k.tap_bias.samples
     let active = tap_bias_active(k.tap_bias) && k.experiment.tap_bias_apply
-    let off = if k.experiment.tap_bias_apply { tap_bias_offsets(k.tap_bias) } else { (0.0, 0.0) }
+    let off: (f64, f64) = if k.experiment.tap_bias_apply { tap_bias_offsets(k.tap_bias) } else { (0.0, 0.0) }
     let geom_enabled = k.tap_geometry_enabled
     let habits_enabled = k.settings.noise_habits
     if !k.spatial_gate_enabled || !k.experiment.guard_spatial || k.word_tap_x.is_empty() || k.word_tap_y.is_empty() {

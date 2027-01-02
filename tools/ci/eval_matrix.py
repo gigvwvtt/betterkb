@@ -1001,6 +1001,36 @@ def evaluate_activation(state: Dict[str, Any], tap_profile: str) -> List[Dict[st
         else:
             add("deep_on_empty", True, 0, "MECHANISM_NOT_ACTIVE", "no_eligible_rows_observed")
 
+    morph_variant = str(eff.get("morph_variant", "default")).lower()
+    if morph_variant == "oov_strict":
+        checked = activation_count(state, "morph_oov_strict", "checked")
+        allowed = activation_count(state, "morph_oov_strict", "allowed")
+        blocked = activation_count(state, "morph_oov_strict", "blocked")
+        if checked > 0:
+            add("morph_oov_strict", True, checked, "ACTIVE", f"allowed={allowed},blocked={blocked}", {"checked": checked, "allowed": allowed, "blocked": blocked})
+        else:
+            add("morph_oov_strict", True, 0, "MECHANISM_NOT_ACTIVE", "no_oov_strict_checked_rows")
+    else:
+        add("morph_oov_strict", False, 0, "NOT_APPLICABLE", "variant_default")
+
+    if tristate_from_effective(eff, "deep_scan_trigger", "off"):
+        fired = activation_count(state, "deep_scan_trigger", "fired")
+        if fired > 0:
+            add("deep_scan_trigger", True, fired, "ACTIVE", f"fired={fired}", {"fired": fired})
+        else:
+            add("deep_scan_trigger", True, 0, "MECHANISM_NOT_ACTIVE", "no_no_shallow_candidate_rows")
+    else:
+        add("deep_scan_trigger", False, 0, "NOT_APPLICABLE", "disabled")
+
+    if tristate_from_effective(eff, "commit_scan_cap", "off"):
+        active = activation_count(state, "commit_scan_cap", "active")
+        if active > 0:
+            add("commit_scan_cap", True, active, "ACTIVE", f"active={active}", {"active": active})
+        else:
+            add("commit_scan_cap", True, 0, "MECHANISM_NOT_ACTIVE", "no_commit_scan_events")
+    else:
+        add("commit_scan_cap", False, 0, "NOT_APPLICABLE", "disabled")
+
     spatial_on = tristate_from_effective(eff, "spatial_gate", "on")
     if spatial_on:
         if tap_profile == "none":
@@ -1061,8 +1091,25 @@ def evaluate_activation(state: Dict[str, Any], tap_profile: str) -> List[Dict[st
     else:
         add("context", False, 0, "NOT_APPLICABLE", "legacy_or_disabled")
 
+    gate_aliases = {
+        "known_common_guard": ("known_common", "known_user", "known_zero", "known_short_kept", "known_weak_kept", "known_rare_kept"),
+        "known_guard": ("known_valid", "known_common", "known_user", "known_zero", "known_short_kept", "known_weak_kept", "known_rare_kept"),
+        "proper_like_guard": ("proper_like_oov",),
+        "short_length_guard": ("short_length_edit",),
+        "rival_margin_guard": ("rival_margin", "unified_rival_margin"),
+        "unified_threshold_guard": ("unified_below_margin", "unified_rival_margin"),
+        "calibration_confidence_guard": ("confidence_gate",),
+        "calibration_evidence_guard": ("evidence_gate", "evidence_guard"),
+        "length_diff_guard": ("length_diff",),
+        "cost_limit_guard": ("cost_limit",),
+        "rank_floor_guard": ("rank_gate",),
+        "freq_floor_guard": ("freq_gate",),
+        "distant_edits_guard": ("distant_edits",),
+    }
     for mechanism in (
         "morphology_guard",
+        "morphology_early_guard",
+        "morphology_post_guard",
         "phrase_guard",
         "prefix_guard",
         "known_guard",
@@ -1072,6 +1119,15 @@ def evaluate_activation(state: Dict[str, Any], tap_profile: str) -> List[Dict[st
         "proper_like_guard",
         "short_length_guard",
         "blocked_guard",
+        "length_diff_guard",
+        "cost_limit_guard",
+        "rank_floor_guard",
+        "freq_floor_guard",
+        "distant_edits_guard",
+        "calibration_confidence_guard",
+        "calibration_evidence_guard",
+        "rival_margin_guard",
+        "unified_threshold_guard",
     ):
         enabled = tristate_from_effective(eff, mechanism, "on")
         if not enabled:
@@ -1082,12 +1138,13 @@ def evaluate_activation(state: Dict[str, Any], tap_profile: str) -> List[Dict[st
             add(mechanism, True, blocked, "ACTIVE", f"blocked={blocked}", {"blocked": blocked})
         else:
             gate_count = 0
+            buckets = gate_aliases.get(mechanism, (mechanism,))
             for key, count in state.get("gates", {}).items():
                 parts = key.split("|")
                 if len(parts) != 4 or parts[2] != "final_gate":
                     continue
                 bucket = parts[3]
-                if bucket == mechanism or (mechanism == "known_common_guard" and bucket in ("known_common", "known_user", "known_zero", "known_short_kept", "known_weak_kept", "known_rare_kept")):
+                if bucket in buckets:
                     gate_count += int(count)
             if gate_count > 0:
                 add(mechanism, True, gate_count, "ACTIVE", f"gate_blocks={gate_count}", {"gate_blocks": gate_count})

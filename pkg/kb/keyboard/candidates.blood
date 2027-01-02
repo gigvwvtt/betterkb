@@ -164,10 +164,10 @@ fn append_fuzzy_candidates(mut k: Keyboard, lc: str, mut raw: Vec<str>, limit: u
                 continue
             }
             let cw = candidate_word(c)
-            if candidate_guard(guard_ctx, lc, cw.lc, cw.count) != .Acceptable {
+            if k.experiment.guard_multiword && candidate_guard(guard_ctx, lc, cw.lc, cw.count) != .Acceptable {
                 continue
             }
-            let dec = evaluate_unknown_candidate_with(typed, cw, k.lang, cal_cfg)
+            let dec = evaluate_unknown_candidate_experiment(k, typed, cw, k.lang, cal_cfg)
             if dec.reason == .Acceptable {
                 scored.push((dec.confidence, c.word.clone()))
             }

@@ -1462,7 +1462,10 @@ Activation is evaluated explicitly. When a requested mechanism never executed
 (zero activation counts), the row reports `MECHANISM_NOT_ACTIVE` with the
 blocking reason (for example `taps_absent_length_mismatch` for RE-J text-only
 `shape_status=length_mismatch`, `tap_profile_none` for spatial/tap rows,
-`no_eligible_rows_observed` for `deep_on_empty`, or
+`no_eligible_rows_observed` for `deep_on_empty`,
+`no_oov_strict_checked_rows` for `morph_variant=oov_strict`,
+`no_no_shallow_candidate_rows` for `deep_scan_trigger`,
+`no_commit_scan_events` for `commit_scan_cap`, or
 `guard_enabled_but_no_blocks`). A zero activation count is never reported as a
 quality verdict. Incompatible mode combinations get status `incompatible` with
 the reason string and no outcome numbers. The text-only shape rows are an

@@ -249,6 +249,30 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-deep-on-empty-eval.log
 
+      - name: Restored experiment recipes and sensitivity flags (report-only)
+        run: |
+          set -euo pipefail
+          {
+            echo "## Restored experiment recipes and sensitivity flags (report-only)"
+            echo '```'
+            specs="baseline-legacy:scoring_mode=legacy baseline-unified:scoring_mode=unified,scoring_variant=default morph-oov-strict-unified:scoring_mode=unified,scoring_variant=default,morph_variant=oov_strict morph-oov-strict-evshort2:scoring_mode=unified,scoring_variant=evshort2,morph_variant=oov_strict morph-oov-strict-legacy:scoring_mode=legacy,morph_variant=oov_strict deep-trigger-legacy:scoring_mode=legacy,deep_scan_trigger=on deep-trigger-unified:scoring_mode=unified,scoring_variant=default,deep_scan_trigger=on commit-cap-legacy:scoring_mode=legacy,commit_scan_cap=on commit-cap-unified:scoring_mode=unified,scoring_variant=default,commit_scan_cap=on"
+            for entry in $specs; do
+              label=${entry%%:*}
+              spec=${entry#*:}
+              echo "autocorrect_experiment_section label=${label} spec=${spec}"
+              timeout 180 ./build/betterkb eval external --data-dir build/data --experiment-state "$spec" > "autocorrect-experiment-${label}.log"
+              grep -E '^autocorrect_experiment_state |^ext_typo_eval lang=ru group=(all|split:dev|split:val) |^ext_context_v2_split lang=(ru|en) split=(dev|val) |^ext_negative_summary |^ext_hard_negative_summary |^ext_activation_total .* mechanism=(morph_oov_strict|deep_scan_trigger|commit_scan_cap) ' "autocorrect-experiment-${label}.log" || true
+              grep -E '^ext_candidate_score_audit_total lang=(ru|en) scope=(typo|context_v2) split=devval family=all outcome=(exact|folded|folded_kept|wrong|kept|negative_safe|negative_false_correction) ' "autocorrect-experiment-${label}.log" || true
+            done
+            for variant in "--calibration strict" "--calibration relaxed" "--feature-profile safe" "--feature-profile legacy" "--calibration relaxed --feature-profile safe"; do
+              label=$(echo "$variant" | tr ' -' '__' | tr -cd 'a-zA-Z0-9_')
+              echo "autocorrect_sensitivity_section variant=${variant}"
+              timeout 180 ./build/betterkb eval external --data-dir build/data --typo-only $variant > "autocorrect-sensitivity-${label}.log"
+              grep -E '^autocorrect_sensitivity_config |^ext_typo_eval lang=ru group=(all|split:dev|split:val) ' "autocorrect-sensitivity-${label}.log" || true
+            done
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" autocorrect-experiment-rows-eval.log
+
       - name: Upload deep-on-empty diagnostics
         if: always()
         uses: actions/upload-artifact@v7
@@ -257,6 +281,9 @@ jobs:
           path: |
             autocorrect-deep-on-empty-*.log
             autocorrect-deep-on-empty-eval.log
+            autocorrect-experiment-*.log
+            autocorrect-experiment-rows-eval.log
+            autocorrect-sensitivity-*.log
           retention-days: 14
           if-no-files-found: warn
 

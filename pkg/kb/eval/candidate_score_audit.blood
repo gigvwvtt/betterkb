@@ -60,6 +60,13 @@ pub struct ExtCandidateScoreAuditSample {
     pub deep_on_empty_attempted: bool
     pub deep_on_empty_selected: bool
     pub deep_search_attempted: bool
+    pub deep_trigger_fired: bool
+    pub commit_scan_active: bool
+    pub morph_oov_strict_seen: bool
+    pub morph_oov_strict_allowed: bool
+    pub morph_oov_strict_blocked: bool
+    pub morph_early_blocked: bool
+    pub morph_post_blocked: bool
     pub evidence_checked: bool
     pub evidence_rejected: bool
     pub safety_checked: bool
@@ -132,6 +139,13 @@ fn csa_empty_sample() -> ExtCandidateScoreAuditSample {
         deep_on_empty_attempted: false
         deep_on_empty_selected: false
         deep_search_attempted: false
+        deep_trigger_fired: false
+        commit_scan_active: false
+        morph_oov_strict_seen: false
+        morph_oov_strict_allowed: false
+        morph_oov_strict_blocked: false
+        morph_early_blocked: false
+        morph_post_blocked: false
         evidence_checked: false
         evidence_rejected: false
         safety_checked: false
@@ -313,6 +327,13 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
     let dec_deo_attempted = false
     let dec_deo_selected = false
     let dec_deep_search = false
+    let dec_deep_trigger = false
+    let dec_commit_scan = false
+    let dec_oov_seen = false
+    let dec_oov_allowed = false
+    let dec_oov_blocked = false
+    let dec_morph_early = false
+    let dec_morph_post = false
     let dec_evidence_checked = false
     let dec_evidence_rejected = false
     let dec_safety_checked = false
@@ -414,7 +435,28 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
             if kb.log_analysis.fbool(fields.clone(), "attempted") { dec_deo_attempted = true }
             if kb.log_analysis.fbool(fields.clone(), "selected") { dec_deo_selected = true }
         } else if ev == "deep_search" {
-            if kb.log_analysis.fbool(fields.clone(), "enabled") { dec_deep_search = true }
+            if kb.log_analysis.fbool(fields.clone(), "enabled") {
+                dec_deep_search = true
+                if kb.log_analysis.fstr(fields.clone(), "trigger") == "no_shallow_candidate" {
+                    dec_deep_trigger = true
+                }
+            }
+        } else if ev == "commit_scan" {
+            if kb.log_analysis.fbool(fields.clone(), "enabled") { dec_commit_scan = true }
+        } else if ev == "morph_oov_strict" {
+            dec_oov_seen = true
+            if kb.log_analysis.fstr(fields.clone(), "decision") == "block" {
+                dec_oov_blocked = true
+            } else {
+                dec_oov_allowed = true
+            }
+        } else if ev == "morph_guard" {
+            let point = kb.log_analysis.fstr(fields.clone(), "point")
+            if point == "early" {
+                dec_morph_early = true
+            } else if point == "post_candidate" {
+                dec_morph_post = true
+            }
         } else if ev == "evidence_guard" {
             dec_evidence_checked = true
             if kb.log_analysis.fbool(fields.clone(), "rejected") { dec_evidence_rejected = true }
@@ -508,6 +550,13 @@ pub fn ext_candidate_score_audit_sample_from_lines(lines: Vec<str>, scope: str, 
     mut_s.deep_on_empty_attempted = dec_deo_attempted
     mut_s.deep_on_empty_selected = dec_deo_selected
     mut_s.deep_search_attempted = dec_deep_search
+    mut_s.deep_trigger_fired = dec_deep_trigger
+    mut_s.commit_scan_active = dec_commit_scan
+    mut_s.morph_oov_strict_seen = dec_oov_seen
+    mut_s.morph_oov_strict_allowed = dec_oov_allowed
+    mut_s.morph_oov_strict_blocked = dec_oov_blocked
+    mut_s.morph_early_blocked = dec_morph_early
+    mut_s.morph_post_blocked = dec_morph_post
     mut_s.evidence_checked = dec_evidence_checked
     mut_s.evidence_rejected = dec_evidence_rejected
     mut_s.safety_checked = dec_safety_checked
@@ -714,6 +763,27 @@ fn csa_activation_collect(mut counts: Map<str, u64>, sample: ExtCandidateScoreAu
     }
     if sample.deep_search_attempted {
         csa_activation_add(mut counts, sample.clone(), split.clone(), "deep_search", "attempted")
+    }
+    if sample.deep_trigger_fired {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "deep_scan_trigger", "fired")
+    }
+    if sample.commit_scan_active {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "commit_scan_cap", "active")
+    }
+    if sample.morph_oov_strict_seen {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "morph_oov_strict", "checked")
+        if sample.morph_oov_strict_allowed {
+            csa_activation_add(mut counts, sample.clone(), split.clone(), "morph_oov_strict", "allowed")
+        }
+        if sample.morph_oov_strict_blocked {
+            csa_activation_add(mut counts, sample.clone(), split.clone(), "morph_oov_strict", "blocked")
+        }
+    }
+    if sample.morph_early_blocked {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "morphology_early_guard", "blocked")
+    }
+    if sample.morph_post_blocked {
+        csa_activation_add(mut counts, sample.clone(), split.clone(), "morphology_post_guard", "blocked")
     }
     if sample.evidence_checked {
         csa_activation_add(mut counts, sample.clone(), split.clone(), "evidence_guard", "checked")

@@ -7,6 +7,7 @@ namespace kb.keyboard
 
 pub const AUTOCORRECT_TIER2_SCAN_LIMIT: u64 = 4000
 pub const AUTOCORRECT_DEEP_SCAN_LIMIT: u64 = 12000
+pub const AUTOCORRECT_COMMIT_SCAN_LIMIT: u64 = 12000
 pub const AUTOCORRECT_WIDE_MIN_LEN: u64 = 9
 pub const AUTOCORRECT_NEIGHBOR_MIN_LEN: u64 = 5
 pub const AUTOCORRECT_SPLIT_MAX_CANDIDATES: u64 = 8
@@ -224,6 +225,12 @@ fn autocorrect_tier1_with_scan(mut k: Keyboard, lc: str, scan_limit: u64) -> Vec
 
 pub fn autocorrect_tier1(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
     autocorrect_tier1_with_scan(mut k, lc, SPATIAL_SCAN_LIMIT)
+}
+
+/// Commit-path tier-1 scan. The bounded experiment raises only the commit
+/// shallow cap; candidate refresh and other callers keep SPATIAL_SCAN_LIMIT.
+pub fn autocorrect_tier1_commit(mut k: Keyboard, lc: str) -> Vec<CorrectCandidate> {
+    autocorrect_tier1_with_scan(mut k, lc, AUTOCORRECT_COMMIT_SCAN_LIMIT)
 }
 
 /// Deeper frequency-ranked scan used only on the commit path when a shallow
