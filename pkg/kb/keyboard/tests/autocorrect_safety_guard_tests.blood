@@ -174,9 +174,11 @@ test "safety guard hooks legacy and unified accepted decisions" {
         if unified.editor.text == "превет" {
             assert unified_log.contains("rejected=true")
             assert unified_log.contains("gate=\"safety_guard\"")
+            assert unified_log.contains("guard_rejected=true")
         } else {
             assert unified.editor.text == "привет"
             assert unified_log.contains("rejected=false")
+            assert unified_log.contains("guard_rejected=false")
         }
     }
 }

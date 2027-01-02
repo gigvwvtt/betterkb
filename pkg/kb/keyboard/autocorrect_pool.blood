@@ -62,6 +62,7 @@ pub struct AutocorrectPoolResult {
     pub tier2_capped: bool
     pub any_cap_hit: bool
     pub time_budget_hit: bool
+    pub time_budget_stage: str
     pub elapsed_us: u64
     pub pool_limit: u64
     pub shallow_scan: u64
@@ -145,6 +146,7 @@ fn pool_empty_result(budget: AutocorrectPoolBudget) -> AutocorrectPoolResult {
         tier2_capped: false
         any_cap_hit: false
         time_budget_hit: false
+        time_budget_stage: "none"
         elapsed_us: 0
         pool_limit: budget.pool_limit
         shallow_scan: budget.shallow_scan
@@ -333,10 +335,12 @@ pub fn autocorrect_candidate_pool(mut k: Keyboard, lc: str, budget: AutocorrectP
     let mut_replaced: u64 = 0
     let mut_kept: u64 = 0
     let mut_time_hit = false
+    let mut_time_stage = "none"
 
     if budget.enable_elongation && !mut_time_hit {
         if pool_budget_exceeded(t0, budget) {
             mut_time_hit = true
+            mut_time_stage = "elongation"
         } else {
             let stage = elongation_candidates(mut k, lc)
             result.elongation_hits = stage.len()
@@ -350,6 +354,7 @@ pub fn autocorrect_candidate_pool(mut k: Keyboard, lc: str, budget: AutocorrectP
     if !mut_time_hit && budget.tier1_limit > 0 && budget.shallow_scan > 0 {
         if pool_budget_exceeded(t0, budget) {
             mut_time_hit = true
+            mut_time_stage = "tier1"
         } else {
             let stage = pool_collect_spatial_stage(mut k, lc, budget.tier1_limit, max_dist, budget.shallow_scan)
             result.shallow_hits = stage.len()
@@ -367,6 +372,7 @@ pub fn autocorrect_candidate_pool(mut k: Keyboard, lc: str, budget: AutocorrectP
             && autocorrect_feature_enabled(k.tuning.features, .DeepScan) {
         if pool_budget_exceeded(t0, budget) {
             mut_time_hit = true
+            mut_time_stage = "deep"
         } else {
             let stage = pool_collect_spatial_stage(mut k, lc, budget.deep_limit, max_dist, budget.deep_scan)
             result.deep_hits = stage.len()
@@ -383,6 +389,7 @@ pub fn autocorrect_candidate_pool(mut k: Keyboard, lc: str, budget: AutocorrectP
     if !mut_time_hit && budget.enable_neighbor && budget.neighbor_limit > 0 {
         if pool_budget_exceeded(t0, budget) {
             mut_time_hit = true
+            mut_time_stage = "neighbor"
         } else {
             let stage = pool_collect_neighbors(mut k, lc, budget.neighbor_limit)
             result.neighbor_hits = stage.len()
@@ -399,6 +406,7 @@ pub fn autocorrect_candidate_pool(mut k: Keyboard, lc: str, budget: AutocorrectP
     if !mut_time_hit && budget.enable_split && budget.split_limit > 0 && k.lang == .Ru {
         if pool_budget_exceeded(t0, budget) {
             mut_time_hit = true
+            mut_time_stage = "split"
         } else {
             let stage = pool_collect_split(k, lc, budget.split_limit)
             result.split_hits = stage.len()
@@ -416,6 +424,7 @@ pub fn autocorrect_candidate_pool(mut k: Keyboard, lc: str, budget: AutocorrectP
             && typed_len >= AUTOCORRECT_WIDE_MIN_LEN {
         if pool_budget_exceeded(t0, budget) {
             mut_time_hit = true
+            mut_time_stage = "tier2"
         } else {
             let stage = pool_collect_spatial_stage(mut k, lc, budget.tier2_limit, budget.tier2_max_dist, budget.tier2_scan)
             result.tier2_hits = stage.len()
@@ -445,6 +454,7 @@ pub fn autocorrect_candidate_pool(mut k: Keyboard, lc: str, budget: AutocorrectP
     result.any_cap_hit = result.shallow_capped || result.deep_capped
         || result.neighbor_capped || result.split_capped || result.tier2_capped
     result.time_budget_hit = mut_time_hit
+    result.time_budget_stage = mut_time_stage
     result.elapsed_us = elapsed_us
     result
 }
@@ -483,6 +493,7 @@ pub fn log_autocorrect_pool_search(mut k: Keyboard, typed: str, r: AutocorrectPo
         kb.logging.flag("cap_hit", r.any_cap_hit || r.dropped_cap > 0),
         kb.logging.uint("max_elapsed_us", r.max_elapsed_us),
         kb.logging.flag("time_budget_hit", r.time_budget_hit),
+        kb.logging.text("time_budget_stage", r.time_budget_stage),
         kb.logging.uint("elapsed_us", r.elapsed_us),
     ]
     let _ = kb.logging.Log.emit(mut k.log, .Debug, "autocorrect", "pool_search", fields);
@@ -492,6 +503,33 @@ pub fn log_autocorrect_pool_search(mut k: Keyboard, typed: str, r: AutocorrectPo
     }
     if r.time_budget_hit {
         kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.pool_search.time_budget_hit")
+    }
+    if r.shallow_capped {
+        gate_record_metric(mut k, "pool", "cap_shallow")
+    }
+    if r.deep_capped {
+        gate_record_metric(mut k, "pool", "cap_deep")
+    }
+    if r.neighbor_capped {
+        gate_record_metric(mut k, "pool", "cap_neighbor")
+    }
+    if r.split_capped {
+        gate_record_metric(mut k, "pool", "cap_split")
+    }
+    if r.tier2_capped {
+        gate_record_metric(mut k, "pool", "cap_tier2")
+    }
+    if r.dropped_cap > 0 {
+        gate_record_metric(mut k, "pool", "dropped_cap")
+    }
+    if r.time_budget_hit {
+        let stage = r.time_budget_stage.clone()
+        gate_record_metric(mut k, "pool", "time_budget_${stage}")
+    }
+    if r.pool_size == 0 {
+        gate_record_metric(mut k, "pool", "empty")
+    } else if !r.any_cap_hit && r.dropped_cap == 0 && !r.time_budget_hit {
+        gate_record_metric(mut k, "pool", "within_budget")
     }
     kb.logging.Log.metrics_observe(mut k.log, "autocorrect.pool_elapsed_us", r.elapsed_us)
     kb.logging.Log.metrics_observe(mut k.log, "autocorrect.pool_size", r.pool_size)

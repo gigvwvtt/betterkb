@@ -1,0 +1,361 @@
+namespace kb.keyboard
+
+// Engine-wide autocorrect gate/guard observability tests: pure decision
+// attribution helpers, bounded debug-only metrics and event fields, and
+// debug-off/info silence. Counts and finite decision codes only.
+
+fn go_settings() -> kb.settings.Settings {
+    let st = kb.settings.defaults()
+    let _ = st.set_bool("autoCapsBox", false)
+    st
+}
+
+fn go_typed(lc: str, known: bool, count: u64, log_freq: f64) -> TypedWord {
+    let len = kb.text.char_count(lc)
+    TypedWord {
+        lc: lc.clone()
+        len: len
+        known: known
+        count: count
+        rank_score: 0.5
+        log_freq: log_freq
+        user: false
+    }
+}
+
+fn go_cand(word: str, lc: str, cost: u64, count: u64, rank_score: f64, log_freq: f64) -> CandidateWord {
+    let len = kb.text.char_count(lc)
+    CandidateWord {
+        word: word.clone()
+        lc: lc.clone()
+        len: len
+        cost: cost
+        count: count
+        rank_score: rank_score
+        log_freq: log_freq
+        user: false
+        elongation: false
+        neighbor: false
+        split: false
+    }
+}
+
+fn go_raw_cand(word: str, lc: str, cost: u64, count: u64, rank_score: f64, log_freq: f64) -> CorrectCandidate {
+    CorrectCandidate {
+        word: word.clone()
+        lc: lc.clone()
+        cost: cost
+        count: count
+        rank_score: rank_score
+        log_freq: log_freq
+        user: false
+        elongation: false
+        neighbor: false
+        split: false
+    }
+}
+
+fn go_type_offsets(mut k: Keyboard, word: str, dx: f64, dy: f64) {
+    for ch in word.chars() {
+        let _ = kb.keyboard.tap_key_at(mut k, std.text.from_scalar(ch), dx, dy)
+    }
+}
+
+test "autocorrect observability decision names stay finite and stable" {
+    assert decision_family_name("shape_guard") == "shape"
+    assert decision_family_name("shape_morph_guard") == "shape"
+    assert decision_family_name("known_guard") == "known_guard"
+    assert decision_family_name("policy_reject") == "policy"
+    assert decision_family_name("deferred") == "deferred"
+    assert decision_family_name("mystery") == "other"
+    assert known_kept_decision(.KnownShortKept) == "short"
+    assert known_kept_decision(.KnownWeakKept) == "weak"
+    assert known_kept_decision(.KnownRareKept) == "rare"
+    assert known_kept_decision(.KnownValid) == "valid"
+    assert known_kept_decision(.CostLimit) == "cost"
+    assert known_kept_decision(.Blocked) == "policy_other"
+    assert evidence_guard_decision("short_oov_keep") == "short_oov_keep"
+    assert evidence_guard_decision("noctx_distant_plain") == "noctx_distant_plain"
+    assert evidence_guard_decision("pass") == "pass"
+    assert evidence_guard_decision("") == "off"
+    assert evidence_guard_decision("off") == "off"
+    assert evidence_guard_decision("mystery") == "other"
+    assert phrase_guard_decision_name(.Acceptable) == "acceptable"
+    assert phrase_guard_decision_name(.TooShort) == "too_short"
+    assert phrase_guard_decision_name(.ConsecutiveSingle) == "consecutive_single"
+    assert phrase_guard_decision_name(.SpaceEditCap) == "space_edit_cap"
+    assert phrase_guard_decision_name(.WeakLanguage) == "weak_language"
+    assert phrase_guard_decision_name(.NextWordWeak) == "next_word_weak"
+    assert phrase_guard_decision_name(.RussianSplit) == "russian_split"
+    assert phrase_guard_decision_name(.PhraseShape) == "phrase_shape"
+}
+
+test "autocorrect policy and unified hard detail attribute blocking branches" {
+    let cfg = default_calibration_config()
+    let typed = go_typed("превет", false, 0, 0.0)
+    let longer = go_cand("преветик", "преветик", 4, 1000, 0.9, 0.9)
+    let ld = policy_decision_detail(typed.clone(), longer.clone(), .LengthDiff, .Ru, cfg.clone())
+    assert ld.decision == "length_diff"
+    assert ld.has_limit
+    assert ld.value == 6.0 && ld.limit == 8.0
+
+    let short_typed = go_typed("кот", false, 0, 0.0)
+    let expensive = go_cand("кто", "кто", 12, 1000, 0.9, 0.9)
+    let cd = policy_decision_detail(short_typed.clone(), expensive, .CostLimit, .Ru, cfg.clone())
+    assert cd.decision == "cost_limit_weighted"
+    assert cd.value == 12.0 && cd.limit == 10.0
+
+    let known_typed = go_typed("кот", true, 100, 0.5)
+    let rare = go_cand("кто", "кто", 6, 100, 0.9, 0.9)
+    let cp = policy_decision_detail(known_typed.clone(), rare, .CostLimit, .Ru, cfg.clone())
+    assert cp.decision == "cost_limit_known"
+    assert cp.value == 6.0 && cp.limit == 10.0
+
+    let zero_rank = go_cand("кот", "кот", 6, 0, 0.0, 0.0)
+    let rk = policy_decision_detail(typed.clone(), zero_rank, .CandidateRank, .Ru, cfg.clone())
+    assert rk.decision == "rank_zero"
+    assert rk.has_limit
+
+    let weak = go_cand("привет", "привет", 6, 100, 0.8, 0.1)
+    let fr = policy_decision_detail(typed.clone(), weak.clone(), .CandidateFrequency, .Ru, cfg.clone())
+    assert fr.decision == "freq_plain"
+    assert fr.has_limit
+
+    let short_unknown = go_typed("кот", false, 0, 0.0)
+    let distant = go_cand("кто", "кто", 10, 1000, 0.9, 0.9)
+    let de = policy_decision_detail(short_unknown.clone(), distant.clone(), .DistantEdits, .Ru, cfg.clone())
+    assert de.decision == "distant_edits_short"
+    assert de.value == 10.0 && de.limit == 10.0
+
+    let known_rare = policy_decision_detail(known_typed.clone(), go_cand("кот", "кот", 6, 1000, 0.9, 0.9), .KnownRareKept, .Ru, cfg.clone())
+    assert known_rare.decision == "known_rare_kept"
+    assert known_rare.value == 1000.0 && known_rare.limit == 2500.0
+
+    let blocked = policy_decision_detail(typed.clone(), weak, .Blocked, .Ru, cfg.clone())
+    assert blocked.decision == "blocked"
+    assert !blocked.has_limit
+
+    let uh_len = unified_hard_decision_detail(typed, longer, .LengthDiff)
+    assert uh_len.decision == "length_diff"
+    let uh_known = unified_hard_decision_detail(go_typed("кот", true, 100, 0.2), go_cand("кто", "кто", 6, 1000, 0.9, 0.9), .KnownShortKept)
+    assert uh_known.decision == "known_short_kept"
+    assert uh_known.value == 3.0 && uh_known.limit == 3.0
+    let uh_short = unified_hard_decision_detail(short_unknown, distant, .DistantEdits)
+    assert uh_short.decision == "distant_edits_short"
+    let uh_rare = unified_hard_decision_detail(go_typed("котт", true, 100, 0.2), go_cand("кот", "кот", 6, 100, 0.9, 0.9), .KnownRareKept)
+    assert uh_rare.decision == "known_rare_kept"
+}
+
+test "autocorrect phrase guard detail keeps single-word attribution" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", go_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let detail = phrase_candidate_guard_detail(k, "веером", "вечером", "")
+        assert detail.0 == .Acceptable
+        assert detail.1 == "single_word"
+        let blocked = phrase_candidate_guard(k, "веером", "вечером", "")
+        assert blocked == .Acceptable
+    }
+}
+
+test "autocorrect gate decisions emit bounded debug fields and metrics" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", go_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+
+        k.editor.set_text("123")
+        assert !kb.keyboard.commit_current_word(mut k)
+        let shape_log = k.log.drain_text()
+        assert shape_log.contains("src=autocorrect ev=decision")
+        assert shape_log.contains("gate=\"digit\"")
+        assert shape_log.contains("family=\"shape\"")
+        assert shape_log.contains("decision=\"digit\"")
+        assert shape_log.contains("outcome=\"kept\"")
+        assert shape_log.contains("typed_len=3")
+        assert shape_log.contains("cand_len=0")
+        let m1 = k.log.metrics_snapshot()
+        assert m1.contains("metric name=autocorrect.gate.shape.digit count=1")
+        assert m1.contains("metric name=autocorrect.gate.final.digit count=1")
+        assert !m1.contains("metrics.dropped")
+
+        k.editor.set_text("я")
+        assert !kb.keyboard.commit_current_word(mut k)
+        let typo_log = k.log.drain_text()
+        assert typo_log.contains("gate=\"typo_guard\"")
+        assert typo_log.contains("family=\"typo_guard\"")
+        assert typo_log.contains("decision=\"typo_guard\"")
+        assert typo_log.contains("outcome=\"kept\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.gate.typo_guard.blocked count=1")
+
+        k.editor.set_text("превет")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "привет"
+        let ok_log = k.log.drain_text()
+        assert ok_log.contains("gate=\"fuzzy\"")
+        assert ok_log.contains("family=\"candidate\"")
+        assert ok_log.contains("decision=\"fuzzy\"")
+        assert ok_log.contains("outcome=\"accepted\"")
+        assert ok_log.contains("stage=\"tier1\"")
+        assert ok_log.contains("src=autocorrect ev=candidate_trace")
+        assert ok_log.contains("family=\"selection\"")
+        assert ok_log.contains("decision=\"accepted\"")
+        assert ok_log.contains("value=")
+        assert ok_log.contains("limit=")
+        let m2 = k.log.metrics_snapshot()
+        assert m2.contains("metric name=autocorrect.gate.shape.accepted count=2")
+        assert m2.contains("metric name=autocorrect.gate.typo_guard.accepted count=1")
+        assert m2.contains("metric name=autocorrect.gate.spatial.bypass")
+        assert m2.contains("metric name=autocorrect.gate.tier1.accepted count=1")
+        assert m2.contains("metric name=autocorrect.gate.selection.accepted")
+        assert m2.contains("metric name=autocorrect.gate.final.fuzzy count=1")
+        assert !m2.contains("metrics.dropped")
+        assert !m2.contains("превет")
+        assert !m2.contains("привет")
+    }
+}
+
+test "autocorrect generation skips and unified scoring emit attribution" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", go_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 4096)
+
+        k.editor.set_text("ъъъъъ")
+        assert !kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "ъъъъъ"
+        let gen_log = k.log.drain_text()
+        assert gen_log.contains("src=autocorrect ev=availability")
+        assert gen_log.contains("deep_skip=\"not_needed\"")
+        assert gen_log.contains("split_skip=\"short\"")
+        assert gen_log.contains("neighbor_skip=\"attempted\"")
+        assert gen_log.contains("tier2_skip=\"short\"")
+        assert gen_log.contains("family=\"generation\"")
+        assert gen_log.contains("decision=\"no_candidate\"")
+        let gm = k.log.metrics_snapshot()
+        assert gm.contains("metric name=autocorrect.gate.deep.skipped_not_needed count=1")
+        assert gm.contains("metric name=autocorrect.gate.split.skipped_short count=1")
+        assert gm.contains("metric name=autocorrect.gate.tier2.skipped_short count=1")
+        assert gm.contains("metric name=autocorrect.gate.neighbor.")
+        assert gm.contains("metric name=autocorrect.gate.tier1.")
+        assert gm.contains("metric name=autocorrect.gate.final.no_candidate count=1")
+
+        k.morph = kb.morphology.load_pack("fixtures/mini/open_morphology")
+        k.autocorrect_scoring = .Unified
+        k.editor.set_text("превет")
+        assert kb.keyboard.commit_current_word(mut k)
+        assert k.editor.text == "привет"
+        let unified_log = k.log.drain_text()
+        assert unified_log.contains("src=autocorrect ev=scoring_decision")
+        assert unified_log.contains("src=autocorrect ev=scoring")
+        assert unified_log.contains("src=autocorrect ev=calibration")
+        assert unified_log.contains("family=\"scoring\"")
+        assert unified_log.contains("decision=\"accepted\"")
+        assert unified_log.contains("outcome=\"accepted\"")
+        assert unified_log.contains("ctx_gate_rule=\"")
+        assert unified_log.contains("threshold_ok=")
+        assert unified_log.contains("rival_ok=")
+        assert unified_log.contains("runner_gap=")
+        assert unified_log.contains("evidence_guard=\"off\"")
+        assert unified_log.contains("guard_rejected=false")
+        let um = k.log.metrics_snapshot()
+        assert um.contains("metric name=autocorrect.gate.scoring_gate.threshold_ok count=1")
+        assert um.contains("metric name=autocorrect.gate.ctx_gate.")
+        assert um.contains("metric name=autocorrect.gate.selection.accepted")
+        assert um.contains("metric name=autocorrect.gate.final.unified count=1")
+        assert !um.contains("metrics.dropped")
+    }
+}
+
+test "autocorrect policy and unified hard traces use bounded detail decisions" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", go_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 2048)
+
+        let typed = go_typed("котт", false, 0, 0.0)
+        let raw = go_raw_cand("кот", "кот", 8, 1, 0.1, 0.2)
+        let picked = pick_correction(mut k, typed, "котт", [raw], false, true, "", .Confidence, "tier1", empty_unified_score_context())
+        assert picked.best is .None
+        assert picked.last_reason == .CandidateRank
+        let plog = k.log.drain_text()
+        assert plog.contains("src=autocorrect ev=candidate_trace")
+        assert plog.contains("verdict=\"policy\"")
+        assert plog.contains("reason=\"rank_gate\"")
+        assert plog.contains("family=\"policy\"")
+        assert plog.contains("decision=\"rank_plain\"")
+        assert plog.contains("value=")
+        assert plog.contains("limit=")
+        let pm = k.log.metrics_snapshot()
+        assert pm.contains("metric name=autocorrect.gate.policy.rank_plain count=1")
+        assert !pm.contains("metrics.dropped")
+
+        k.autocorrect_scoring = .Unified
+        let known_typed = go_typed("кот", true, 100, 0.2)
+        let known_raw = go_raw_cand("кто", "кто", 6, 1000, 0.9, 0.9)
+        let upicked = pick_correction(mut k, known_typed, "кот", [known_raw], true, true, "", .Confidence, "known_rare", empty_unified_score_context())
+        assert upicked.best is .None
+        assert upicked.last_reason == .KnownShortKept
+        let ulog = k.log.drain_text()
+        assert ulog.contains("src=autocorrect ev=candidate_trace")
+        assert ulog.contains("verdict=\"policy\"")
+        assert ulog.contains("reason=\"known_short_kept\"")
+        assert ulog.contains("family=\"unified_hard\"")
+        assert ulog.contains("decision=\"known_short_kept\"")
+        assert k.log.metrics_snapshot().contains("metric name=autocorrect.gate.unified_hard.known_short_kept count=1")
+    }
+}
+
+test "autocorrect spatial gate block emits bounded rule attribution" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", go_settings())?
+        kb.keyboard.set_language(mut k, .En)
+        kb.keyboard.set_incognito(mut k, true)
+        kb.keyboard.enable_log(mut k, .Debug, 1024)
+
+        go_type_offsets(mut k, "helllo", 0.60, 0.0)
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "helllo "
+        let log = k.log.drain_text()
+        assert log.contains("src=autocorrect ev=spatial_gate")
+        assert log.contains("gate=\"spatial_gate\"")
+        assert log.contains("decision=\"raw_block\"")
+        assert log.contains("raw_allowed=false")
+        assert log.contains("allowed=false")
+        assert log.contains("lang=\"en\"")
+        let metrics = k.log.metrics_snapshot()
+        assert metrics.contains("metric name=autocorrect.gate.spatial.raw_block count=1")
+        assert metrics.contains("metric name=autocorrect.gate.final.spatial_gate count=1")
+        assert !metrics.contains("metrics.dropped")
+    }
+}
+
+test "autocorrect gate observability stays silent when debug logging is off" {
+    provide { std.sys.Host } {
+        let off = kb.keyboard.load("fixtures/mini", go_settings())?
+        kb.keyboard.set_language(mut off, .Ru)
+        kb.keyboard.set_incognito(mut off, true)
+        off.editor.set_text("123")
+        assert !kb.keyboard.commit_current_word(mut off)
+        off.editor.set_text("я")
+        assert !kb.keyboard.commit_current_word(mut off)
+        off.editor.set_text("ъъъъъ")
+        assert !kb.keyboard.commit_current_word(mut off)
+        assert off.log.pending() == 0
+        assert off.log.metrics_snapshot().is_empty()
+
+        let info = kb.keyboard.load("fixtures/mini", go_settings())?
+        kb.keyboard.set_language(mut info, .Ru)
+        kb.keyboard.set_incognito(mut info, true)
+        kb.keyboard.enable_log(mut info, .Info, 256)
+        info.editor.set_text("123")
+        assert !kb.keyboard.commit_current_word(mut info)
+        info.editor.set_text("я")
+        assert !kb.keyboard.commit_current_word(mut info)
+        assert info.log.metrics_snapshot().is_empty()
+    }
+}
