@@ -708,7 +708,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     let proper_rejected = false
     let short_rejected = false
     if !known && final_best is .Some(_) {
-        match final_best {
+        match final_best.clone() {
             .Some(top) => {
                 if proper_like_oov_guard(typed_lc.clone(), top.lc.clone(), top.cost) == .ProperLikeOov {
                     last_word = top.word.clone()
@@ -729,7 +729,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
     }
     if final_best is .Some(_) {
         if final_score.delta < final_score.threshold {
-            match final_best {
+            match final_best.clone() {
                 .Some(top) => {
                     last_word = top.word.clone()
                     last_count = top.count
@@ -740,7 +740,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             final_best = .None
             margin_rejected = true
         } else if runner is .Some(_) && final_score.total - runner_score < final_score.rival_margin {
-            match final_best {
+            match final_best.clone() {
                 .Some(top) => {
                     last_word = top.word.clone()
                     last_count = top.count
@@ -768,9 +768,9 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         last_reason
     }
     if log_on {
-        let top_word = match final_best {
+        let top_word = match final_best.clone() {
             .Some(top) => top.word.clone(),
-            .None => match best {
+            .None => match best.clone() {
                 .Some(top) => top.word.clone(),
                 .None => "",
             },

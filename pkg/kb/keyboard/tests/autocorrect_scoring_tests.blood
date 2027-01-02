@@ -109,7 +109,6 @@ test "unified score math favors frequent likely candidates and keeps no-error te
     }
     assert unified_accept_threshold(known_typed, known_cand, .MissedTap) > oov_threshold
     assert unified_rival_margin(known_typed, .MissedTap) > margin
-    assert unified_candidate_guard(known_typed, known_cand) == .Acceptable
 }
 
 test "unified context prep activates Q6 terms only with model flag and context" {
@@ -172,6 +171,29 @@ test "unified mode corrects fixture typos keeps protected words and logs scoring
         kb.keyboard.set_incognito(mut k, true)
         k.autocorrect_scoring = .Unified
         kb.keyboard.enable_log(mut k, .Debug, 4096)
+        let guard_typed = TypedWord {
+            lc: "веером"
+            len: 6
+            known: true
+            count: 77
+            rank_score: 0.2
+            log_freq: 0.35
+            user: false
+        }
+        let guard_cand = CandidateWord {
+            word: "вечером"
+            lc: "вечером"
+            len: 6
+            cost: 6
+            count: 78000
+            rank_score: 0.9
+            log_freq: 0.9
+            user: false
+            elongation: false
+            neighbor: false
+            split: false
+        }
+        assert unified_candidate_guard(k, guard_typed, guard_cand) == .Acceptable
 
         k.editor.set_text("веером")
         let did = kb.keyboard.commit_current_word(mut k)
