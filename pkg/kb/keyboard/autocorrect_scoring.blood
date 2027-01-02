@@ -718,16 +718,16 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
             }
             continue
         }
-        let fb = feedback_lookup(k, typed_lc.clone(), cand.lc.clone())
+        let fb = feedback_lookup(k, typed_lc, cand.lc.clone())
         if fb.suppressed {
             last_reason = .FeedbackSuppressed
             if log_on {
                 if mut_trace_emitted < 16u64 {
-                    log_candidate_trace(mut k, source.clone(), raw_word.clone(), "policy", keep_reason_name(.FeedbackSuppressed), fb.adjustment)
+                    log_candidate_trace(mut k, source, raw_word.clone(), "policy", keep_reason_name(.FeedbackSuppressed), fb.adjustment)
                     mut_trace_emitted += 1
                 }
                 if mut_fb_logged < 8u64 {
-                    log_feedback_read(mut k, source.clone(), typed_lc.clone(), cand.lc.clone(), fb)
+                    log_feedback_read(mut k, source, typed_lc, cand.lc.clone(), fb)
                     mut_fb_logged += 1
                 }
                 last_word = raw_word.clone()
@@ -739,12 +739,12 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         let sc = unified_score_candidate(k, ctx, typed, cand.clone())
         if log_on {
             if fb.matched && mut_fb_logged < 8u64 {
-                log_feedback_read(mut k, source.clone(), typed_lc.clone(), cand.lc.clone(), fb)
+                log_feedback_read(mut k, source, typed_lc, cand.lc.clone(), fb)
                 mut_fb_logged += 1
             }
             unified_log_candidate(mut k, ctx, typed, cand.clone(), sc.clone(), false, "candidate")
             if mut_trace_emitted < 16u64 {
-                log_candidate_trace(mut k, source.clone(), raw_word.clone(), "accepted", "accepted", sc.total)
+                log_candidate_trace(mut k, source, raw_word.clone(), "accepted", "accepted", sc.total)
                 mut_trace_emitted += 1
             }
         }

@@ -451,6 +451,7 @@ test "correction feedback logs metrics and stays release silent when debug is of
 test "end-to-end feedback accept and revert suppression work in legacy and unified modes" {
     provide { std.sys.Host } {
         let modes: Vec<AutocorrectScoringMode> = [.Legacy, .Unified]
+        assert modes.len() == 2
         let mi: u64 = 0
         while mi < modes.len() {
             let mode = modes[mi]
@@ -508,6 +509,7 @@ test "end-to-end feedback accept and revert suppression work in legacy and unifi
 
             mi += 1
         }
+        assert mi == 2
     }
 }
 

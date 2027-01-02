@@ -278,7 +278,7 @@ fn feedback_replay_bounds(mut k: kb.keyboard.Keyboard, c: FeedbackReplayCase, mo
     feedback_replay_reset(mut k, c.lang.clone(), mode, true)
     let p: u64 = 0
     while p < 80 {
-        let _ = kb.keyboard.record_correction_feedback_positive(mut k, c.typed.clone(), c.candidate.clone(), "bounds")
+        let _ = kb.keyboard.record_correction_feedback_positive(mut k, c.typed, c.candidate, "bounds")
         p += 1
     }
     let capped = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
@@ -292,7 +292,7 @@ fn feedback_replay_bounds(mut k: kb.keyboard.Keyboard, c: FeedbackReplayCase, mo
     kb.keyboard.clear_correction_feedback(mut k)
     let q: u64 = 0
     while q < 4 {
-        let _ = kb.keyboard.record_correction_feedback_positive(mut k, c.typed.clone(), c.candidate.clone(), "decay")
+        let _ = kb.keyboard.record_correction_feedback_positive(mut k, c.typed, c.candidate, "decay")
         q += 1
     }
     let base = kb.keyboard.feedback_lookup(k, c.typed.clone(), c.candidate.clone())
@@ -378,7 +378,7 @@ pub fn evaluate_feedback_replay(mut k: kb.keyboard.Keyboard, cases: Vec<Feedback
     let i: u64 = 0
     while i < cases.len() {
         let c = cases[i].clone()
-        let ok = feedback_replay_case_ok(mut k, c.clone(), mode)
+        let ok = feedback_replay_case_ok(mut k, c, mode)
         mut_metrics.cases += 1
         if ok {
             mut_metrics.passed += 1

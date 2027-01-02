@@ -84,7 +84,7 @@ fn eval_feedback_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
                 return 1
             }
         }
-        let metrics = kb.eval.evaluate_feedback_replay(mut k, cases.clone(), mode)
+        let metrics = kb.eval.evaluate_feedback_replay(mut k, cases, mode)
         let mode_name = kb.keyboard.autocorrect_scoring_name(mode)
         out(kb.eval.feedback_replay_line(mode_name, metrics))?
         if metrics.passed != metrics.cases {
