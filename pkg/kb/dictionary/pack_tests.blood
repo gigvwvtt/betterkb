@@ -1014,11 +1014,11 @@ test "seeded bkd2 id columns and six bit codes roundtrip and mutations stay safe
 test "seeded bkd2 packs roundtrip and reject corrupted truncated and resealed mutations" (seed: u64, mut t: std.Tape) {
     let rows = 140u64 + t.pick(40u64)
     let text = pack_generated_text(rows, (seed % 100_000u64) + t.pick(97u64))
-    let ref_d = load_text(.Ru, text.clone())
-    let b1 = generate_pack_bytes(.Ru, text.clone())?
-    let b2_u8 = generate_pack_bytes_format(.Ru, text.clone(), PACK_FORMAT_BKD2, false)?
-    let b2 = generate_pack_bytes_v2(.Ru, text.clone())?
-    let b2_again = generate_pack_bytes_v2(.Ru, text.clone())?
+    let ref_d = load_text(.Ru, text)
+    let b1 = generate_pack_bytes(.Ru, text)?
+    let b2_u8 = generate_pack_bytes_format(.Ru, text, PACK_FORMAT_BKD2, false)?
+    let b2 = generate_pack_bytes_v2(.Ru, text)?
+    let b2_again = generate_pack_bytes_v2(.Ru, text)?
     assert std.bytes.eq(b2.view_of(), b2_again.view_of())
     let flags_u8 = std.bytes.load_u16_le(b2_u8.view_of(), PACK_HDR_FLAGS)
     assert (flags_u8 & PACK_FLAG_IDS_DELTA) != 0u16
@@ -1026,9 +1026,9 @@ test "seeded bkd2 packs roundtrip and reject corrupted truncated and resealed mu
     let flags6 = std.bytes.load_u16_le(b2.view_of(), PACK_HDR_FLAGS)
     assert (flags6 & PACK_FLAG_IDS_DELTA) != 0u16
     assert (flags6 & PACK_FLAG_CODES_6BIT) != 0u16
-    pack_assert_checked_roundtrip(b1.clone(), ref_d, 1u64, "u32", "u8")
-    pack_assert_checked_roundtrip(b2_u8.clone(), ref_d, 2u64, "delta128", "u8")
-    pack_assert_checked_roundtrip(b2.clone(), ref_d, 2u64, "delta128", "u6")
+    pack_assert_checked_roundtrip(b1, ref_d, 1u64, "u32", "u8")
+    pack_assert_checked_roundtrip(b2_u8, ref_d, 2u64, "delta128", "u8")
+    pack_assert_checked_roundtrip(b2, ref_d, 2u64, "delta128", "u6")
 
     let hdr_len = std.bytes.load_u32_le(b2.view_of(), PACK_HDR_HEADER_LEN).to_u64()
     let hp: u64 = 0
@@ -1080,7 +1080,7 @@ test "seeded bkd2 packs roundtrip and reject corrupted truncated and resealed mu
     let ip: u64 = 0
     while ip < 8u64 {
         let sec = id_sections[t.pick(4u64)]
-        let bounds = pack_section_bounds(b2.clone(), sec)
+        let bounds = pack_section_bounds(b2, sec)
         let blocks = std.bytes.load_u32_le(b2.view_of(), bounds.0 + 4u64).to_u64()
         let entry = t.pick(blocks + 1u64)
         let at = bounds.0 + PACK_ID_COL_HEADER + entry * 4u64 + t.pick(4u64)
@@ -1096,7 +1096,7 @@ test "seeded bkd2 packs roundtrip and reject corrupted truncated and resealed mu
     let reserved_sealed = pack_reseal_bytes(reserved_mut)
     let reserved_out = load_pack_bytes_checked(move reserved_sealed, .Ru)
     assert reserved_out.status == "unsupported_language" && reserved_out.dict is .None
-    let code_bounds = pack_section_bounds(b2.clone(), PK_CODES)
+    let code_bounds = pack_section_bounds(b2, PK_CODES)
     let code_mut = pack_flipped_copy(b2.view_of(), code_bounds.0 + 3u64, t.pick(8u64))
     let code_sealed = pack_reseal_bytes(code_mut)
     let code_out = load_pack_bytes_checked(move code_sealed, .Ru)

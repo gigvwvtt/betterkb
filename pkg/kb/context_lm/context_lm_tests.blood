@@ -1176,7 +1176,7 @@ test "seeded bkml v1 v2 v3 roundtrip determinism and mutations reject" (seed: u6
             let in_path = "/prop-in-${version}.txt"
             let a_path = "/prop-a-${version}.bin"
             let b_path = "/prop-b-${version}.bin"
-            std.sys.write_text(in_path, corpus.clone())?
+            std.sys.write_text(in_path, corpus)?
             let cfg = test_config("en")
             cfg.format_version = version
             cfg.vocab_size = 12u64
@@ -1189,7 +1189,7 @@ test "seeded bkml v1 v2 v3 roundtrip determinism and mutations reject" (seed: u6
             assert std.bytes.eq(bytes.view_of(), bytes_b.view_of())
             let raw: [u8] = bytes.view_of()
             assert std.bytes.load_u16_le(raw, 4u64) == version.to_u16()
-            let model = match decode_bytes(bytes.clone()) {
+            let model = match decode_bytes(bytes) {
                 .Some(m) => m,
                 .None => {
                     assert false
@@ -1212,7 +1212,7 @@ test "seeded bkml v1 v2 v3 roundtrip determinism and mutations reject" (seed: u6
                 let at = header_bit / 8u64
                 let bit = header_bit % 8u64
                 let mutated = prop_flipped_copy(bytes.view_of(), at, bit)
-                assert decode_bytes(mutated.clone()) is .None
+                assert decode_bytes(mutated) is .None
                 let bad = load_bytes_checked(mutated, "en")
                 assert bad.model is .None && bad.status != .Loaded
                 header_bit += 1u64
@@ -1223,7 +1223,7 @@ test "seeded bkml v1 v2 v3 roundtrip determinism and mutations reject" (seed: u6
                 let at = t.pick(bytes.len())
                 let bit = t.pick(8u64)
                 let mutated = prop_flipped_copy(bytes.view_of(), at, bit)
-                assert decode_bytes(mutated.clone()) is .None
+                assert decode_bytes(mutated) is .None
                 let bad = load_bytes_checked(mutated, "en")
                 assert bad.model is .None && bad.status != .Loaded
                 probes += 1u64
@@ -1233,7 +1233,7 @@ test "seeded bkml v1 v2 v3 roundtrip determinism and mutations reject" (seed: u6
             for cut in cuts {
                 if cut < bytes.len() {
                     let short = bytes.slice(0u64, cut)
-                    assert decode_bytes(short.clone()) is .None
+                    assert decode_bytes(short) is .None
                     let bad = load_bytes_checked(short, "en")
                     assert bad.model is .None && bad.status != .Loaded
                 }
@@ -1242,7 +1242,7 @@ test "seeded bkml v1 v2 v3 roundtrip determinism and mutations reject" (seed: u6
             while cut_probe < 8u64 {
                 let cut = t.pick(bytes.len())
                 let short = bytes.slice(0u64, cut)
-                assert decode_bytes(short.clone()) is .None
+                assert decode_bytes(short) is .None
                 let bad = load_bytes_checked(short, "en")
                 assert bad.model is .None && bad.status != .Loaded
                 cut_probe += 1u64
@@ -1254,7 +1254,7 @@ test "seeded bkml v1 v2 v3 roundtrip determinism and mutations reject" (seed: u6
                 let bit = t.pick(8u64)
                 let mutated = prop_flipped_copy(bytes.view_of(), at, bit)
                 let sealed = resign_bytes(mutated)
-                match decode_bytes(sealed.clone()) {
+                match decode_bytes(sealed) {
                     .Some(m) => {
                         let again = if version == 1u64 {
                             encode_bytes(m)
@@ -1263,7 +1263,7 @@ test "seeded bkml v1 v2 v3 roundtrip determinism and mutations reject" (seed: u6
                         } else {
                             encode_bytes_v3(m)
                         }
-                        let decoded_again = match decode_bytes(again.clone()) {
+                        let decoded_again = match decode_bytes(again) {
                             .Some(m2) => m2,
                             .None => {
                                 assert false
