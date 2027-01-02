@@ -25,6 +25,8 @@ fn cand_cost_probe(word: str, cost: u64) -> CandidateWord {
         log_freq: 0.8
         user: false
         elongation: false
+        neighbor: false
+        split: false
     }
 }
 

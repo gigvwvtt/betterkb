@@ -8,10 +8,17 @@ namespace kb.keyboard
 
 pub const AUTOCORRECT_RANK_FLOOR: f64 = 0.75
 pub const AUTOCORRECT_LOG_FREQ_FLOOR: f64 = 0.30
+pub const AUTOCORRECT_NEIGHBOR_RANK_FLOOR: f64 = 0.58
+pub const AUTOCORRECT_NEIGHBOR_LOG_FREQ_FLOOR: f64 = 0.25
+pub const AUTOCORRECT_NEIGHBOR_EVIDENCE_BOOST: f64 = 0.06
 pub const AUTOCORRECT_RARE_RATIO: u64 = 25
 pub const AUTOCORRECT_COMMON_LOG_FREQ: f64 = 0.42
 pub const AUTOCORRECT_ELONGATION_EDIT_COST: u64 = 4
 pub const AUTOCORRECT_COMMON_SPLIT_RANK: f64 = 0.96
+pub const AUTOCORRECT_SPLIT_CLEAN_RANK_FLOOR: f64 = 0.995
+pub const AUTOCORRECT_SPLIT_CLEAN_LOG_FREQ_FLOOR: f64 = 0.85
+pub const AUTOCORRECT_SPLIT_BOUNDARY_RANK_FLOOR: f64 = 0.96
+pub const AUTOCORRECT_SPLIT_BOUNDARY_LOG_FREQ_FLOOR: f64 = 0.75
 pub const AUTOCORRECT_MAX_AVG_EDIT_COST: f64 = 8.5
 pub const AUTOCORRECT_LENGTH_MISMATCH_COST: u64 = 2
 // Short known words (ну, я, и, ...) are valid vocabulary even when their
@@ -115,6 +122,8 @@ pub struct CandidateWord {
     pub log_freq: f64
     pub user: bool
     pub elongation: bool
+    pub neighbor: bool
+    pub split: bool
 }
 
 pub struct Decision {
@@ -323,6 +332,13 @@ pub fn candidate_evidence(cand: CandidateWord) -> f64 {
     }
 }
 
+fn neighbor_candidate_eligible(cand: CandidateWord, typed: TypedWord) -> bool {
+    cand.neighbor && !cand.split
+        && typed.len == cand.len
+        && kb.text.char_count(cand.lc) == typed.len
+        && plain_edits(typed.lc, cand.lc) == 1
+}
+
 struct CandidateScoreParts {
     pub spatial_cost: f64
     pub class_cost: f64
@@ -343,7 +359,11 @@ fn candidate_score_parts(cand: CandidateWord, typed: TypedWord) -> CandidateScor
         cand.lc,
         cand.count,
     );
-    let evidence = candidate_evidence(cand);
+    let mut_evidence = candidate_evidence(cand);
+    if neighbor_candidate_eligible(cand, typed) {
+        mut_evidence += AUTOCORRECT_NEIGHBOR_EVIDENCE_BOOST
+    }
+    let evidence = mut_evidence;
     CandidateScoreParts {
         spatial_cost: spatial_cost
         class_cost: class_cost
@@ -381,14 +401,37 @@ fn candidate_base_decision(cfg: CalibrationConfig, cand: CandidateWord, typed: T
         return Decision { reason: .CostLimit, confidence: 0.0 }
     }
     if !cand.user {
-        if cand.count == 0 || cand.rank_score < AUTOCORRECT_RANK_FLOOR {
+        let neighbor = neighbor_candidate_eligible(cand, typed)
+        let rank_floor = if neighbor {
+            AUTOCORRECT_NEIGHBOR_RANK_FLOOR
+        } else if cand.split {
+            if cand.cost == AUTOCORRECT_COST_SPLIT_BOUNDARY {
+                AUTOCORRECT_SPLIT_BOUNDARY_RANK_FLOOR
+            } else {
+                AUTOCORRECT_SPLIT_CLEAN_RANK_FLOOR
+            }
+        } else {
+            AUTOCORRECT_RANK_FLOOR
+        }
+        let freq_floor = if neighbor {
+            AUTOCORRECT_NEIGHBOR_LOG_FREQ_FLOOR
+        } else if cand.split {
+            if cand.cost == AUTOCORRECT_COST_SPLIT_BOUNDARY {
+                AUTOCORRECT_SPLIT_BOUNDARY_LOG_FREQ_FLOOR
+            } else {
+                AUTOCORRECT_SPLIT_CLEAN_LOG_FREQ_FLOOR
+            }
+        } else {
+            AUTOCORRECT_LOG_FREQ_FLOOR
+        }
+        if cand.count == 0 || cand.rank_score < rank_floor {
             return Decision { reason: .CandidateRank, confidence: 0.0 }
         }
-        if cand.log_freq < AUTOCORRECT_LOG_FREQ_FLOOR {
+        if cand.log_freq < freq_floor {
             return Decision { reason: .CandidateFrequency, confidence: 0.0 }
         }
     }
-    if !cand.elongation {
+    if !cand.elongation && !cand.split {
         let edits = plain_edits(typed.lc, cand.lc)
         if edits >= 2 && cand.cost.to_f64() > edits.to_f64() * AUTOCORRECT_MAX_AVG_EDIT_COST {
             return Decision { reason: .DistantEdits, confidence: 0.0 }

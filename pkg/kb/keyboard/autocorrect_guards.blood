@@ -69,10 +69,52 @@ pub fn candidate_guard(ctx: CandidateGuardContext, typed_lc: str, cand_lc: str, 
     if ctx.completion_count > 0 && !cand_lc.starts_with(typed_lc) && cand_count <= ctx.completion_count {
         return .PrefixProtected
     }
-    if ctx.has_strong_split && !cand_lc.contains("-") {
+    if ctx.has_strong_split && !cand_lc.contains("-") && !cand_lc.contains(" ") {
         return .MultiWordProtected
     }
     .Acceptable
+}
+
+fn split_part_strong(d: kb.dictionary.Dict, word_lc: str, rank_floor: f64, log_floor: f64) -> bool {
+    match d.lookup(word_lc) {
+        .Some(id) => d.entry_rank_score(id) >= rank_floor && d.entry_log_freq(id) >= log_floor,
+        .None => false,
+    }
+}
+
+fn strong_ru_common_split(k: Keyboard, typed_lc: str, cand_lc: str) -> bool {
+    if k.lang != .Ru {
+        return false
+    }
+    let parts = kb.text.split_ws(cand_lc)
+    if parts.len() != 2 {
+        return false
+    }
+    let first = kb.text.lower(parts[0].clone())
+    let second = kb.text.lower(parts[1].clone())
+    if kb.text.char_count(first) < 2 || kb.text.char_count(second) < 2 {
+        return false
+    }
+    if ru_is_preposition(second.clone()) || ru_is_prefix(second.clone()) {
+        return false
+    }
+    let boundary = split_candidate_boundary_edit(typed_lc, cand_lc)
+    let clean = split_candidate_clean(typed_lc, cand_lc)
+    if !clean && !boundary {
+        return false
+    }
+    let rank_floor = if boundary {
+        AUTOCORRECT_SPLIT_BOUNDARY_RANK_FLOOR
+    } else {
+        AUTOCORRECT_SPLIT_CLEAN_RANK_FLOOR
+    }
+    let log_floor = if boundary {
+        AUTOCORRECT_SPLIT_BOUNDARY_LOG_FREQ_FLOOR
+    } else {
+        AUTOCORRECT_SPLIT_CLEAN_LOG_FREQ_FLOOR
+    }
+    split_part_strong(k.ru_dict, first, rank_floor, log_floor)
+        && split_part_strong(k.ru_dict, second, rank_floor, log_floor)
 }
 
 fn phrase_next_word_check(k: Keyboard, context_before: str, cand_lc: str) -> (bool, bool) {
@@ -112,17 +154,19 @@ pub fn phrase_candidate_guard(k: Keyboard, typed_lc: str, cand_lc: str, context_
     if !is_multiword(cand_lc) {
         return .Acceptable
     }
+    let strong_split = strong_ru_common_split(k, typed_lc, cand_lc)
     let check = phrase_next_word_check(k, context_before, cand_lc)
     let input = PhraseGuardInput {
         typed_lc: typed_lc.clone()
         cand_lc: cand_lc.clone()
         language_weight: 1.0
-        next_word_required: check.0
-        next_word_ok: check.1
+        next_word_required: if strong_split { false } else { check.0 }
+        next_word_ok: if strong_split { true } else { check.1 }
         lang: k.lang
     }
     match phrase_guard(input) {
-        .Acceptable => .Acceptable
+        .Acceptable => .Acceptable,
+        .RussianSplit => if strong_split { .Acceptable } else { .PhraseGuarded },
         _ => .PhraseGuarded,
     }
 }

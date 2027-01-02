@@ -109,6 +109,9 @@ test "autocorrect preset deltas and calibration bounds are frozen" {
 test "autocorrect hard guard thresholds are frozen" {
     assert AUTOCORRECT_RANK_FLOOR == 0.75
     assert AUTOCORRECT_LOG_FREQ_FLOOR == 0.30
+    assert AUTOCORRECT_NEIGHBOR_RANK_FLOOR == 0.58
+    assert AUTOCORRECT_NEIGHBOR_LOG_FREQ_FLOOR == 0.25
+    assert AUTOCORRECT_NEIGHBOR_EVIDENCE_BOOST == 0.06
     assert AUTOCORRECT_RARE_RATIO == 25
     assert AUTOCORRECT_COMMON_LOG_FREQ == 0.42
     assert AUTOCORRECT_EDIT_MODEL_WEIGHT == 0.25
@@ -117,6 +120,13 @@ test "autocorrect hard guard thresholds are frozen" {
     assert AUTOCORRECT_PROPER_LIKE_MIN_LEN == 4
     assert AUTOCORRECT_PROPER_LIKE_MAX_LEN == 5
     assert AUTOCORRECT_SHORT_LENGTH_EDIT_MAX_LEN == 5
+    assert AUTOCORRECT_SPLIT_CLEAN_RANK_FLOOR == 0.995
+    assert AUTOCORRECT_SPLIT_CLEAN_LOG_FREQ_FLOOR == 0.85
+    assert AUTOCORRECT_SPLIT_BOUNDARY_RANK_FLOOR == 0.96
+    assert AUTOCORRECT_SPLIT_BOUNDARY_LOG_FREQ_FLOOR == 0.75
+    assert AUTOCORRECT_SPLIT_MAX_CANDIDATES == 8
+    assert AUTOCORRECT_COST_SPLIT_CLEAN == 14
+    assert AUTOCORRECT_COST_SPLIT_BOUNDARY == 20
     assert SPATIAL_GATE_MAX_AVG_DIST2 == 0.35
     assert SPATIAL_NORMAL_COST == 10
     assert SPATIAL_ADJACENT_COST == 6

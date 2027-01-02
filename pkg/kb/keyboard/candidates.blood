@@ -248,24 +248,41 @@ fn corrected_candidates(k: Keyboard, word: str, move raw: Vec<str>) -> Vec<str> 
     kb.row_logic.with_emoji(corrected.words.view_of(), 0, mut_emoji).entries
 }
 
-fn add_split_candidates(k: Keyboard, lc: str, ctx_before: str, mut list: Vec<str>) {
-    if k.lang != .Ru || kb.text.char_count(lc) < 5 {
+fn add_split_candidates(k: Keyboard, lc: str, ctx_before: str, limit: u64, mut list: Vec<str>) {
+    if k.lang != .Ru || limit == 0 || kb.text.char_count(lc) < 5 {
         return
     }
-    let ln = kb.text.char_count(lc)
-    let pos: u64 = 2
-    while pos <= ln - 2 {
-        let a = kb.text.char_slice(lc, 0, pos)
-        let b = kb.text.char_slice(lc, pos, ln)
-        if k.ru_dict.is_common(a) && k.ru_dict.is_common(b) {
-            let joined = "${a} ${b}"
-            if source_word_allowed(k, a) && source_word_allowed(k, b)
-                    && source_word_allowed(k, joined)
-                    && kb.row_logic.split_fits(joined, ctx_before, k.ru_dict, k.ru_next) {
-                push_unique(mut list, joined)
+    let words: Vec<str> = []
+    for c in autocorrect_split_words(k, lc) {
+        if source_word_allowed(k, c.first) && source_word_allowed(k, c.second)
+                && source_word_allowed(k, c.word)
+                && kb.row_logic.split_fits(c.word, ctx_before, k.ru_dict, k.ru_next) {
+            push_unique(mut words, c.word)
+        }
+    }
+    if words.is_empty() {
+        return
+    }
+    let added: u64 = 0
+    for w in words {
+        let exists = false
+        for x in list {
+            if x == w {
+                exists = true
             }
         }
-        pos += 1
+        if exists {
+            continue
+        }
+        if list.len() >= limit {
+            if added == 0 {
+                list.truncate(limit - 1)
+            } else {
+                break
+            }
+        }
+        push_unique(mut list, w)
+        added += 1
     }
 }
 
@@ -287,12 +304,9 @@ fn rerank_candidates(k: Keyboard, lc: str, ctx_before: str, limit: u64, fuzzy_wo
     } else {
         list
     }
-    // Missing-space suggestions ("приветмир" -> "привет мир"). A suggestion
-    // appended past the row limit is dropped unless blocking later removes an
-    // earlier candidate, so skip the work when the row is already full.
-    if out.len() < limit || !k.blocked.set.is_empty() {
-        add_split_candidates(k, lc, ctx_before, mut out)
-    }
+    // Missing-space suggestions ("приветмир" -> "привет мир"). Reserve one
+    // visible row slot when the normal row is already full.
+    add_split_candidates(k, lc, ctx_before, limit, mut out)
     if exact_count == 0 || fuzzy_words.is_empty() {
         return out
     }
@@ -435,6 +449,14 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
     if filtered.len() > limit {
         filtered = filtered[0..limit].to_vec()
     }
+    let split_count: u64 = 0
+    let si: u64 = 0
+    while si < filtered.len() {
+        if filtered[si].contains(" ") {
+            split_count += 1
+        }
+        si += 1
+    }
     k.candidates = filtered
     k.candidate_kind = .Predictions
     k.candidates_expanded = expanded
@@ -452,12 +474,16 @@ fn refresh_candidates_limited(mut k: Keyboard, limit: u64, expanded: bool) {
             kb.logging.uint("rerank", rerank_count),
             kb.logging.uint("limit", limit),
             kb.logging.uint("count", k.candidates.len()),
+            kb.logging.uint("split", split_count),
             kb.logging.flag("expanded", expanded),
             kb.logging.text("lang", k.lang.code()),
             kb.logging.text("cands", join_words(k.candidates.view_of())),
             kb.logging.text("perf", k.perf),
         ]
         let _ = kb.logging.Log.emit(mut k.log, .Debug, "candidates", "refresh", fields);
+        if split_count > 0 {
+            kb.logging.Metrics.increment(mut k.log.metrics, "candidates.split_shown")
+        }
     }
 }
 

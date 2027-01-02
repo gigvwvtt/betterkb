@@ -74,6 +74,8 @@ test "known weak protection follows the feature switch" {
         log_freq: 0.8
         user: false
         elongation: false
+        neighbor: false
+        split: false
     }
     let cfg = default_calibration_config()
     let on = evaluate_known_candidate_with_features(typed, cand, .En, cfg, default_autocorrect_features())
