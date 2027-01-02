@@ -589,8 +589,10 @@ committed public packs are rebuilt from the checked-in frequency text by the
 manual `Dictionary pack data` workflow. The format and validation rules are
 documented in `docs/dictionary-pack-format.md`. BKD2 keeps the same metadata
 and words but stores the four CSR id columns as 128-id delta/bit-packed
-blocks and `CODES` as 6-bit values when the alphabet has at most 63 letters;
-BKD1 remains readable and byte-for-byte compatible with older packs.
+blocks; the committed public packs keep raw `u8` `CODES` for fast short-word
+swipe scans, while 6-bit codes remain available through explicit generator
+flags when the alphabet has at most 63 letters. BKD1 remains readable and
+byte-for-byte compatible with older packs.
 
 - Base metadata (8 bytes per entry when load order is id, otherwise 12),
   raw UTF-8 words with `u32` offsets, codes, masks, hash slots and all

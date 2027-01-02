@@ -8,23 +8,28 @@ no text parsing or grid building.
 
 BKD1 (version 1) stores raw `u32` CSR id columns and `u8` codes. BKD2
 (version 2) keeps the same header, directory and entry semantics but stores the
-four CSR id columns as delta/bit-packed 128-id blocks and stores `CODES` as
-6-bit codes when the alphabet has at most 63 letters. Both versions load through
-the same reader; BKD1 remains supported on disk.
+four CSR id columns as delta/bit-packed 128-id blocks and can store `CODES` as
+6-bit values when the alphabet has at most 63 letters. The committed public
+packs keep raw `u8` `CODES` (flag bit 4 clear) because short-word swipe scans
+are faster without per-candidate 6-bit decoding; public pack size remains
+smaller than BKD1 thanks to the compressed id columns. Both versions load
+through the same reader; BKD1 remains supported on disk.
 
 ## Files and commands
 
 - `betterkb gen-dict-pack --lang ru|en --in FREQUENCY.txt --out PACK.bkdict
   [--format bkd2|bkd1] [--codes auto|6bit|u8]` builds and writes one pack from
-  a frequency text file. The default is BKD2 with `--codes auto`: 6-bit codes
-  are used when the alphabet has at most 63 letters, otherwise the writer falls
-  back to raw 8-bit codes. `--codes u8` forces raw 8-bit codes; `--format bkd1`
-  writes the BKD1 layout. The generator prints `format=`, `ids_encoding=` and
-  `codes_encoding=` in its summary.
+  a frequency text file. The default is BKD2 with `--codes u8`, which keeps
+  raw 8-bit codes for the public packs and swipe performance. `--codes auto` or
+  `--codes 6bit` opts into 6-bit codes when the alphabet has at most 63 letters
+  (otherwise raw 8-bit codes are used); `--format bkd1` writes the BKD1 layout.
+  The generator prints `format=`, `ids_encoding=` and `codes_encoding=` in its
+  summary.
 - `pkg/kb/public_pack/generate.blood` (`betterkb gen-public-pack`) writes
   `data/public/ru_frequency.bkdict` and `data/public/en_frequency.bkdict`
-  with `generate_pack_bytes_v2` alongside the frequency text files and records
-  them in `data/public/manifest.json`.
+  with `generate_pack_bytes_format(..., PACK_FORMAT_BKD2, false)`, i.e. BKD2
+  raw `u8` codes, alongside the frequency text files and records them in
+  `data/public/manifest.json`.
 - The committed public packs are rebuilt from the checked-in
   `*_frequency.txt` files by the manual `Dictionary pack data`
   (`.github/workflows/dict-pack.yml`) workflow, which uploads the two packs as
@@ -37,10 +42,10 @@ the same reader; BKD1 remains supported on disk.
   unsupported or for another alphabet/language. Android `loading.blood`
   requests the pack explicitly and logs the result.
 - `kb.dictionary.generate_pack_bytes` remains the BKD1 encoder for
-  compatibility tests and older callers. `generate_pack_bytes_v2` is the
-  current BKD2 encoder with automatic 6-bit codes, and
+  compatibility tests and older callers. `generate_pack_bytes_v2` is a BKD2
+  convenience encoder with automatic 6-bit codes when eligible, and
   `generate_pack_bytes_format(lang, text, format, prefer_6bit)` exposes the
-  format and code-width choice.
+  format and code-width choice used by the CLI and public generator.
 
 The public packs are staged on Android in `dict_ru`/`dict_en` groups next to the
 text files.
@@ -158,8 +163,9 @@ the text loader.
 
 Both metadata layouts and both eligible-id layouts are supported. Public RU
 uses compact 8-byte `META` with a prefix eligible range (BKD1 flags `7`, BKD2
-flags `15` or `31` depending on code width); public EN uses 12-byte `META` with
-a prefix eligible range (BKD1 flags `5`, BKD2 flags `13` or `29`). A pack with
+flags `15` for the committed `u8` public pack or `31` with 6-bit codes);
+public EN uses 12-byte `META` with a prefix eligible range (BKD1 flags `5`,
+BKD2 flags `13` for the committed `u8` pack or `29` with 6-bit codes). A pack with
 skipped input lines, zero-weight rows in the middle, or a non-prefix eligible
 set stores the 12-byte records and/or the explicit `ELIGIBLE` section and sets
 the corresponding flag bits clear. Base zero-weight rows stay in the pack and
@@ -171,9 +177,10 @@ are marked rare (`weight == 0`) rather than dropped.
   codes, hash slots and CSR buckets come from the pack and are read through
   bounds-checked direct views. `entry_bytes` and `entry_text` return the
   pack-buffer slice directly without decoding. BKD2 decodes one 128-id block at
-  a time in hot prefix, fuzzy, spatial and swipe scans, and decodes 6-bit codes
-  only when the direct raw-byte path is not available. Random access through
-  the compressed id columns decodes the block prefix.
+  a time in hot prefix, fuzzy, spatial and swipe scans; when flag bit 4 is set
+  it decodes 6-bit codes on demand, while public packs with raw `u8` codes use
+  the direct byte path. Random access through the compressed id columns decodes
+  the block prefix.
 - User words, frequency overrides and spelling updates append to the existing
   heap overlay; base pack entries stay immutable. The base eligible entries come
   from the pack header/section, while `Dict.eligible_order` stores only user

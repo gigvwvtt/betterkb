@@ -36,7 +36,7 @@
   "generator": {
     "path": "pkg/kb/public_pack/generate.blood",
     "version": "1.0.0",
-    "sha256": "e4fb4658341a79985e128b9a97b579fbe5443c7221db59c93905be98b174a4b7",
+    "sha256": "eba53a012a05d5cf822f527831fdaf712f1b30ae1a91fa0e5a00638d3e0e3455",
     "language": "blood"
   },
   "sources": [
@@ -226,9 +226,9 @@
     },
     {
       "path": "data/public/en_frequency.bkdict",
-      "sha256": "95b681fbc8fca7998ee63105733fe3e2f5b3947aa0d0e1a69c7406b12ca307b5",
-      "bytes": 7362232,
-      "format": "BKD2 immutable dictionary pack encoded from en_frequency.txt; deterministic little-endian layout with header and payload CRC-32C, delta/bit-packed CSR id columns and 6-bit codes when alphabet <= 63",
+      "sha256": "4bf75b775a9cc66d26965d477f367139eb7a05061ba8ebbbbd770e6063a83e17",
+      "bytes": 7631728,
+      "format": "BKD2 immutable dictionary pack encoded from en_frequency.txt; deterministic little-endian layout with header and payload CRC-32C, delta/bit-packed CSR id columns and raw u8 codes",
       "license": "Apache-2.0",
       "license_text": "data/licenses/public/Apache-2.0.txt",
       "source_ids": [
@@ -319,9 +319,9 @@
     },
     {
       "path": "data/public/ru_frequency.bkdict",
-      "sha256": "040372fa500879bac80c71cdc1223a06a23b814579ef606cbbb235d8eed444d6",
-      "bytes": 13023925,
-      "format": "BKD2 immutable dictionary pack encoded from ru_frequency.txt; deterministic little-endian layout with header and payload CRC-32C, delta/bit-packed CSR id columns and 6-bit codes when alphabet <= 63",
+      "sha256": "1c5b6b1a76ec1169f6f35e8d9daf2862e8aeb1c3d13dcc69d1c19f5d0bdd702a",
+      "bytes": 13514831,
+      "format": "BKD2 immutable dictionary pack encoded from ru_frequency.txt; deterministic little-endian layout with header and payload CRC-32C, delta/bit-packed CSR id columns and raw u8 codes",
       "license": "Apache-2.0",
       "license_text": "data/licenses/public/Apache-2.0.txt",
       "source_ids": [
@@ -378,7 +378,7 @@
     "junk_rows": 7,
     "languages": 49,
     "output_files": 13,
-    "output_bytes": 27388856,
+    "output_bytes": 28149258,
     "license_files": 5,
     "license_bytes": 26261
   },
