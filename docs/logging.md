@@ -184,6 +184,17 @@ enabled, structured events flow through `kb.logging`:
   `morphology_guard`); that guard reason stays on the decision.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
+- `src=typing ev=ngram.flush` — deferred n-gram flush boundary: `gate`
+  (`uncaptured`/`capture`/`merge`), `lang`, `items`, `merged`, `undo_edits`.
+  A repeated capture under the latest rollback receipt merges its undo timeline
+  instead of replacing it; fields stay numeric/locale only and never include
+  typed text. Emitted at debug level only.
+- `src=state ev=history.clear` — state load/import invalidates transient commit
+  receipts, redo entries and pending n-gram evidence before the imported store
+  can be hit by a stale undo capture, and drops pending n-gram evidence that
+  state-driven candidate refreshes staged from pre-import text: `gate="state_load"`,
+  `had_receipt`, `had_redo`, `had_pending`, `pending_items`, `refresh_items`.
+  Emitted at debug level only, and only when something transient was present.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
   (`short`/`medium`/`long`/`extra_long`), candidate, edit/spatial/class costs,
   evidence/confidence and floors, rival margin/floor, accepted flag,

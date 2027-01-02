@@ -452,6 +452,9 @@ pub fn distance(a: str, b: str, cap: u64) -> u64 {
     } else if lb - la > cap {
         return cap + 1
     }
+    if la <= 64u64 && lb <= 64u64 {
+        return kb.text.bit_osa_chars(a, b, la, lb)
+    }
     let ca = kb.text.to_chars(a)
     let cb = kb.text.to_chars(b)
     let cols = lb + 1

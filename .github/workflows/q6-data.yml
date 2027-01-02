@@ -709,20 +709,64 @@ jobs:
       - name: Evaluate NEWSru held-out and Tatoeba baseline
         run: |
           set -euo pipefail
-          ./build/betterkb eval q6 \
-            --lang ru \
-            --model build/q6/newsru/out/q6_ru_newsru_slice.bin \
-            --corpus build/q6/newsru/out/heldout.txt \
-            --sample-mod "$SAMPLE_MOD" \
-            --limit "$LIMIT" \
-            | tee build/q6/newsru/out/eval-newsru-model.txt
-          ./build/betterkb eval q6 \
-            --lang ru \
-            --model data/public/q6/q6_ru.bin \
-            --corpus build/q6/newsru/out/heldout.txt \
-            --sample-mod "$SAMPLE_MOD" \
-            --limit "$LIMIT" \
-            | tee build/q6/newsru/out/eval-tatoeba-baseline.txt
+          /usr/bin/time -v -o build/q6/newsru/eval-newsru-model-time.txt \
+            ./build/betterkb eval q6 \
+              --lang ru \
+              --model build/q6/newsru/out/q6_ru_newsru_slice.bin \
+              --corpus build/q6/newsru/out/heldout.txt \
+              --sample-mod "$SAMPLE_MOD" \
+              --limit "$LIMIT" \
+              | tee build/q6/newsru/out/eval-newsru-model.txt
+          /usr/bin/time -v -o build/q6/newsru/eval-tatoeba-baseline-time.txt \
+            ./build/betterkb eval q6 \
+              --lang ru \
+              --model data/public/q6/q6_ru.bin \
+              --corpus build/q6/newsru/out/heldout.txt \
+              --sample-mod "$SAMPLE_MOD" \
+              --limit "$LIMIT" \
+              | tee build/q6/newsru/out/eval-tatoeba-baseline.txt
+          summarize_eval() {
+            local variant=$1
+            local report=$2
+            local time_file=$3
+            local peak_rss_kb wall_raw wall_s metrics
+            peak_rss_kb=$(awk -F': ' '/Maximum resident set size/ { print $2; exit }' "$time_file")
+            wall_raw=$(awk -F': ' '/Elapsed .wall clock. time/ { print $2; exit }' "$time_file")
+            wall_s=$(awk -F: '{
+              if (NF == 3) printf "%.2f", $1 * 3600 + $2 * 60 + $3
+              else printf "%.2f", $1 * 60 + $2
+            }' <<< "$wall_raw")
+            metrics=$(awk '{
+              for (i = 1; i <= NF; i++) {
+                split($i, pair, "=")
+                key = pair[1]
+                value = pair[2]
+                if (key == "bytes") printf " model_bytes=%s", value
+                else if (key == "lines_evaluated") printf " lines=%s", value
+                else if (key == "tokens") printf " tokens=%s", value
+                else if (key == "in_vocab_rate") printf " in_vocab_rate=%s", value
+                else if (key == "top1_rate") printf " top1_rate=%s", value
+                else if (key == "top5_rate") printf " top5_rate=%s", value
+                else if (key == "coverage_rate") printf " coverage_rate=%s", value
+                else if (key == "mrr") printf " mrr=%s", value
+                else if (key == "ppl") printf " ppl=%s", value
+                else if (key == "nll_bits") printf " nll_bits=%s", value
+                else if (key == "load_ms") printf " load_ms=%s", value
+                else if (key == "eval_ms") printf " eval_ms=%s", value
+              }
+            }' "$report")
+            echo "ev=newsru.eval variant=${variant} wall_s=${wall_s} peak_rss_kb=${peak_rss_kb}${metrics}"
+          }
+          {
+            summarize_eval slice \
+              build/q6/newsru/out/eval-newsru-model.txt \
+              build/q6/newsru/eval-newsru-model-time.txt
+            summarize_eval tatoeba_baseline \
+              build/q6/newsru/out/eval-tatoeba-baseline.txt \
+              build/q6/newsru/eval-tatoeba-baseline-time.txt
+          } | tee build/q6/newsru/out/eval-metrics.txt
+          head -n 8 build/q6/newsru/eval-newsru-model-time.txt
+          head -n 8 build/q6/newsru/eval-tatoeba-baseline-time.txt
           {
             echo "## NEWSru slice Q6 experiment"
             echo
@@ -733,6 +777,10 @@ jobs:
             echo '```'
             cat build/q6/newsru/out/eval-newsru-model.txt
             cat build/q6/newsru/out/eval-tatoeba-baseline.txt
+            echo '```'
+            echo
+            echo '```'
+            cat build/q6/newsru/out/eval-metrics.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -748,10 +796,13 @@ jobs:
             build/q6/newsru/out/gen-wall.txt
             build/q6/newsru/out/eval-newsru-model.txt
             build/q6/newsru/out/eval-tatoeba-baseline.txt
+            build/q6/newsru/out/eval-metrics.txt
             build/q6/newsru/prep-report.txt
             build/q6/newsru/prep-time.txt
             build/q6/newsru/gen-time.txt
             build/q6/newsru/fetch-time.txt
+            build/q6/newsru/eval-newsru-model-time.txt
+            build/q6/newsru/eval-tatoeba-baseline-time.txt
             build/q6/newsru/fetch-summary.txt
             build/q6/newsru/manifest.tsv
             build/q6/newsru/sitemaps.tsv

@@ -399,12 +399,13 @@ sample per year, and fetches articles sequentially with a polite delay. The
 markers, split by article hash into train and held-out sets, and emit
 attribution and rejection TSV files.
 
-Only reports, metadata, URLs, attribution, and timing files are uploaded in the
-`q6-newsru-slice` artifact. Raw HTML, extracted sentences, and the generated
-model are not uploaded or committed. The model is trained on the train split
-only, then evaluated on the held-out split against the committed
-`data/public/q6/q6_ru.bin` baseline. Dispatch inputs `slice_years`,
-`slice_per_year`, `slice_sleep`, and `slice_holdout_mod` control the sample;
+Only reports, metadata, URLs, attribution, timing files, and
+`out/eval-metrics.txt` are uploaded in the `q6-newsru-slice` artifact. Raw HTML,
+extracted sentences, and the generated model are not uploaded or committed.
+The model is trained on the train split only, then evaluated on the held-out
+split against the committed `data/public/q6/q6_ru.bin` baseline. Dispatch
+inputs `slice_years`, `slice_per_year`, `slice_sleep`, and `slice_holdout_mod`
+control the sample;
 `experiment_sample_mod` and `experiment_limit` control evaluation. Expected
 runtime is dominated by the polite fetch delay, so scale `slice_per_year`
 within the workflow timeout.
@@ -424,6 +425,13 @@ the uploaded `q6-newsru-slice` artifact:
 | Generate | 4.31 s wall, 2,316,959-byte BKLM v3 model; vocab 47,490; 47,491 bigram rows / 118,679 entries; 170,995 trigram rows / 216,104 entries |
 | Eval slice model (held-out) | 3,142 lines / 60,908 tokens; top1 0.1310, top5 0.2341, in-vocab 0.8675, MRR 0.1756, PPL 5093.16, nll_bits 750,042.17 |
 | Eval `q6_ru.bin` baseline (same held-out) | top1 0.0699, top5 0.1487, in-vocab 0.7851, MRR 0.1043, PPL 1975.87, nll_bits 666,837.52 |
+
+The eval step wraps each `betterkb eval q6` command with `/usr/bin/time -v` and
+uploads `eval-newsru-model-time.txt`, `eval-tatoeba-baseline-time.txt`, and
+`out/eval-metrics.txt`. The metrics file contains two `ev=newsru.eval
+variant=<slice|tatoeba_baseline>` lines with `wall_s`, `peak_rss_kb`,
+`model_bytes`, `lines`, `tokens`, `in_vocab_rate`, `top1_rate`, `top5_rate`,
+`coverage_rate`, `mrr`, `ppl`, `nll_bits`, `load_ms`, and `eval_ms`.
 
 Feasibility constraint: at about 0.42 page/s, the roughly 1.17M NEWSru sitemap
 items would need about 32 days of sequential polite fetching, so ingesting the
