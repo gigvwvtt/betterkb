@@ -265,12 +265,11 @@ fn repeatable_punct_cp(c: u32) -> bool {
     c == '.' || c == '!' || c == '?' || c == ',' || c == ';' || c == ':' || c == 8230
 }
 
-/// Replacement text for a double-space gesture at the end of `tb`, or `""`
-/// when the gesture does not apply.
-/// - Requires both `autocorrect` and `double_space_period`.
-/// - After a letter/digit followed by a space it produces `. `.
-/// - With `multiple_space_punct` enabled, a trailing space after
-///   `. ! ? … , ; :` repeats that same sign (`word! ` -> `word!! `).
+/// Replacement text for a double-space gesture after `prev`, or `""` when no
+/// sign applies.
+/// - After a letter/digit it produces `. `.
+/// - With `multiple_space_punct` enabled, a trailing `. ! ? … , ; :` repeats
+///   that same sign (`word! ` -> `word!! `).
 fn double_space_suffix_replacement(k: Keyboard, prev: u32) -> str {
     if kb.text.is_letter_cp(prev) || kb.text.is_digit_cp(prev) {
         return ". "
@@ -282,6 +281,9 @@ fn double_space_suffix_replacement(k: Keyboard, prev: u32) -> str {
     ""
 }
 
+/// Replacement text for a double-space side-flick at the end of `tb`, or `""`
+/// when the gesture does not apply.
+/// - Requires both `autocorrect` and `double_space_period`.
 fn double_space_replacement(k: Keyboard, tb: str) -> str {
     if !k.settings.autocorrect || !k.settings.double_space_period {
         return ""
@@ -294,7 +296,23 @@ fn double_space_replacement(k: Keyboard, tb: str) -> str {
     double_space_suffix_replacement(k, prev)
 }
 
+fn log_double_space(mut k: Keyboard, trigger: str, applied: bool, gate: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "gestures", "double_space", [
+        kb.logging.text("trigger", trigger),
+        kb.logging.flag("applied", applied),
+        kb.logging.text("gate", gate),
+        kb.logging.text("lang", k.lang.code()),
+        kb.logging.text("mode", mode_name(k.mode)),
+        kb.logging.uint("text_len", kb.text.char_count(k.editor.text)),
+    ])
+}
+
 /// Double-space punctuation behavior.
+/// - Requires a word-enabled input field (`allows_words`), `autocorrect` and
+///   `double_space_period`; disabled input fields keep plain spaces.
 /// - A space tap after a space immediately following a letter/digit replaces
 ///   that trailing space with `. ` (`word ` + space -> `word. `).
 /// - With `multiple_space_punct` enabled, the same rule also repeats a
@@ -316,6 +334,10 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
     if insert.is_empty() {
         return false
     }
+    if !k.allows_words {
+        log_double_space(mut k, "space", false, "no_words")
+        return false
+    }
     let cursor = k.editor.sel_end
     k.editor.replace_range(cursor - 1, cursor, insert)
     history_invalidate(mut k)
@@ -323,6 +345,7 @@ fn try_double_space_punct(mut k: Keyboard) -> bool {
     k.candidates.clear()
     k.candidate_kind = .None
     refresh_candidates(mut k)
+    log_double_space(mut k, "space", true, "accepted")
     true
 }
 
