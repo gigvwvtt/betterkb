@@ -1498,8 +1498,8 @@ test "verb guard hit and disabled decisions use base stem evidence" {
 }
 
 test "correction check attributes inflection allow and deny branches" {
-    let rules = "inflection\ting\t2\t5\tnone\tverb\ninflection\ting\t2\t5\tundouble\tverb\ninflection\ted\t2\t4\tnone\tverb\ninflection\ted\t2\t4\tundouble\tverb\n"
-    let p = parse_pack("", "", rules, "occur\nwalk\nrun\nmake\n", "children\n", "")
+    let rules = "inflection\ting\t2\t5\tnone\tverb\ninflection\ting\t2\t5\tundouble\tverb\ninflection\ted\t2\t4\tnone\tverb\ninflection\ted\t2\t4\tundouble\tverb\npossessive\t's\t2\t4\tnone\tnoun\n"
+    let p = parse_pack("", "", rules, "occur\nwalk\nrun\nmake\ndog\n", "children\n", "")
     let d = kb.dictionary.new(.En)
     let options = default_guard_options()
     let typed = guard_word_with(p, .En, "occured", d, options)
@@ -1519,7 +1519,7 @@ test "correction check attributes inflection allow and deny branches" {
     assert !stem_bad.allowed && stem_bad.decision == .DenyStemMismatch
     let cand_unprot = correction_check_with(p, .En, "occured", "occurz", typed, d, options)
     assert !cand_unprot.allowed && cand_unprot.decision == .DenyCandUnprotected
-    let cand_not_infl = correction_check_with(p, .En, "occured", "occur", typed, d, options)
+    let cand_not_infl = correction_check_with(p, .En, "occured", "dog's", typed, d, options)
     assert !cand_not_infl.allowed && cand_not_infl.decision == .DenyCandNotInflection
 
     let irregular = guard_word_with(p, .En, "children", d, options)

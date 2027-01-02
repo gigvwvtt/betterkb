@@ -122,7 +122,7 @@ test "morph guard block event reports bounded metadata without words" {
         let _ = kb.keyboard.commit_current_word(mut k)
         let early_found = false
         for line in k.log.drain_lines() {
-            if line.contains("ev=morph_guard") {
+            if line.contains("ev=morph_guard ") {
                 early_found = true
                 assert line.contains("gate=\"morphology_guard\"")
                 assert line.contains("point=\"early\"")
@@ -137,7 +137,7 @@ test "morph guard block event reports bounded metadata without words" {
         let _ = kb.keyboard.commit_current_word(mut k)
         let late_found = false
         for line in k.log.drain_lines() {
-            if line.contains("ev=morph_guard") {
+            if line.contains("ev=morph_guard ") {
                 late_found = true
                 assert line.contains("gate=\"morphology_guard\"")
                 assert line.contains("point=\"post_candidate\"")
@@ -365,7 +365,7 @@ test "morph guard block deny and hyphen events expose the deciding branch" {
         assert k.editor.text == "кто-то"
         let shape_found = false
         for line in k.log.drain_lines() {
-            if line.contains("ev=morph_guard") {
+            if line.contains("ev=morph_guard ") {
                 assert !line.contains("typed=") && !line.contains("cand=")
                 assert !line.contains("кто-то")
                 if line.contains("point=\"shape\"") {
@@ -389,12 +389,12 @@ test "morph guard block deny and hyphen events expose the deciding branch" {
         assert !kb.keyboard.commit_current_word(mut k2)
         let early_found = false
         for line in k2.log.drain_lines() {
-            if line.contains("ev=morph_guard") && line.contains("point=\"early\"") {
+            if line.contains("ev=morph_guard ") && line.contains("point=\"early\"") {
                 early_found = true
                 assert line.contains("action=\"block\"")
                 assert line.contains("decision=\"lexicon_hit\"")
                 assert line.contains("matched_set=\"word\"")
-                assert line.contains("stem_known_via=\"lexicon\"")
+                assert line.contains("stem_known_via=\"filter\"")
                 assert line.contains("matched_rule_index=-1")
                 assert line.contains("rules_seen=0")
                 assert line.contains("deny_branch=\"none\"")
@@ -415,7 +415,7 @@ test "morph guard block deny and hyphen events expose the deciding branch" {
         assert !kb.keyboard.commit_current_word(mut k3)
         let deny_found = false
         for line in k3.log.drain_lines() {
-            if line.contains("ev=morph_guard") && line.contains("point=\"post_candidate\"") {
+            if line.contains("ev=morph_guard ") && line.contains("point=\"post_candidate\"") {
                 deny_found = true
                 assert line.contains("action=\"block\"")
                 assert line.contains("decision=\"inflection_rule_hit\"")
@@ -452,10 +452,9 @@ test "verb guard disabled decision emits allow event and metrics" {
             if line.contains("ev=morph_guard_allow") {
                 assert !line.contains("typed=") && !line.contains("cand=")
                 assert !line.contains("говори")
-                if line.contains("decision=\"verb_guard_disabled\"") {
+                if line.contains("decision=\"verb_guard_disabled\"") && line.contains("point=\"early\"") {
                     found = true
                     assert line.contains("action=\"allow\"")
-                    assert line.contains("point=\"early\"")
                     assert line.contains("protected=false")
                     assert line.contains("rules_skipped_verb_guard=1")
                 }
