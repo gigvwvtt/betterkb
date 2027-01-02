@@ -18,6 +18,7 @@ betterkb и данные с разрешительными лицензиями.
 | [usage.md](usage.md) | CLI и REPL: команды, примеры, каталог данных |
 | [logging.md](logging.md) | Debug-логи, метрики, экспорт с устройства и анализатор |
 | [blood-update.md](blood-update.md) | Закрепление Blood 0.0.30 и статус миграции на stdlib |
+| [decisions/README.md](decisions/README.md) | Решения по архитектуре: владение словарными паками, границы доступа и отложенный mmap |
 | [superpowers/specs/2026-12-30-betterkb-design.md](superpowers/specs/2026-12-30-betterkb-design.md) | Заметка об открытой архитектуре и решениях по публичным данным |
 
 ## Публичные данные, модели и лицензии
