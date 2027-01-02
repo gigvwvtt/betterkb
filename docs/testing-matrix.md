@@ -172,7 +172,7 @@ or non-permissive fixtures are copied.
 | `swipe_corpus.blood`, `swipe_scorecard.blood` | Synthetic swipe traces and top-1/top-3/rank/beam scoring over both languages. |
 | `spatial_noise_eval.blood`, `noise_sweep.blood` | Deterministic touch-noise levels (0/0.13/0.22/0.31/0.60 key spacing), autocorrect gate cells (gate on/off) and candidate-prefix presence probes over production `tap_key_at`/`refresh_candidates`. |
 | `tap_bias_eval.blood` | Deterministic per-user tap-bias experiment: authored training words with rotating 0.13 noise and fixed `(0.25, 0.0)` bias train the bounded aggregate; 0.31/0.55/0.60 sweeps compare raw and bias-calibrated spatial gate decisions on curated and `data/public` held-out cases. |
-| `tap_geometry_eval.blood` | Deterministic opt-in per-key-label tap geometry experiment: authored training words with row-derived per-label bias and rotating 0.13 noise train the bounded per-key bias/scatter model; paired sweeps compare opt-in cold geometry (legacy aggregate-bias fallback) against adapted per-key geometry on curated and `data/public` held-out cases. |
+| `tap_geometry_eval.blood` | Deterministic opt-in per-key-label tap geometry experiment: authored training words with row-derived or asymmetric per-label bias and rotating 0.13 noise train the bounded per-key bias/scatter model; paired sweeps across broader noise levels, dev/validation split, unified/pool modes, and `data/public` held-out cases compare opt-in cold geometry (legacy aggregate-bias fallback) against adapted per-key geometry. |
 | `nextword_eval.blood` | Learned next-word ranking scorecard over authored RU/EN pairs. |
 | `production_nextword_eval.blood` | Full production next-word pipeline metrics, source mix, fallback/OOV rates and authored personalization replay. |
 | `unified_scorecard.blood` | One-page text table and `betterkb.eval.unified.v1` JSON with per-language/per-family pass and protection rates. |
@@ -239,13 +239,15 @@ Regression checks in Blood:
   biased correction, privacy clearing and debug-only observability.
 - `tap_geometry_eval_tests.blood` checks the opt-in per-key-label geometry
   estimator: active row-biased estimates with unit scatter on cold noise,
-  paired 0.31/0.55/0.60 sweeps that never regress recall or protected
-  negatives versus cold fallback, and the `data/public` held-out guard.
+  paired sweeps that never regress recall or protected negatives versus cold
+  fallback including the 0.60 high-noise RU guard, the broader noise ladder,
+  dev/validation split, asymmetric mixed-axis bias, legacy/unified and pool
+  mode pairs, and the `data/public` held-out public/protected guard.
   `pkg/kb/keyboard/tests/tap_geometry_tests.blood` pins estimator bounds
-  (outlier, window halving, bias clamp, scatter cap, label cap), byte-identical
-  cold gate/key-cost parity, per-key gate and cost application, layout/mode/
-  language/trim/state load resets, incognito/non-learning silence and
-  debug-only observe/apply/clear logs and metrics.
+  (outlier, window halving, bias prior shrink, bias clamp, scatter cap, label
+  cap), byte-identical cold gate/key-cost parity, per-key gate and cost
+  application, layout/mode/language/trim/state load resets, incognito/
+  non-learning silence and debug-only observe/apply/clear logs and metrics.
 - `golden_tests.blood` asserts check-vs-update behavior on an in-memory
   filesystem and checks all five golden fixtures against production builders.
 - `unified_scorecard_tests.blood` checks rate/text/JSON formatting and builds a
