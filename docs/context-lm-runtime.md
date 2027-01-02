@@ -528,18 +528,26 @@ The default parameter set uses lift at weight `0.55`, normalized spatial weight
 thresholds `0.28` OOV / `0.50` known. The public `base` variant keeps the first
 unified parameter set. `Keyboard.autocorrect_scoring_variant` selects
 report-only variants (`base`, `default`, `lift_lo`, `lift_hi`, `lift_margin`,
-`lift_spatial`, `lift_thresh`, `old_fix`) and
-`eval external --autocorrect-scoring-variant NAME` passes one through for
-paired experiments.
+`lift_spatial`, `lift_thresh`, `old_fix`, plus iteration 3 calibration variants
+`raw_s035`, `raw_s050`, `raw_s070`, `raw_s085`, `raw_c035_s050` and
+`lift_s050`) and `eval external --autocorrect-scoring-variant NAME` passes one
+through for paired experiments. The `raw_s*` variants keep the raw-log-prob
+context term at weight `0.22` with margins `0.05`/`0.08` and move the normalized
+spatial weight from `0.20` toward the flat `1.0` endpoint; `raw_c035_s050`
+raises the raw context weight to `0.35` at spatial `0.50`, and `lift_s050`
+pairs lift weight `0.55` with normalized spatial weight `0.50`. All new
+variants are report-only and the production `Legacy` default is unchanged.
 
 Debug logs emit `src=autocorrect ev=scoring`, `ev=scoring_decision` and
 `ev=calibration` (see [logging.md](logging.md)); fields include `variant_mode`,
-`spatial_mode`, `q6_model`, `q6_flag`, `context_empty`, `context_terms`,
-typed/candidate raw log probabilities, lifts, weighted terms, probabilities,
-known and floor flags, and every score component so an agent can reconstruct
-why a candidate won or stayed. Evaluation diagnostics aggregate these events
-into bounded counts-only `ext_scoring_diag` lines by scope, language, family,
-deterministic split and outcome; no word text is emitted.
+`spatial_mode`, `ctx_weight`, `spatial_weight`, `q6_model`, `q6_flag`,
+`context_empty`, `context_terms`, typed/candidate raw log probabilities, lifts,
+weighted terms, probabilities, known and floor flags, and every score component
+so an agent can reconstruct why a candidate won or stayed. Evaluation
+diagnostics aggregate these events into bounded counts-only `ext_scoring_diag`
+lines by scope, language, family, deterministic split and outcome; no word text
+is emitted. CI extracts only dev/val tuning lines and excludes the test split
+from the variant summary.
 
 ## Deferred work
 

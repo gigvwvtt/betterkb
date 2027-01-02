@@ -570,7 +570,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         } else if flag == "--autocorrect-scoring-variant" {
             let v = kb.text.lower(args[i + 1].clone().trim())
             if !kb.keyboard.unified_variant_valid(v.clone()) {
-                std.sys.Stdio.eprintln("eval external: --autocorrect-scoring-variant expects default|base|lift_lo|lift_hi|lift_margin|lift_spatial|lift_thresh|old_fix")
+                std.sys.Stdio.eprintln("eval external: --autocorrect-scoring-variant expects default|base|lift_lo|lift_hi|lift_margin|lift_spatial|lift_thresh|old_fix|raw_s035|raw_s050|raw_s070|raw_s085|raw_c035_s050|lift_s050")
                 return 2
             }
             scoring_variant = v
@@ -646,11 +646,15 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     typo_k.autocorrect_deferred_decision = use_deferred
     if scoring_explicit {
         out("autocorrect_scoring_config mode=${kb.keyboard.autocorrect_scoring_name(scoring)} variant=${scoring_variant}\n")?
+        if scoring == .Unified {
+            out(kb.eval.ext_scoring_variant_params_line(kb.keyboard.autocorrect_scoring_name(scoring), scoring_variant.clone()))?
+        }
     }
     let typo_report = kb.eval.evaluate_ext_typo(mut typo_k, typo_fixture)
     out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report.clone()))?
     if scoring_explicit {
-        out(kb.eval.ext_typo_scoring_summary_line(kb.keyboard.autocorrect_scoring_name(scoring), typo_report))?
+        out(kb.eval.ext_typo_scoring_summary_line(kb.keyboard.autocorrect_scoring_name(scoring), typo_report.clone()))?
+        out(kb.eval.ext_typo_scoring_split_lines(kb.keyboard.autocorrect_scoring_name(scoring), typo_report))?
     }
 
     let langs: Vec<str> = []

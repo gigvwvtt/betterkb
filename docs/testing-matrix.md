@@ -264,7 +264,9 @@ Regression checks in Blood:
   the v2 context and hard-negative fixtures, coverage and deterministic split
   metadata for every expanded row, deterministic fixture hashes, bootstrap CIs,
   typo group breakdowns and stable counts-only report fields without printing
-  fixture text.
+  fixture text; `autocorrect_scoring_eval_tests.blood` covers dev/val scoring
+  split lines, context v2 tuning aggregates, unified variant parameter lines
+  and absence of test split rows in the tuning output.
 
 Limitations: the noise sweep models offsets in key-width/key-height units with
 rotating deterministic directions, not recorded finger trajectories; the

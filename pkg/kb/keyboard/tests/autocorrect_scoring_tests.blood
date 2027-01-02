@@ -138,6 +138,12 @@ test "unified scoring variants expose expected parameter modes" {
     assert unified_variant_valid("default")
     assert unified_variant_valid("base")
     assert unified_variant_valid("lift_spatial")
+    assert unified_variant_valid("raw_s035")
+    assert unified_variant_valid("raw_s050")
+    assert unified_variant_valid("raw_s070")
+    assert unified_variant_valid("raw_s085")
+    assert unified_variant_valid("raw_c035_s050")
+    assert unified_variant_valid("lift_s050")
     assert !unified_variant_valid("nope")
     let base = unified_params_for_variant("base")
     assert base.context_mode == .RawLogProb
@@ -166,6 +172,27 @@ test "unified scoring variants expose expected parameter modes" {
     assert old_fix.rival_margin_base == UNIFIED_DEFAULT_RIVAL_MARGIN_BASE
     let fallback = unified_params_for_variant("unknown_variant")
     assert fallback.context_mode == .Lift && fallback.ctx_weight == def.ctx_weight
+    let s035 = unified_params_for_variant("raw_s035")
+    let s050 = unified_params_for_variant("raw_s050")
+    let s070 = unified_params_for_variant("raw_s070")
+    let s085 = unified_params_for_variant("raw_s085")
+    assert s035.context_mode == .RawLogProb && s035.spatial_mode == .Normalized
+    assert s035.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_035
+    assert s050.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_050
+    assert s070.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_070
+    assert s085.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_085
+    assert s035.ctx_weight == UNIFIED_CTX_WEIGHT && s085.ctx_weight == UNIFIED_CTX_WEIGHT
+    assert s035.rival_margin_base == UNIFIED_DEFAULT_RIVAL_MARGIN_BASE
+    assert s035.rival_margin_known == UNIFIED_DEFAULT_RIVAL_MARGIN_KNOWN
+    let c035 = unified_params_for_variant("raw_c035_s050")
+    assert c035.context_mode == .RawLogProb
+    assert c035.ctx_weight == UNIFIED_ITER3_RAW_CTX_WEIGHT_HI
+    assert c035.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_050
+    let lift_mid = unified_params_for_variant("lift_s050")
+    assert lift_mid.context_mode == .Lift
+    assert lift_mid.spatial_mode == .Normalized
+    assert lift_mid.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_050
+    assert lift_mid.ctx_weight == UNIFIED_DEFAULT_CTX_WEIGHT
     assert unified_context_mode_name(.RawLogProb) == "raw_logp"
     assert unified_context_mode_name(.Lift) == "lift"
     assert unified_spatial_mode_name(.Normalized) == "normalized"
@@ -237,6 +264,31 @@ test "unified context prep activates Q6 terms only with model flag and context" 
         assert flat_ctx.params.spatial_mode == .Flat
         let flat_sc = unified_score_candidate(k, flat_ctx, typed, cand.clone())
         assert flat_sc.spatial_term < base_sc_iso.spatial_term
+
+        k.autocorrect_scoring_variant = "raw_s035"
+        let s035_ctx = prepare_unified_score_context(k, "wrold", false, "")
+        let s035_sc = unified_score_candidate(k, s035_ctx, typed, cand.clone())
+        k.autocorrect_scoring_variant = "raw_s050"
+        let s050_ctx = prepare_unified_score_context(k, "wrold", false, "")
+        let s050_sc = unified_score_candidate(k, s050_ctx, typed, cand.clone())
+        k.autocorrect_scoring_variant = "raw_s070"
+        let s070_ctx = prepare_unified_score_context(k, "wrold", false, "")
+        let s070_sc = unified_score_candidate(k, s070_ctx, typed, cand.clone())
+        k.autocorrect_scoring_variant = "raw_s085"
+        let s085_ctx = prepare_unified_score_context(k, "wrold", false, "")
+        let s085_sc = unified_score_candidate(k, s085_ctx, typed, cand.clone())
+        assert s035_sc.spatial_term < base_sc_iso.spatial_term
+        assert s085_sc.spatial_term < s070_sc.spatial_term
+        assert s070_sc.spatial_term < s050_sc.spatial_term
+        assert s050_sc.spatial_term < s035_sc.spatial_term
+
+        k.autocorrect_scoring_variant = "raw_c035_s050"
+        let c035_ctx = prepare_unified_score_context(k, "wrold", false, "")
+        assert c035_ctx.params.context_mode == .RawLogProb
+        assert c035_ctx.params.ctx_weight == UNIFIED_ITER3_RAW_CTX_WEIGHT_HI
+        assert c035_ctx.params.spatial_weight == UNIFIED_ITER3_SPATIAL_WEIGHT_050
+        let c035_sc = unified_score_candidate(k, c035_ctx, typed, cand.clone())
+        assert c035_sc.spatial_term == s050_sc.spatial_term
 
         k.autocorrect_scoring_variant = "default"
         k.q6_en = .None
@@ -424,6 +476,8 @@ test "unified mode corrects fixture typos keeps protected words and logs scoring
         assert log.contains("cand_ctx_floor=")
         assert log.contains("variant_mode=\"lift\"")
         assert log.contains("spatial_mode=\"normalized\"")
+        assert log.contains("ctx_weight=")
+        assert log.contains("spatial_weight=")
         assert log.contains("source=")
         assert log.contains("spatial=")
         assert log.contains("word_prior=")

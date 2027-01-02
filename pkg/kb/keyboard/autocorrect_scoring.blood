@@ -104,6 +104,15 @@ pub const UNIFIED_DEFAULT_RIVAL_MARGIN_BASE: f64 = 0.05
 pub const UNIFIED_DEFAULT_RIVAL_MARGIN_KNOWN: f64 = 0.08
 pub const UNIFIED_DEFAULT_SPATIAL_FLAT_WEIGHT: f64 = 1.0
 
+// Iteration 3 report-only calibration candidates: middle normalized spatial
+// weights between 0.20 and the flat 1.0 endpoint, plus raw-context and lift
+// term calibrations. Values are chosen here independently for this experiment.
+pub const UNIFIED_ITER3_SPATIAL_WEIGHT_035: f64 = 0.35
+pub const UNIFIED_ITER3_SPATIAL_WEIGHT_050: f64 = 0.50
+pub const UNIFIED_ITER3_SPATIAL_WEIGHT_070: f64 = 0.70
+pub const UNIFIED_ITER3_SPATIAL_WEIGHT_085: f64 = 0.85
+pub const UNIFIED_ITER3_RAW_CTX_WEIGHT_HI: f64 = 0.35
+
 @derive(Copy)
 pub struct UnifiedScoringParams {
     pub context_mode: UnifiedContextMode
@@ -163,6 +172,13 @@ pub fn unified_default_params() -> UnifiedScoringParams {
     p
 }
 
+fn unified_iter3_low_margin_base() -> UnifiedScoringParams {
+    let p = unified_base_params()
+    p.rival_margin_base = UNIFIED_DEFAULT_RIVAL_MARGIN_BASE
+    p.rival_margin_known = UNIFIED_DEFAULT_RIVAL_MARGIN_KNOWN
+    p
+}
+
 pub fn unified_params_for_variant(variant: str) -> UnifiedScoringParams {
     let name = kb.text.lower(variant.trim())
     if name == "base" {
@@ -208,6 +224,37 @@ pub fn unified_params_for_variant(variant: str) -> UnifiedScoringParams {
         p.rival_margin_known = UNIFIED_DEFAULT_RIVAL_MARGIN_KNOWN
         return p
     }
+    if name == "raw_s035" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_035
+        return p
+    }
+    if name == "raw_s050" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_050
+        return p
+    }
+    if name == "raw_s070" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_070
+        return p
+    }
+    if name == "raw_s085" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_085
+        return p
+    }
+    if name == "raw_c035_s050" {
+        let p = unified_iter3_low_margin_base()
+        p.ctx_weight = UNIFIED_ITER3_RAW_CTX_WEIGHT_HI
+        p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_050
+        return p
+    }
+    if name == "lift_s050" {
+        let p = unified_default_params()
+        p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_050
+        return p
+    }
     unified_default_params()
 }
 
@@ -221,6 +268,12 @@ pub fn unified_variant_valid(raw: str) -> bool {
         || name == "lift_spatial"
         || name == "lift_thresh"
         || name == "old_fix"
+        || name == "raw_s035"
+        || name == "raw_s050"
+        || name == "raw_s070"
+        || name == "raw_s085"
+        || name == "raw_c035_s050"
+        || name == "lift_s050"
 }
 
 pub struct UnifiedQ6Term {
@@ -750,6 +803,8 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
         kb.logging.text("gate", gate),
         kb.logging.text("variant_mode", unified_context_mode_name(ctx.params.context_mode)),
         kb.logging.text("spatial_mode", unified_spatial_mode_name(ctx.params.spatial_mode)),
+        kb.logging.float("ctx_weight", ctx.params.ctx_weight),
+        kb.logging.float("spatial_weight", ctx.params.spatial_weight),
         kb.logging.float("typed_ctx_prob", ctx.typed_ctx_prob),
         kb.logging.float("typed_ctx_lift", ctx.typed_ctx_lift),
         kb.logging.float("typed_ctx_term", ctx.typed_ctx_term),
@@ -797,6 +852,8 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
         kb.logging.text("gate", reason),
         kb.logging.text("variant_mode", unified_context_mode_name(ctx.params.context_mode)),
         kb.logging.text("spatial_mode", unified_spatial_mode_name(ctx.params.spatial_mode)),
+        kb.logging.float("ctx_weight", ctx.params.ctx_weight),
+        kb.logging.float("spatial_weight", ctx.params.spatial_weight),
         kb.logging.float("typed_ctx_prob", ctx.typed_ctx_prob),
         kb.logging.float("typed_ctx_lift", ctx.typed_ctx_lift),
         kb.logging.float("typed_ctx_term", ctx.typed_ctx_term),
@@ -853,6 +910,8 @@ fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         kb.logging.text("gate", reason),
         kb.logging.text("variant_mode", unified_context_mode_name(ctx.params.context_mode)),
         kb.logging.text("spatial_mode", unified_spatial_mode_name(ctx.params.spatial_mode)),
+        kb.logging.float("ctx_weight", ctx.params.ctx_weight),
+        kb.logging.float("spatial_weight", ctx.params.spatial_weight),
         kb.logging.float("typed_ctx_prob", ctx.typed_ctx_prob),
         kb.logging.float("typed_ctx_lift", ctx.typed_ctx_lift),
         kb.logging.float("typed_ctx_term", ctx.typed_ctx_term),
