@@ -213,6 +213,76 @@ test "blocking purges user and learned words from both dictionaries and next-wor
     }
 }
 
+test "blocking clears ngram evidence pending writes and survives reload and unblock" {
+    provide { std.sys.Host } {
+        let k = load("fixtures/mini", bl_settings())?
+        set_language(mut k, .Ru)
+        kb.nextword.observe_locale(mut k.ngrams, "ru", ["я"], "вечером")
+        kb.nextword.observe_locale(mut k.ngrams, "ru", ["я"], "слово")
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я вечером") == 1
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я слово") == 1
+        let ctx: Vec<str> = []
+        ctx.push("я")
+        let _ = kb.nextword.stage_evidence(mut k.ngram_pending, "ru", ctx.view_of(), "вечером")
+        let _ = kb.nextword.stage_evidence(mut k.ngram_pending, "ru", ctx.view_of(), "слово")
+        assert kb.nextword.pending_len(k.ngram_pending) == 2
+        kb.keyboard.enable_log(mut k, .Debug, 512)
+        block_word(mut k, " ВЕЧЕРОМ ")
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я вечером") == 0
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я слово") == 1
+        assert kb.nextword.pending_len(k.ngram_pending) == 1
+        let log = k.log.drain_text()
+        assert log.contains("src=dictionary ev=ngram.forget")
+        assert log.contains("gate=\"block\"")
+        assert log.contains("entries_removed=")
+        assert log.contains("pending_cancelled=1")
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я вечером") == 0
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я слово") == 2
+        kb.keyboard.stage_ngram_text(mut k, "я вечером ")
+        assert kb.nextword.pending_len(k.ngram_pending) == 0
+        kb.keyboard.stage_ngram_text(mut k, "я добро ")
+        assert kb.nextword.pending_len(k.ngram_pending) == 1
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я вечером") == 0
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "ru", "я добро") == 1
+
+        let state = kb.persist.serialize(k)
+        let k2 = load("fixtures/mini", bl_settings())?
+        set_language(mut k2, .Ru)
+        assert kb.persist.apply(mut k2, state)
+        assert kb.nextword.ngram_count_phrase(k2.ngrams, "ru", "я вечером") == 0
+        assert kb.nextword.ngram_count_phrase(k2.ngrams, "ru", "я слово") == 2
+        assert kb.keyboard.unblock_word(mut k2, "вечером")
+        assert kb.nextword.ngram_count_phrase(k2.ngrams, "ru", "я вечером") == 0
+        assert !bl_has(kb.nextword.suggest(k2.ngrams, "ru", ["я"], 3), "вечером")
+        assert bl_has(kb.nextword.suggest(k2.ngrams, "ru", ["я"], 3), "слово")
+        k2.editor.set_text("я ")
+        kb.keyboard.refresh_candidates(mut k2)
+        assert !bl_has(k2.candidates, "вечером")
+
+        let silent = load("fixtures/mini", bl_settings())?
+        set_language(mut silent, .Ru)
+        kb.nextword.observe_locale(mut silent.ngrams, "ru", ["я"], "вечером")
+        kb.keyboard.enable_log(mut silent, .Info, 128)
+        block_word(mut silent, "вечером")
+        assert !silent.log.drain_text().contains("ev=ngram.forget")
+    }
+}
+
+test "state load clears imported ngram evidence for blocked words" {
+    provide { std.sys.Host } {
+        let k = load("fixtures/mini", bl_settings())?
+        set_language(mut k, .En)
+        let legacy = "betterkb-state\t1\nblocked\tasdf\nngram_meta\ten\t2\t2\t2\nngram\ten\t1\t1\t1\tqwerty\tasdf\nngram\ten\t1\t1\t1\tqwerty\tzxcv\n"
+        assert kb.persist.apply(mut k, legacy)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "qwerty asdf") == 0
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "qwerty zxcv") == 1
+        assert unblock_word(mut k, "asdf")
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "qwerty asdf") == 0
+    }
+}
+
 test "blocked persistence is canonical deterministic and refreshes stale rows" {
     provide { std.sys.Host } {
         let k = load("fixtures/mini", bl_settings())?

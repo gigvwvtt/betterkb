@@ -900,15 +900,9 @@ pub fn sample_total(s: NgramStore, locale: str) -> u64 {
     store_locale(s, locale).total
 }
 
-pub fn forget_word(mut s: NgramStore, locale: str, word: str) {
-    let code = normalize_locale(locale)
-    let w = normalize_token(word)
-    if w.is_empty() {
-        return
-    }
-    let mut_loc = store_locale(s, code)
+fn forget_word_locale(mut loc: LocaleNgrams, w: str) {
     let keys: Vec<str> = []
-    for k in mut_loc.entries.keys_view() {
+    for k in loc.entries.keys_view() {
         let toks = key_tokens(k)
         let mut_hit = false
         for t in toks {
@@ -922,10 +916,10 @@ pub fn forget_word(mut s: NgramStore, locale: str, word: str) {
     }
     keys.sort()
     for k in keys {
-        set_entry(mut mut_loc, k, NgramEntry { count: 0, seen: 0, recent: 0 })
+        set_entry(mut loc, k, NgramEntry { count: 0, seen: 0, recent: 0 })
     }
     let dkeys: Vec<str> = []
-    for k in mut_loc.denoms.keys_view() {
+    for k in loc.denoms.keys_view() {
         let ctx = denom_context(k)
         let mut_hit = false
         for t in ctx {
@@ -939,9 +933,45 @@ pub fn forget_word(mut s: NgramStore, locale: str, word: str) {
     }
     dkeys.sort()
     for k in dkeys {
-        ngram_set_denom(mut mut_loc, k, 0)
+        ngram_set_denom(mut loc, k, 0)
     }
+}
+
+pub fn forget_word(mut s: NgramStore, locale: str, word: str) {
+    let code = normalize_locale(locale)
+    let w = normalize_token(word)
+    if w.is_empty() {
+        return
+    }
+    let mut_loc = store_locale(s, code)
+    forget_word_locale(mut mut_loc, w)
     put_locale(mut s, code, mut_loc)
+}
+
+/// Forget one word in every locale currently present in the store. Returns
+/// the number of removed entry keys and denominator keys.
+pub fn forget_word_all(mut s: NgramStore, word: str) -> (u64, u64) {
+    let w = normalize_token(word)
+    if w.is_empty() {
+        return (0, 0)
+    }
+    let mut_entries: u64 = 0
+    let mut_denoms: u64 = 0
+    let codes = store_locales(s)
+    for code in codes {
+        let mut_loc = store_locale(s, code)
+        let before_entries = mut_loc.entries.len()
+        let before_denoms = mut_loc.denoms.len()
+        forget_word_locale(mut mut_loc, w)
+        if before_entries > mut_loc.entries.len() {
+            mut_entries += before_entries - mut_loc.entries.len()
+        }
+        if before_denoms > mut_loc.denoms.len() {
+            mut_denoms += before_denoms - mut_loc.denoms.len()
+        }
+        put_locale(mut s, code, mut_loc)
+    }
+    (mut_entries, mut_denoms)
 }
 
 fn add_score(mut scores: Map<str, u64>, word: str, score: u64) {
@@ -1195,6 +1225,38 @@ pub fn restore_pending(mut p: PendingNgramWrites, items: Vec<PendingEvidence>) {
         })
     }
     p.barrier = p.next_id
+}
+
+fn pending_tokens_contain(tokens: [str], word: str) -> bool {
+    for t in tokens {
+        if t == word {
+            return true
+        }
+    }
+    false
+}
+
+/// Drop staged n-gram evidence whose predicted word or context contains the
+/// forgotten word. Returns the number of cancelled observations.
+pub fn forget_pending_word(mut p: PendingNgramWrites, word: str) -> u64 {
+    let w = normalize_token(word)
+    if w.is_empty() {
+        return 0
+    }
+    let kept: Vec<PendingEvidence> = []
+    let cancelled: u64 = 0
+    for item in p.items {
+        if item.word == w || pending_tokens_contain(item.context.view_of(), w) {
+            cancelled += item.repeat
+        } else {
+            kept.push(item.clone())
+        }
+    }
+    if cancelled > 0 {
+        p.items = kept
+        p.cancelled += cancelled
+    }
+    cancelled
 }
 
 pub fn apply_pending_item(mut s: NgramStore, item: PendingEvidence) {

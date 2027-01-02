@@ -329,3 +329,30 @@ test "state rebuild clears stale receipt before imported ngram store loads" {
         assert kb.nextword.sample_total(k.ngrams, "en") == 5
     }
 }
+
+test "blocked word stays out of ngram evidence across undo redo and unblock" {
+    provide { std.sys.Host } {
+        let st = kb.settings.defaults()
+        let _ = st.set_bool("autoCapsBox", false)
+        let _ = st.set_bool("emoji_suggestions", false)
+        st.backspace_undo_autocorrection = true
+        let k = kb.keyboard.load("fixtures/mini", st)?
+        kb.keyboard.set_language(mut k, .En)
+        nh_type(mut k, "helllo")
+        let _ = kb.keyboard.tap_key(mut k, "space")
+        assert kb.keyboard.text_of(k) == "hello "
+        kb.keyboard.flush_ngram_history_writes(mut k)
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 1
+
+        kb.keyboard.block_word(mut k, "hello")
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        let _ = kb.keyboard.tap_key(mut k, "⌫")
+        assert kb.keyboard.text_of(k) == "helllo"
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        assert kb.keyboard.redo(mut k)
+        assert kb.keyboard.text_of(k) == "hello "
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+        assert kb.keyboard.unblock_word(mut k, "hello")
+        assert kb.nextword.ngram_count_phrase(k.ngrams, "en", "hello") == 0
+    }
+}

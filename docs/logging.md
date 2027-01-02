@@ -193,6 +193,13 @@ enabled, structured events flow through `kb.logging`:
   A repeated capture under the latest rollback receipt merges its undo timeline
   instead of replacing it; fields stay numeric/locale only and never include
   typed text. Emitted at debug level only.
+- `src=dictionary ev=ngram.forget` — blocked-word n-gram purge boundary:
+  `gate` (`block`/`state_load`/`history_undo`/`history_redo`), `lang`,
+  `entries_removed`, `denoms_removed`, `pending_cancelled`; metrics
+  `dictionary.ngram_forget.entries`, `dictionary.ngram_forget.denoms` and
+  `dictionary.ngram_forget.pending`. Emitted at debug level only when at least
+  one n-gram entry, denominator or pending write was removed; fields stay
+  numeric/locale only and never include typed text.
 - `src=state ev=history.clear` — state load/import invalidates transient commit
   receipts, redo entries and pending n-gram evidence before the imported store
   can be hit by a stale undo capture, and drops pending n-gram evidence that
