@@ -28,7 +28,7 @@ fn ext_test_nextword_fixture(rows: Vec<ExtNextWordRow>) -> ExtNextWordFixture {
     let stats = ext_test_stats()
     stats.rows = rows.len()
     ExtNextWordFixture {
-        rows: rows,
+        rows: rows.clone(),
         stats: stats,
         bytes: 0,
         sha256: "test",
@@ -39,7 +39,7 @@ fn ext_test_typo_fixture(cases: Vec<ExtTypoCase>) -> ExtTypoFixture {
     let stats = ext_test_stats()
     stats.rows = cases.len()
     ExtTypoFixture {
-        cases: cases,
+        cases: cases.clone(),
         stats: stats,
         bytes: 0,
         sha256: "test",
@@ -85,8 +85,10 @@ test "external eval fixtures parse with provenance manifest and heldout split" {
         }
 
         let manifest_text = std.sys.Fs.read_text("pkg/kb/eval/fixtures/external/manifest.json")?
-        let doc = std.json.Doc.parse(manifest_text)?
-        let root = doc.root()
+        let root = match kb.public_pack.parse_json(manifest_text) {
+            .Some(v) => v,
+            .None => { assert false; return }
+        }
         assert kb.public_pack.json_str(root.clone(), "schema") == .Some("betterkb.external-eval-fixtures.v1")
         let files = match kb.public_pack.json_array(root.clone(), "files") {
             .Some(v) => v,

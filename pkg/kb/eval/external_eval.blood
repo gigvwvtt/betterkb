@@ -391,14 +391,15 @@ fn ext_percentile(sorted: Vec<f64>, permille: u64) -> f64 {
     sorted[cap]
 }
 
-fn ext_ci_from_samples(mut vals: Vec<f64>) -> ExtRateCi {
+fn ext_ci_from_samples(vals: Vec<f64>) -> ExtRateCi {
     if vals.len() == 0 {
         return ExtRateCi { low: 0.0, high: 0.0 }
     }
-    vals.sort()
+    let sorted = vals.clone()
+    sorted.sort()
     ExtRateCi {
-        low: ext_percentile(vals.clone(), 25u64),
-        high: ext_percentile(vals, 975u64),
+        low: ext_percentile(sorted.clone(), 25u64),
+        high: ext_percentile(sorted, 975u64),
     }
 }
 
@@ -510,10 +511,13 @@ pub fn build_ext_typo_report(fixture: ExtTypoFixture, results: Vec<ExtTypoResult
         }
     }
     let domains: Set<str> = Set.new()
+    let names: Vec<str> = []
     for row in results.clone() {
-        let _ = domains.insert(row.domain.clone())
+        if !domains.contains(row.domain.clone()) {
+            let _ = domains.insert(row.domain.clone())
+            names.push(row.domain.clone())
+        }
     }
-    let names = domains.keys()
     names.sort()
     for name in names {
         let filtered: Vec<ExtTypoResult> = []
