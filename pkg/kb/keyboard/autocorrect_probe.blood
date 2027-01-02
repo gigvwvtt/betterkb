@@ -161,19 +161,7 @@ fn probe_neighbor_eligible(cand: CandidateWord, typed: TypedWord) -> bool {
 }
 
 fn probe_typed_class(typed: TypedWord) -> str {
-    if !typed.known {
-        return "unknown"
-    }
-    if typed.user {
-        return "known_user"
-    }
-    if typed.count == 0 {
-        return "known_zero"
-    }
-    if typed.log_freq >= AUTOCORRECT_COMMON_LOG_FREQ {
-        return "known_common"
-    }
-    "known_weak"
+    kb.keyboard.typed_class_name(typed)
 }
 
 fn probe_calibration_reason_name(r: CalibrationReason) -> str {

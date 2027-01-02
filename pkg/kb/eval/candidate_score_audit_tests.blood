@@ -1,0 +1,203 @@
+namespace kb.eval
+
+// Counts-only candidate score audit tests. Synthetic debug lines exercise both
+// legacy and unified parsers without production ranking, and emitted rows must
+// never contain typed, expected or candidate text.
+
+fn csa_test_stats() -> ExtParseStats {
+    ExtParseStats {
+        lines: 0
+        comments: 0
+        blank: 0
+        malformed: 0
+        duplicates: 0
+        conflicts: 0
+        missing_author: 0
+        rows: 0
+    }
+}
+
+fn csa_test_typo_fixture(cases: Vec<ExtTypoCase>) -> ExtTypoFixture {
+    let stats = csa_test_stats()
+    stats.rows = cases.len()
+    ExtTypoFixture {
+        cases: cases.clone()
+        stats: stats
+        bytes: 0
+        sha256: "csa-test"
+    }
+}
+
+fn csa_test_unified_lines() -> Vec<str> {
+    let lines: Vec<str> = []
+    lines.push("lvl=debug src=autocorrect ev=decision typed=\"превет\" cand=\"привет\" known=false accepted=true gate=\"accepted\" pipeline=\"unified_scoring\" stage=\"unified\"")
+    lines.push("lvl=debug src=autocorrect ev=candidate_trace cand=\"привет\" verdict=\"accepted\" reason=\"accepted\" source=\"tier1\"")
+    lines.push("lvl=debug src=autocorrect ev=calibration mode=\"unified\" source=\"tier1\" typed=\"превет\" known=false len=6 typed_class=\"unknown\" cand=\"привет\" cand_type=\"plain\" correction_class=\"missed_tap\" candidate_score=0.9 typed_no_error_score=0.1 margin=0.8 threshold=0.32 rival_margin=0.05 has_runner=true runner_score=0.6 spatial=-0.1 word_prior=0.5 class_prior=-0.08 personal=0.0 feedback=0.0 context_terms=true typed_ctx_term=0.0 cand_ctx_term=0.2 cand_ctx_lift=0.3 typed_ctx_lift=0.0 cand_ctx_logp=-1.0 typed_ctx_logp=-2.0 accepted=true gate=\"accepted\"")
+    lines
+}
+
+fn csa_test_legacy_lines() -> Vec<str> {
+    let lines: Vec<str> = []
+    lines.push("lvl=debug src=autocorrect ev=decision typed=\"превет\" cand=\"привет\" known=false accepted=false gate=\"rank_gate\" pipeline=\"policy\" stage=\"policy_reject\"")
+    lines.push("lvl=debug src=autocorrect ev=candidate_trace cand=\"привет\" verdict=\"policy\" reason=\"rank_gate\" source=\"tier1\"")
+    lines.push("lvl=debug src=autocorrect ev=calibration source=\"tier1\" typed=\"превет\" known=false len=6 typed_class=\"unknown\" cand=\"привет\" cand_type=\"plain\" top_score=0.42 confidence=0.42 confidence_floor=0.6 evidence=0.8 evidence_floor=0.5 spatial_cost=0.2 class_cost=-0.1 margin=0.03 margin_floor=0.05 has_runner=true accepted=false gate=\"rank_gate\"")
+    lines
+}
+
+test "candidate score audit parser covers unified and legacy fields without raw text" {
+    let unified = ext_candidate_score_audit_sample_from_lines(csa_test_unified_lines(), "typo", "ru", "spelling", "dev", "unified", "legacy", "exact", "привет")
+    assert unified.final_gate == "accepted" && unified.accepted
+    assert unified.typed_known == false
+    assert unified.typed_class == "unknown" && unified.typed_len == 6
+    assert unified.shape_guard == "ok"
+    assert unified.target_state == "winner_target" && unified.target_stage == "tier1"
+    assert unified.source == "tier1" && unified.candidate_type == "plain"
+    assert unified.correction_class == "missed_tap"
+    assert unified.components_present && unified.has_candidate
+    assert unified.edits > 0
+    assert unified.threshold_pass == "pass"
+    assert unified.rival_pass == "pass" && unified.evidence_pass == "unknown"
+    assert unified.margin > 0.79 && unified.threshold > 0.31
+    assert unified.rival_gap > 0.29 && unified.rival_gap < 0.31
+    assert unified.context_delta > 0.19 && unified.context_delta < 0.21
+    assert unified.context_lift > 0.29 && unified.context_lift < 0.31
+    assert unified.spatial < -0.09 && unified.spatial > -0.11
+    assert unified.word_prior > 0.49 && unified.class_prior < -0.07
+    assert unified.feedback == 0.0 && unified.personal == 0.0
+
+    let legacy = ext_candidate_score_audit_sample_from_lines(csa_test_legacy_lines(), "typo", "ru", "spelling", "val", "legacy", "legacy", "kept", "привет")
+    assert legacy.final_gate == "rank_gate" && !legacy.accepted
+    assert legacy.target_state == "policy_rank_gate" && legacy.target_stage == "tier1"
+    assert legacy.candidate_type == "plain" && legacy.correction_class == "unclassified_legacy"
+    assert legacy.components_present && legacy.evidence_present
+    assert legacy.threshold_pass == "fail"
+    assert legacy.evidence_pass == "pass"
+    assert legacy.rival_pass == "fail"
+    assert legacy.margin > 0.41 && legacy.margin < 0.43
+    assert legacy.threshold > 0.59 && legacy.evidence > 0.79
+    assert legacy.evidence_floor > 0.49 && legacy.rival_floor > 0.049
+    assert legacy.spatial > 0.19 && legacy.class_cost < -0.09
+
+    let folded = ext_candidate_score_audit_sample_from_lines(csa_test_unified_lines(), "typo", "ru", "yo", "dev", "unified", "legacy", "folded", "привёт")
+    assert folded.target_state == "winner_target" || folded.target_state == "no_trace"
+    assert folded.outcome == "folded"
+}
+
+test "candidate score audit aggregation is dev-val only counts-only and deterministic" {
+    let dev = ext_candidate_score_audit_sample_from_lines(csa_test_unified_lines(), "typo", "ru", "spelling", "dev", "unified", "legacy", "exact", "привет")
+    let val = ext_candidate_score_audit_sample_from_lines(csa_test_legacy_lines(), "typo", "ru", "spelling", "val", "legacy", "legacy", "kept", "привет")
+    let test_sample = ext_candidate_score_audit_sample_from_lines(csa_test_unified_lines(), "typo", "ru", "spelling", "test", "unified", "legacy", "exact", "привет")
+    let samples: Vec<ExtCandidateScoreAuditSample> = []
+    samples.push(dev)
+    samples.push(val)
+    samples.push(test_sample)
+    let lines = ext_candidate_score_audit_lines(samples.clone())
+    assert lines.contains("ext_candidate_score_audit lang=ru scope=typo split=dev family=spelling scoring=unified pool=legacy outcome=exact dimension=final_gate bucket=accepted count=1")
+    assert lines.contains("ext_candidate_score_audit lang=ru scope=typo split=dev family=spelling scoring=unified pool=legacy outcome=exact dimension=target_state bucket=winner_target count=1")
+    assert lines.contains("dimension=typed_length bucket=len_6_7")
+    assert lines.contains("dimension=candidate_type bucket=plain")
+    assert lines.contains("dimension=threshold_pass bucket=pass")
+    assert lines.contains("dimension=rival_pass bucket=pass")
+    assert lines.contains("dimension=rival_ratio bucket=wide")
+    assert lines.contains("dimension=margin_ratio bucket=ge2")
+    assert lines.contains("dimension=ctx_term bucket=pos_small")
+    assert lines.contains("dimension=spatial bucket=neg_small")
+    assert lines.contains("ext_candidate_score_audit lang=ru scope=typo split=devval family=all scoring=legacy pool=legacy outcome=kept dimension=final_gate bucket=rank_gate count=1")
+    assert lines.contains("dimension=gate_family bucket=pre_accept_filter")
+    assert lines.contains("dimension=target_state bucket=policy_rank_gate")
+    assert lines.contains("dimension=threshold_pass bucket=fail")
+    assert lines.contains("dimension=evidence_pass bucket=pass")
+    assert lines.contains("dimension=rival_pass bucket=fail")
+    assert lines.contains("dimension=rival_ratio bucket=below_floor")
+    assert lines.contains("dimension=evidence bucket=pos_0.5_1")
+    assert lines.contains("ext_candidate_score_audit_total lang=ru scope=typo split=devval family=all scoring=unified pool=legacy outcome=exact rows=1 accepted=1")
+    assert lines.contains("ext_candidate_score_audit_total lang=ru scope=typo split=devval family=all scoring=legacy pool=legacy outcome=kept rows=1 accepted=0")
+    assert !lines.contains("split=test")
+    assert !lines.contains("превет") && !lines.contains("привет")
+    assert !lines.contains("typed=") && !lines.contains("cand=") && !lines.contains("expected=")
+    let again = ext_candidate_score_audit_lines(samples)
+    assert again == lines
+    let empty: Vec<ExtCandidateScoreAuditSample> = []
+    assert ext_candidate_score_audit_lines(empty) == ""
+}
+
+test "candidate score audit is emitted for both scoring modes and context v2 without text" {
+    provide { std.sys.Host } {
+        let k = kb.keyboard.load("fixtures/mini", kb.eval.sweep_settings())?
+        kb.keyboard.set_language(mut k, .Ru)
+        kb.keyboard.set_incognito(mut k, true)
+        let cases: Vec<ExtTypoCase> = []
+        cases.push(ExtTypoCase { domain: "csa", kind: "spelling", typed: "превет", expected: "привет" })
+        let fixture = csa_test_typo_fixture(cases)
+        let legacy = evaluate_ext_typo(mut k, fixture.clone())
+        assert legacy.score_audit.len() == 1
+        let legacy_lines = ext_typo_report_lines("inline.tsv", legacy)
+        assert legacy_lines.contains("ext_candidate_score_audit lang=ru scope=typo")
+        assert legacy_lines.contains("scoring=legacy")
+        assert legacy_lines.contains("split=devval")
+        assert !legacy_lines.contains("превет") && !legacy_lines.contains("привет")
+
+        k.autocorrect_scoring = .Unified
+        let unified = evaluate_ext_typo(mut k, fixture)
+        assert unified.score_audit.len() == 1
+        let unified_lines = ext_typo_report_lines("inline.tsv", unified)
+        assert unified_lines.contains("ext_candidate_score_audit lang=ru scope=typo")
+        assert unified_lines.contains("scoring=unified")
+        assert !unified_lines.contains("превет") && !unified_lines.contains("привет")
+
+        let v2_cases: Vec<ExtContextV2Case> = []
+        v2_cases.push(ExtContextV2Case {
+            id: "csa-pos"
+            sent_id: "1"
+            lang: "ru"
+            split: "dev"
+            family: "single_key"
+            negative: false
+            source: "test"
+            author: "test"
+            prefix: "привет тихо"
+            typed_token: "превет"
+            expected_token: "привет"
+        })
+        v2_cases.push(ExtContextV2Case {
+            id: "csa-neg"
+            sent_id: "1"
+            lang: "ru"
+            split: "val"
+            family: "untouched"
+            negative: true
+            source: "test"
+            author: "test"
+            prefix: "город слово"
+            typed_token: "слово"
+            expected_token: "слово"
+        })
+        let stats = csa_test_stats()
+        stats.rows = v2_cases.len()
+        let v2_fixture = ExtContextV2Fixture {
+            cases: v2_cases.clone()
+            stats: stats
+            bytes: 0
+            sha256: "csa-v2"
+            sentences: 1
+            typo_cases: 1
+            negative_cases: 1
+        }
+        let v2_report = evaluate_ext_context_v2(mut k, "ru", v2_fixture)
+        assert v2_report.score_audit.len() == 2
+        let v2_lines = ext_context_v2_report_lines("ru", v2_report)
+        assert v2_lines.contains("ext_candidate_score_audit lang=ru scope=context_v2 split=dev family=single_key")
+        assert v2_lines.contains("scope=context_v2 split=val family=untouched")
+        assert v2_lines.contains("ext_candidate_score_audit_total lang=ru scope=context_v2 split=devval family=all")
+        assert !v2_lines.contains("превет") && !v2_lines.contains("привет") && !v2_lines.contains("слово")
+
+        let neg_cases: Vec<ExtNegativeCase> = []
+        neg_cases.push(ExtNegativeCase { lang: "ru", category: "distractor", word: "дистрактор" })
+        let no_existing: Vec<kb.eval.EvalCase> = []
+        let neg_report = evaluate_ext_negatives(mut k, "ru", neg_cases, no_existing)
+        assert neg_report.score_audit.len() == 1
+        let neg_lines = ext_negative_report_lines("ru", neg_report, "abc", 4, 0)
+        assert neg_lines.contains("ext_candidate_score_audit lang=ru scope=negative")
+        assert !neg_lines.contains("дистрактор")
+    }
+}

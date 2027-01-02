@@ -216,7 +216,8 @@ enabled, structured events flow through `kb.logging`:
   `typed_ctx_term`, `cand_ctx_term`, `typed_ctx_known`, `cand_ctx_known`,
   `typed_ctx_floor`, `cand_ctx_floor`, `spatial`, `word_prior`, `class_prior`,
   `personal`, `typed_no_error_score`, `candidate_score`, `margin`, `threshold`,
-  `rival_margin`, `correction_class`, `edits`, `accepted` and `gate`. The
+  `rival_margin`, `correction_class`, `edits`, `typed_class`, `cand_type`,
+  `accepted` and `gate`. The
   per-word `src=autocorrect ev=scoring_decision` summary repeats the fields
   for the selected or top candidate plus `source`, `runner`, `runner_score`,
   `has_runner`, `accepted=true|false` and the selected/kept `gate` reason
@@ -242,10 +243,12 @@ enabled, structured events flow through `kb.logging`:
   `gate="safety_guard"` on `ev=decision`, legacy `ev=calibration` and unified
   `ev=scoring_decision`/`ev=calibration`.
 - `src=autocorrect ev=calibration` — in legacy mode: typed word, known flag,
-  bucket (`short`/`medium`/`long`/`extra_long`), candidate, edit/spatial/class
+  `typed_class`, bucket (`short`/`medium`/`long`/`extra_long`), candidate,
+  `cand_type` (`plain`/`elongation`/`split`/`neighbor`/`user`), edit/spatial/class
   costs, evidence/confidence and floors, rival margin/floor, accepted flag,
   `gate` reason, `feature_profile` and `features`; metric
-  `autocorrect.calibration` counts the decision path.
+  `autocorrect.calibration` counts the decision path. Unified calibration
+  lines also carry `typed_class`, `cand_type` and `correction_class`.
 - `src=autocorrect ev=user_fixed` — typed spelling, candidate, and the
   `user_kept`/`user_fixed` gate when a session user-fixed spelling suppresses
   a later rewrite; the corresponding `src=autocorrect ev=decision` keeps
