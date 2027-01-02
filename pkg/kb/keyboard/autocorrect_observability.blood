@@ -76,7 +76,7 @@ pub struct GateDetail {
 
 fn gate_detail(decision: str, value: f64, limit: f64, has_limit: bool) -> GateDetail {
     GateDetail {
-        decision: decision
+        decision: decision.clone()
         value: value
         limit: limit
         has_limit: has_limit
@@ -300,7 +300,7 @@ pub fn known_kept_decision(reason: KeepReason) -> str {
 
 pub fn evidence_guard_decision(reason: str) -> str {
     if reason == "short_oov_keep" || reason == "noctx_distant_plain" || reason == "context_pass" || reason == "known_skip" || reason == "non_plain_skip" || reason == "pass" {
-        reason
+        reason.clone()
     } else if reason == "off" || reason.is_empty() {
         "off"
     } else {

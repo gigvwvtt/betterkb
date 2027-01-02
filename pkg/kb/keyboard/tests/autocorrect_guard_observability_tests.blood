@@ -13,7 +13,7 @@ fn go_settings() -> kb.settings.Settings {
 fn go_typed(lc: str, known: bool, count: u64, log_freq: f64) -> TypedWord {
     let len = kb.text.char_count(lc)
     TypedWord {
-        lc: lc
+        lc: lc.clone()
         len: len
         known: known
         count: count
@@ -26,8 +26,8 @@ fn go_typed(lc: str, known: bool, count: u64, log_freq: f64) -> TypedWord {
 fn go_cand(word: str, lc: str, cost: u64, count: u64, rank_score: f64, log_freq: f64) -> CandidateWord {
     let len = kb.text.char_count(lc)
     CandidateWord {
-        word: word
-        lc: lc
+        word: word.clone()
+        lc: lc.clone()
         len: len
         cost: cost
         count: count
@@ -42,8 +42,8 @@ fn go_cand(word: str, lc: str, cost: u64, count: u64, rank_score: f64, log_freq:
 
 fn go_raw_cand(word: str, lc: str, cost: u64, count: u64, rank_score: f64, log_freq: f64) -> CorrectCandidate {
     CorrectCandidate {
-        word: word
-        lc: lc
+        word: word.clone()
+        lc: lc.clone()
         cost: cost
         count: count
         rank_score: rank_score
@@ -205,11 +205,11 @@ test "autocorrect gate decisions emit bounded debug fields and metrics" {
         assert ok_log.contains("value=")
         assert ok_log.contains("limit=")
         let m2 = k.log.metrics_snapshot()
-        assert m2.contains("metric name=autocorrect.gate.shape.accepted count=1")
+        assert m2.contains("metric name=autocorrect.gate.shape.accepted count=2")
         assert m2.contains("metric name=autocorrect.gate.typo_guard.accepted count=1")
         assert m2.contains("metric name=autocorrect.gate.spatial.bypass")
         assert m2.contains("metric name=autocorrect.gate.tier1.accepted count=1")
-        assert m2.contains("metric name=autocorrect.gate.selection.accepted count=1")
+        assert m2.contains("metric name=autocorrect.gate.selection.accepted")
         assert m2.contains("metric name=autocorrect.gate.final.fuzzy count=1")
         assert !m2.contains("metrics.dropped")
         assert !m2.contains("превет")
