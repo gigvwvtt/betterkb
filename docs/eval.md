@@ -29,7 +29,7 @@ touch or swipe corpus is copied into the repository.
 | `q6_eval.blood` | Q6 context-model next-word evaluation over authored probes or a held-out corpus: top-1, top-5, coverage, MRR, in-vocabulary rate and next-token perplexity. Output uses stable `q6_eval key=value` lines. |
 | `q6_display_eval.blood` | Authored synthetic display-side Russian `е`/`ё` restoration cases for Q6 surface output: restored (`еще` -> `ещё`), ambiguous minimal pairs (`все`/`всё`, `берет`/`берёт`, `все-таки`/`всё-таки`) and negative exact/already-`ё`/missing cases. Output uses stable `q6_display_eval key=value` counts; canonical Q6 metrics stay unchanged. |
 | `unified_scorecard.blood` | Shared rows, text report and `betterkb.eval.unified.v1` JSON. Rates come from the same helpers for both renderers. |
-| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate and candidate-stage attribution, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_morph_guard_eval` and `ext_nextword_eval key=value` lines. |
+| `external_eval.blood` | Report-only external evaluation over frozen RuSpellGold word pairs and Tatoeba held-out sentences: parsers with skip-reason counts, fixture bytes/SHA-256, deterministic bootstrap confidence intervals (1,000 replicates, fixed seed `20270102`), per-group typo breakdowns, counts-only kept-row gate, candidate-stage, hard-guard morphology attribution and no-candidate target-coverage diagnostics, Q6 corpus metrics and production next-word pipeline metrics. Output uses stable `ext_typo_eval`, `ext_typo_gate_eval`, `ext_typo_stage_eval`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval` and `ext_nextword_eval key=value` lines. |
 | `timing.blood` | In-process `kb.keyboard.load` and `load_lazy` samples. The first full load is the cold sample and later loads are warm-cache medians. These are load approximations, not keyboard-show or device timings. |
 | `golden.blood`, `golden_snapshots.blood` | Builders for autocorrect, candidates, swipe, next-word and spatial-gate snapshots, plus read-only check and explicit update helpers. |
 
@@ -137,9 +137,22 @@ presence `state` (`present`/`absent`) and stage `gate` with a `count`.
 `cand_rule_class`, `cand_rule_suffix`, `stem_match`, `suffix_match`) and
 `count`. The eval temporarily enables the bounded debug log to read these
 stable gate fields and drains it per case; no word, candidate or sentence text
-is emitted.
-The suite is report-only: tests assert runner success, determinism, parser
-counts and metric bounds, not a quality floor.
+is emitted. Kept rows whose final `gate=no_candidate` also emit
+`ext_typo_coverage_eval` counts per active language and group (`all`,
+`kind:spelling`, `kind:yo`). The eval looks the expected target up in the
+active production dictionary and records `target_present`/`target_absent`,
+target `target_user`, `target_rare_only` and `target_zero_count` subsets,
+edit-distance buckets `dist_0`/`dist_1`/`dist_2`/`dist_3plus` split by target
+presence (`present_dist_*`/`absent_dist_*`), length relation (`same_len`,
+`target_longer`, `target_shorter`), typed and target length windows (`<=4`,
+`5-8`, `>=9`) and `neighbor_eligible` (a present usable target at distance 1
+with same length and typed length >= 5, which the same-length neighbor
+fallback can generate). Distance is the policy code-point
+optimal-string-alignment count used by autocorrect; its saturated `9` value
+falls in `3plus`. These are counts only: no typed, expected or candidate word
+and no dictionary entry ID is emitted. The suite is report-only: tests assert
+runner success, determinism, parser counts and metric bounds, not a quality
+floor.
 
 Rerun locally from the repository root after building the CLI:
 
@@ -233,6 +246,36 @@ length, cost, rank or distant-edit filters, 7 on `known_common`, 32 on
 `no_candidate`, and 6 on `rival_margin`. These are report-only counts, not a
 quality floor, and no production default changes with this measurement.
 
+### Report-only no_candidate coverage baseline
+
+The kept `no_candidate` target-coverage snapshot comes from CI run
+[`53273966109`](https://github.com/gigvwvtt/betterkb/actions/runs/53273966109)
+on `2027-01-02`, commit `a3c5caf` (check job `164980937870`, `external-eval.log`
+from the check job). It uses the same staged public CLI data and reproduces the
+57/32/25 kept `no_candidate` counts above.
+
+| Coverage field | `all` (57) | `kind:spelling` (32) | `kind:yo` (25) |
+|---|---:|---:|---:|
+| `target_present` | 23 | 9 | 14 |
+| `target_absent` | 34 | 23 | 11 |
+| `dist_1` / `dist_2` / `dist_3plus` | 49 / 7 / 1 | 24 / 7 / 1 | 25 / 0 / 0 |
+| `present_dist_1` / `present_dist_2` / `present_dist_3plus` | 19 / 3 / 1 | 5 / 3 / 1 | 14 / 0 / 0 |
+| `absent_dist_1` / `absent_dist_2` / `absent_dist_3plus` | 30 / 4 / 0 | 19 / 4 / 0 | 11 / 0 / 0 |
+| `same_len` / `target_longer` / `target_shorter` | 41 / 7 / 9 | 16 / 7 / 9 | 25 / 0 / 0 |
+| `typed_len_le4` / `typed_len_5_8` / `typed_len_ge9` | 1 / 19 / 37 | 1 / 8 / 23 | 0 / 11 / 14 |
+| `target_len_le4` / `target_len_5_8` / `target_len_ge9` | 0 / 19 / 38 | 0 / 8 / 24 | 0 / 11 / 14 |
+| `neighbor_eligible` | 14 | 0 | 14 |
+
+`dist_0`, `target_user`, `target_rare_only` and `target_zero_count` were `0` in
+every group. For the 32 kept spelling rows, 23 expected targets are absent from
+the active public dictionary and 9 are present (5 at distance 1, 3 at distance
+2, 1 at distance 3+); none of the 9 present targets satisfies the neighbor
+fallback preconditions (`neighbor_eligible=0`). All 25 kept `kind:yo` rows are
+same-length distance-1 pairs; 14 targets are present and neighbor-eligible. The
+`no_candidate` gate can be overwritten by an empty final `tier2` stage for typed
+length >= 9, so some of these rows may have had earlier candidates rejected
+instead of none generated. These are report-only counts, not a quality floor.
+
 ## Benchmarks
 
 Benchmark scripts use only the Python standard library and need a built CLI,
@@ -276,10 +319,10 @@ third-party corpus data for normal PR checks.
 - Public data guard: `check-public-assets --verify` prints `[FAIL]` lines and a
   final `SUMMARY: check_public_assets ...` line.
 - External eval: `eval external` prints `ext_typo_eval`, `ext_typo_gate_eval`,
-  `ext_typo_stage_eval`, `ext_typo_morph_guard_eval` and `ext_nextword_eval`
-  lines with fixture bytes/SHA-256,
+  `ext_typo_stage_eval`, `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`
+  and `ext_nextword_eval` lines with fixture bytes/SHA-256,
   input/skip counters, metric counts/rates, bootstrap CI fields and counts-only
-  kept-row gate attribution; CI writes them to the job summary and
+  kept-row gate, stage and no-candidate target-coverage attribution; CI writes them to the job summary and
   `external-eval.log`.
 - APK asset check: the `android` job prints required and forbidden asset lines
   and ends with `SUMMARY: apk_public_assets status=PASS` or `FAIL`.
