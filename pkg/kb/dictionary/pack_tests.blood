@@ -202,7 +202,7 @@ fn pack_parity_check(lang: kb.lang.Lang, text: str) needs { std.sys.Fs } fails {
     assert d.is_packed()
     assert d.pack_format_version() == 2u64
     assert d.pack_ids_encoding_name() == "delta128"
-    assert d.pack_codes_encoding_name() == "u6"
+    assert d.pack_codes_encoding_name() == "u8"
     assert d.entries_len() == ref_d.entries_len()
     let i: u64 = 0
     while i < ref_d.entries_len() {

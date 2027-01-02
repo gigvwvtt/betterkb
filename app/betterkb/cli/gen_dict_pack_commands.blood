@@ -11,8 +11,8 @@ fn gen_dict_pack_usage() -> str {
     s.push("\n")
     s.push("Builds a versioned immutable dictionary pack from a public tab-weight\n")
     s.push("frequency text file. The text file stays the authoring/fallback source.\n")
-    s.push("Default: BKD2 with delta/bit-packed id columns and 6-bit codes when the\n")
-    s.push("alphabet has at most 63 letters; --codes u8 keeps raw 8-bit codes.\n")
+    s.push("Default: BKD2 with delta/bit-packed id columns and raw 8-bit codes;\n")
+    s.push("--codes auto selects 6-bit codes when the alphabet has at most 63 letters.\n")
     s
 }
 
@@ -22,7 +22,7 @@ pub fn cmd_gen_dict_pack(args: Vec<str>, mut_i: u64) -> u8 needs { std.sys.Stdio
     let input = ""
     let output = ""
     let format_s = "bkd2"
-    let codes_s = "auto"
+    let codes_s = "u8"
     while i < args.len() {
         let a = args[i].clone()
         if a == "--help" || a == "-h" {

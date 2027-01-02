@@ -210,54 +210,7 @@ pub fn WordShape.set_word_id_filtered(mut w: WordShape, d: kb.dictionary.Dict, l
     w.set_word_id_filtered_codes(d, l, id, e.code_off.to_u64(), e.len.to_u64(), min_points, min_len, max_len)
 }
 
-fn WordShape.fill_from_code_bytes(mut w: WordShape, l: SwipeLayout, codes: [u8], clen: u64) {
-    w.x.clear()
-    w.y.clear()
-    w.dist.clear()
-    w.points = 0
-    let last: i64 = -1
-    let px: f64 = 0.0
-    let py: f64 = 0.0
-    let total: f64 = 0.0
-    let i: u64 = 0u64
-    while i < clen {
-        let idx = codes[i].to_i64()
-        if idx != last {
-            let iu = idx.to_u64()
-            let nx = l.x[iu]
-            let ny = l.y[iu]
-            if w.points > 0 {
-                let dx = nx - px
-                let dy = ny - py
-                let mut_step = std.f64.sqrt(dx * dx + dy * dy)
-                if mut_step < 0.04 {
-                    mut_step = 0.0
-                }
-                total += mut_step
-            }
-            w.dist.push(total)
-            w.x.push(nx)
-            w.y.push(ny)
-            w.points += 1
-            last = idx
-            px = nx
-            py = ny
-        }
-        i += 1u64
-    }
-    if w.points < 2 {
-        w.length = 0.0
-    } else {
-        w.length = total
-    }
-}
-
 pub fn WordShape.set_word_id_filtered_codes(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64, code_off: u64, code_len: u64, min_points: u64, min_len: f64, max_len: f64) -> bool {
-    let code_buf = [0u8; 64]
-    w.set_word_id_filtered_codes_buf(d, l, id, code_off, code_len, min_points, min_len, max_len, mut code_buf[0u64..64u64])
-}
-
-pub fn WordShape.set_word_id_filtered_codes_buf(mut w: WordShape, d: kb.dictionary.Dict, l: SwipeLayout, id: u64, code_off: u64, code_len: u64, min_points: u64, min_len: f64, max_len: f64, mut code_buf: [u8]) -> bool {
     let last: i64 = -1
     let px: f64 = 0.0
     let py: f64 = 0.0
@@ -274,8 +227,9 @@ pub fn WordShape.set_word_id_filtered_codes_buf(mut w: WordShape, d: kb.dictiona
         if codes_direct && codes.len() < clen {
             bad = true
         }
-        let use_buf = !codes_direct && clen <= code_buf.len
-        if use_buf && d.fill_entry_codes_u8(off, clen, mut code_buf) != clen {
+        let code_buf: [u8; 64] = [0u8; 64]
+        let use_buf = !codes_direct && clen <= 64u64
+        if use_buf && d.fill_entry_codes_u8(off, clen, mut code_buf[0u64..64u64]) != clen {
             bad = true
         }
         let mut_ci: u64 = 0
@@ -320,48 +274,36 @@ pub fn WordShape.set_word_id_filtered_codes_buf(mut w: WordShape, d: kb.dictiona
             }
             mut_ci += 1
         }
-        if bad || too_long || points < min_points || total < min_len {
-            w.points = 0
-            w.length = 0.0
-            return false
-        }
-        if codes_direct && codes.len() >= clen {
-            w.fill_from_code_bytes(l, codes, clen)
-        } else if use_buf {
-            w.fill_from_code_bytes(l, code_buf, clen)
-        } else {
-            w.set_word_id_codes(d, l, id, code_off, code_len)
-        }
-        return true
-    }
-    let text = d.entry_text(id)
-    for c in text.chars() {
-        let idx = kb.dictionary.Dict.alpha_index(d, c)
-        if idx < 0 || !l.present[idx.to_u64()] {
-            bad = true
-            break
-        }
-        if idx != last {
-            let iu = idx.to_u64()
-            let nx = l.x[iu]
-            let ny = l.y[iu]
-            if points > 0 {
-                let dx = nx - px
-                let dy = ny - py
-                let mut_step = std.f64.sqrt(dx * dx + dy * dy)
-                if mut_step < 0.04 {
-                    mut_step = 0.0
-                }
-                total += mut_step
-                if total > max_len {
-                    too_long = true
-                    break
-                }
+    } else {
+        let text = d.entry_text(id)
+        for c in text.chars() {
+            let idx = kb.dictionary.Dict.alpha_index(d, c)
+            if idx < 0 || !l.present[idx.to_u64()] {
+                bad = true
+                break
             }
-            points += 1
-            last = idx
-            px = nx
-            py = ny
+            if idx != last {
+                let iu = idx.to_u64()
+                let nx = l.x[iu]
+                let ny = l.y[iu]
+                if points > 0 {
+                    let dx = nx - px
+                    let dy = ny - py
+                    let mut_step = std.f64.sqrt(dx * dx + dy * dy)
+                    if mut_step < 0.04 {
+                        mut_step = 0.0
+                    }
+                    total += mut_step
+                    if total > max_len {
+                        too_long = true
+                        break
+                    }
+                }
+                points += 1
+                last = idx
+                px = nx
+                py = ny
+            }
         }
     }
     if bad || too_long || points < min_points || total < min_len {

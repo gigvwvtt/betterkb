@@ -588,7 +588,6 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
     let ids_delta = d.pack_has_ids_delta()
     let mut_id_block = [0u32; 128]
     let mut_loaded_block: u64 = std.u64.MAX
-    let code_scratch = [0u8; 64]
     let packed_spatial_off: [u8] = d.pack_section_bytes(kb.dictionary.PK_SPATIAL_OFF)
     let packed_spatial_ids: [u8] = d.pack_section_bytes(kb.dictionary.PK_SPATIAL_IDS)
     let mut_word_shape = ws
@@ -652,7 +651,7 @@ fn match_candidates(d: kb.dictionary.Dict, l: SwipeLayout, raw_x: [f64], raw_y: 
                         continue
                     }
                 }
-                if !mut_word_shape.set_word_id_filtered_codes_buf(d, l, id64, entry.code_off.to_u64(), entry.len.to_u64(), min_points, f16, max_len, mut code_scratch[0u64..64u64]) {
+                if !mut_word_shape.set_word_id_filtered_codes(d, l, id64, entry.code_off.to_u64(), entry.len.to_u64(), min_points, f16, max_len) {
                     continue
                 }
                 let lim = if is_rare { 0.2 } else { error_limit }
