@@ -311,6 +311,39 @@ CI runs both scoring modes on the same external evaluation and appends the
 paired `ext_typo_eval`, context typo, negative, attribution-presence and timing
 lines to the job summary (`autocorrect-scoring-eval.log`).
 
+### Candidate-generator recall audit and bounded candidate pool (opt-in)
+
+`pkg/kb/keyboard/autocorrect_pool.blood` adds two report-only/diagnostic
+surfaces that do not change the default legacy path:
+
+- `autocorrect_generator_audit` replays the bounded production stage scopes
+  (elongation, tier-1 shallow cap 3000 limit 12, deep cap 12000 limit 12,
+  neighbor cap 12, split cap 8 common-only, tier-2 cap 4000 limit 12 and a
+  residual extended cap 32000 limit 64 probe) around each target-present
+  fixture row and records bucket position, target cost, pool rank, per-stage
+  presence and finite miss reasons (`scan_limit_rank`, `candidate_cap`,
+  `max_dist`, `length_gate`, `rare_only`, `zero_count`, `not_indexed`,
+  `single_token_only`, `no_common_halves`, `below_min_len`, `search_unreachable`
+  and `target_filtered`). It reports generation separately from downstream
+  policy acceptance. `eval external` emits counts-only
+  `ext_candidate_audit lang=ru scope=typo|context outcome=corrected|kept|wrong stage=... probe=... state=... reason=... count=N`
+  lines and a bounded timing/recall summary
+  `ext_candidate_pool_eval lang=... scope=... target_present=... generated_production=... generated_pool=... generated_extended=... pool_cases=... pool_elapsed_us_total=... pool_elapsed_us_max=...`.
+  No typed, expected or candidate text is emitted.
+- `autocorrect_candidate_pool` runs the same bounded stages under an explicit
+  `AutocorrectPoolBudget` (per-stage scan limits and candidate limits, final
+  pool limit 16, optional emergency elapsed cap 25 ms), deduplicates by
+  lowercase word, keeps the lower-cost candidate and prefers stronger
+  dictionary evidence on equal cost, sorts deterministically by cost then
+  evidence then word, and returns bounded stage hit, dedup, cap, elapsed and
+  selected-size fields. `Keyboard.autocorrect_pool` is `false` by default;
+  `eval external --autocorrect-pool legacy|pool` (also accepts `off|on`)
+  selects the opt-in pool path together with either scoring mode. The CI step
+  paired `legacy|pool` across `legacy|unified` scoring and appends timing,
+  `ext_candidate_pool_eval`, partition, context and protected-negative lines
+  to `autocorrect-pool-eval.log`; the default remains legacy unless paired CI
+  shows a recall gain without wrong-exposure or latency regression.
+
 ### Report-only CI baseline
 
 The current baseline comes from CI run
@@ -824,6 +857,7 @@ third-party corpus data for normal PR checks.
   `ext_typo_morph_guard_eval`, `ext_typo_coverage_eval`,
   `ext_typo_absent_source_eval`, `ext_context_typo_eval`,
   `ext_context_typo_family`, `ext_negative_eval`, `ext_negative_summary`,
+  `ext_candidate_audit`, `ext_candidate_pool_eval`,
   `ext_autocorrect_scoring_eval` and `ext_nextword_eval` lines with fixture bytes/SHA-256, input/skip counters,
   metric counts/rates, bootstrap CI fields, deterministic split groups and
   counts-only kept-row gate, stage, candidate-probe, winner-trace,

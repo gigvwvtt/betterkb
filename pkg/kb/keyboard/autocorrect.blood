@@ -488,6 +488,9 @@ fn log_deep_search(mut k: Keyboard, typed: str, shallow_word: str, shallow_edits
 struct StageTrace {
     tier1_hits: u64
     tier1_gate: str
+    pool_used: bool
+    pool_size: u64
+    pool_cap_hit: bool
     deep_attempted: bool
     deep_hits: u64
     deep_gate: str
@@ -514,6 +517,9 @@ fn log_stage_trace(mut k: Keyboard, trace: StageTrace) {
         kb.logging.text("lang", k.lang.code()),
         kb.logging.uint("tier1_hits", trace.tier1_hits),
         kb.logging.text("tier1_gate", trace.tier1_gate),
+        kb.logging.flag("pool_used", trace.pool_used),
+        kb.logging.uint("pool_size", trace.pool_size),
+        kb.logging.flag("pool_cap_hit", trace.pool_cap_hit),
         kb.logging.flag("deep_attempted", trace.deep_attempted),
         kb.logging.uint("deep_hits", trace.deep_hits),
         kb.logging.text("deep_gate", trace.deep_gate),
@@ -786,9 +792,23 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         return false
     }
     let typed = typed_word(k, lc)
-    let tier1 = autocorrect_tier1(mut k, lc)
+    let pool_used = k.autocorrect_pool
+    let mut_pool_size: u64 = 0
+    let mut_pool_cap_hit = false
+    let tier1: Vec<CorrectCandidate> = []
+    if pool_used {
+        let built = autocorrect_candidate_pool(mut k, lc, default_autocorrect_pool_budget())
+        mut_pool_size = built.pool_size
+        mut_pool_cap_hit = built.any_cap_hit || built.dropped_cap > 0
+        let candidates = built.candidates.clone()
+        log_autocorrect_pool_search(mut k, word.clone(), built)
+        tier1 = candidates
+    } else {
+        tier1 = autocorrect_tier1(mut k, lc)
+    }
     let tier1_hits = tier1.len()
-    let p1 = pick_correction(mut k, typed, lc, tier1, false, log_on, context_before, .Confidence, "tier1", uctx)
+    let pick_source = if pool_used { "pool" } else { "tier1" }
+    let p1 = pick_correction(mut k, typed, lc, tier1, false, log_on, context_before, .Confidence, pick_source, uctx)
     let mut_best: Option<CandidateWord> = p1.best
     let mut_reason = p1.last_reason
     let mut_word = p1.last_word
@@ -797,8 +817,8 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     let mut_accepted: Vec<CandidateWord> = p1.accepted
     let mut_context_resolved = p1.context_resolved
     let mut_maxd = maxd1
-    let mut_gate = "fuzzy"
-    let mut_stage = "tier1"
+    let mut_gate = if pool_used { "candidate_pool" } else { "fuzzy" }
+    let mut_stage = if pool_used { "pool" } else { "tier1" }
     let tier1_gate = keep_reason_name(p1.last_reason)
     let deep_attempted = false
     let deep_hits: u64 = 0
@@ -824,7 +844,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         .Some(b) => plain_edit_count(typed.lc, b.lc),
         .None => 0,
     }
-    if shallow_edits >= 2 {
+    if !pool_used && shallow_edits >= 2 {
         deep_attempted = true
         let deep_enabled = autocorrect_feature_enabled(k.tuning.features, .DeepScan)
         if deep_enabled {
@@ -853,7 +873,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
             log_deep_search(mut k, word, shallow_word, shallow_edits, "", false, false)
         }
     }
-    if mut_best is .None && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
+    if !pool_used && mut_best is .None && k.lang == .Ru && wlen >= AUTOCORRECT_MULTIWORD_MIN_LEN {
         split_attempted = true
         let splits = autocorrect_split_candidates(k, lc)
         split_hits = splits.len()
@@ -896,7 +916,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         log_split_search(mut k, word, split_hits, split_word, split_accepted, split_reason)
     }
-    if mut_best is .None && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
+    if !pool_used && mut_best is .None && kb.text.char_count(lc) >= AUTOCORRECT_NEIGHBOR_MIN_LEN {
         neighbor_attempted = true
         let neighbors = autocorrect_neighbor_candidates(mut k, lc)
         neighbor_hits = neighbors.len()
@@ -939,7 +959,7 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
         }
         log_neighbor_search(mut k, word, neighbor_hits, neighbor_word, neighbor_accepted, neighbor_reason)
     }
-    if mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
+    if !pool_used && mut_best is .None && wlen >= AUTOCORRECT_WIDE_MIN_LEN {
         tier2_attempted = true
         let pre_gate = mut_gate.clone()
         let pre_reason_enum = mut_reason
@@ -987,6 +1007,9 @@ fn commit_unknown_word(mut k: Keyboard, start: u64, end: u64, word: str, lc: str
     log_stage_trace(mut k, StageTrace {
         tier1_hits: tier1_hits
         tier1_gate: tier1_gate
+        pool_used: pool_used
+        pool_size: mut_pool_size
+        pool_cap_hit: mut_pool_cap_hit
         deep_attempted: deep_attempted
         deep_hits: deep_hits
         deep_gate: deep_gate

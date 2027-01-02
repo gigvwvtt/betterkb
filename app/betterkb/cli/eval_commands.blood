@@ -445,6 +445,7 @@ fn eval_external_usage() -> str {
     s.push("  --limit N                suggestion/rank limit (default ${kb.eval.EXT_DEFAULT_LIMIT})\n")
     s.push("  --max-targets N          production pipeline targets per sentence (default ${kb.eval.EXT_PIPELINE_MAX_TARGETS})\n")
     s.push("  --autocorrect-scoring M  autocorrect scoring path: legacy|unified (default legacy)\n")
+    s.push("  --autocorrect-pool M     candidate generation path: legacy|pool (default legacy)\n")
     s.push("  --help                   show this help\n")
     s
 }
@@ -472,6 +473,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     let max_targets = kb.eval.EXT_PIPELINE_MAX_TARGETS
     let scoring = kb.keyboard.AutocorrectScoringMode.Legacy
     let scoring_explicit = false
+    let use_pool = false
     let i = start
     while i < args.len() {
         let flag = args[i].clone()
@@ -526,6 +528,17 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
             }
             scoring_explicit = true
             i += 2
+        } else if flag == "--autocorrect-pool" {
+            let raw = args[i + 1].clone()
+            if raw == "legacy" || raw == "off" {
+                use_pool = false
+            } else if raw == "pool" || raw == "on" {
+                use_pool = true
+            } else {
+                std.sys.Stdio.eprintln("eval external: --autocorrect-pool expects legacy|pool")
+                return 2
+            }
+            i += 2
         } else {
             std.sys.Stdio.eprintln("eval external: unknown option: ${flag}")
             return 2
@@ -570,6 +583,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
     kb.keyboard.set_language(mut typo_k, .Ru)
     kb.keyboard.set_incognito(mut typo_k, true)
     typo_k.autocorrect_scoring = scoring
+    typo_k.autocorrect_pool = use_pool
     let typo_report = kb.eval.evaluate_ext_typo(mut typo_k, typo_fixture)
     out(kb.eval.ext_typo_report_lines(typo_path.clone(), typo_report.clone()))?
     if scoring_explicit {
@@ -641,6 +655,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
             }
         }
         pk.autocorrect_scoring = scoring
+        pk.autocorrect_pool = use_pool
         let pipeline_report = kb.eval.evaluate_ext_pipeline(mut pk, fixture.clone(), max_targets)
         out(kb.eval.ext_nextword_pipeline_line(fixture_path.clone(), lang.clone(), fixture.clone(), pipeline_report, max_targets))?
 
