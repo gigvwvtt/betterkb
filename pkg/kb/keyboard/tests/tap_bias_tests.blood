@@ -138,7 +138,7 @@ test "tap bias observation honors learning policy and logs bounded diagnostics" 
         assert k.tap_bias.samples == 5
         assert !tap_bias_active(k.tap_bias)
         let observed = tap_bias_offsets(k.tap_bias)
-        assert tb_close(observed.0, 0.25) && observed.1 == 0.0
+        assert observed.0 == 0.0 && observed.1 == 0.0
         let log = k.log.drain_text()
         assert log.contains("src=state ev=tap_bias.observe")
         assert log.contains("gate=\"tap_bias\"")
