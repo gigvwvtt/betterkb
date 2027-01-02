@@ -133,6 +133,18 @@ pub const UNIFIED_ITER5_NOCTX_COST_FAR: u64 = 10
 pub const UNIFIED_ITER5_NOCTX_LEN_SHORT: u64 = 5
 pub const UNIFIED_ITER5_NOCTX_LEN_MID: u64 = 7
 
+// Iteration 6 report-only promotion combos on raw_s035. Combos combine the
+// recall-neutral short evidence guard, intermediate normalized spatial
+// weights and an optional acceptance-threshold relief applied only when
+// context terms are active. Values stay opt-in; defaults remain off.
+pub const UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15: f64 = 0.15
+pub const UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_20: f64 = 0.20
+pub const UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_04: f64 = 0.04
+pub const UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_06: f64 = 0.06
+pub const UNIFIED_ITER6_CTX_ACTIVE_MIN_DELTA_ANY: f64 = -1000.0
+pub const UNIFIED_ITER6_CTX_ACTIVE_MIN_DELTA_NONNEG: f64 = 0.0
+pub const UNIFIED_ITER6_SPATIAL_WEIGHT_045: f64 = 0.45
+
 @derive(Copy)
 pub struct UnifiedScoringParams {
     pub context_mode: UnifiedContextMode
@@ -140,6 +152,9 @@ pub struct UnifiedScoringParams {
     pub ctx_prob_floor: f64
     pub ctx_neg_floor: f64
     pub ctx_aux_neutral: bool
+    pub ctx_active_threshold_relief: f64
+    pub ctx_active_margin_relief: f64
+    pub ctx_active_min_delta: f64
     pub short_oov_keep_len: u64
     pub noctx_cost_min: u64
     pub noctx_len_max: u64
@@ -169,6 +184,9 @@ pub fn unified_base_params() -> UnifiedScoringParams {
         ctx_prob_floor: UNIFIED_CTX_PROB_FLOOR
         ctx_neg_floor: 0.0
         ctx_aux_neutral: false
+        ctx_active_threshold_relief: 0.0
+        ctx_active_margin_relief: 0.0
+        ctx_active_min_delta: UNIFIED_ITER6_CTX_ACTIVE_MIN_DELTA_ANY
         short_oov_keep_len: 0u64
         noctx_cost_min: 0u64
         noctx_len_max: 0u64
@@ -356,6 +374,63 @@ pub fn unified_params_for_variant(variant: str) -> UnifiedScoringParams {
         p.noctx_len_max = UNIFIED_ITER5_NOCTX_LEN_SHORT
         return p
     }
+    if name == "combo_raw035_ev2" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER3_SPATIAL_WEIGHT_035
+        p.short_oov_keep_len = 2u64
+        return p
+    }
+    if name == "combo_raw040_ctxrel15_mrel04_ev2" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER4_SPATIAL_WEIGHT
+        p.ctx_active_threshold_relief = UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15
+        p.ctx_active_margin_relief = UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_04
+        p.short_oov_keep_len = 2u64
+        return p
+    }
+    if name == "combo_raw045_ctxrel15_mrel04_ev2" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER6_SPATIAL_WEIGHT_045
+        p.ctx_active_threshold_relief = UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15
+        p.ctx_active_margin_relief = UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_04
+        p.short_oov_keep_len = 2u64
+        return p
+    }
+    if name == "combo_raw045_ctxrel20_mrel06_ev2" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER6_SPATIAL_WEIGHT_045
+        p.ctx_active_threshold_relief = UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_20
+        p.ctx_active_margin_relief = UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_06
+        p.short_oov_keep_len = 2u64
+        return p
+    }
+    if name == "combo_raw040_ctxrel15_mrel04_sup_ev2" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER4_SPATIAL_WEIGHT
+        p.ctx_active_threshold_relief = UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15
+        p.ctx_active_margin_relief = UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_04
+        p.ctx_active_min_delta = UNIFIED_ITER6_CTX_ACTIVE_MIN_DELTA_NONNEG
+        p.short_oov_keep_len = 2u64
+        return p
+    }
+    if name == "combo_raw045_ctxrel15_mrel04_sup_ev2" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER6_SPATIAL_WEIGHT_045
+        p.ctx_active_threshold_relief = UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_15
+        p.ctx_active_margin_relief = UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_04
+        p.ctx_active_min_delta = UNIFIED_ITER6_CTX_ACTIVE_MIN_DELTA_NONNEG
+        p.short_oov_keep_len = 2u64
+        return p
+    }
+    if name == "combo_raw045_ctxrel20_mrel06_sup_ev2" {
+        let p = unified_iter3_low_margin_base()
+        p.spatial_weight = UNIFIED_ITER6_SPATIAL_WEIGHT_045
+        p.ctx_active_threshold_relief = UNIFIED_ITER6_CTX_ACTIVE_THRESHOLD_RELIEF_20
+        p.ctx_active_margin_relief = UNIFIED_ITER6_CTX_ACTIVE_MARGIN_RELIEF_06
+        p.ctx_active_min_delta = UNIFIED_ITER6_CTX_ACTIVE_MIN_DELTA_NONNEG
+        p.short_oov_keep_len = 2u64
+        return p
+    }
     unified_default_params()
 }
 
@@ -387,11 +462,40 @@ pub fn unified_variant_valid(raw: str) -> bool {
         || name == "evshort3_far8l5"
         || name == "evfar10l7"
         || name == "evfar8l5"
+        || name == "combo_raw035_ev2"
+        || name == "combo_raw040_ctxrel15_mrel04_ev2"
+        || name == "combo_raw045_ctxrel15_mrel04_ev2"
+        || name == "combo_raw045_ctxrel20_mrel06_ev2"
+        || name == "combo_raw040_ctxrel15_mrel04_sup_ev2"
+        || name == "combo_raw045_ctxrel15_mrel04_sup_ev2"
+        || name == "combo_raw045_ctxrel20_mrel06_sup_ev2"
 }
 
 pub fn unified_source_is_aux(source: str) -> bool {
     let s = kb.text.lower(source.trim())
     s == "deep" || s == "split" || s == "neighbor" || s == "tier2"
+}
+
+pub fn unified_context_threshold(params: UnifiedScoringParams, base: f64, context_terms: bool, context_delta: f64) -> f64 {
+    if context_terms && context_delta >= params.ctx_active_min_delta && params.ctx_active_threshold_relief > 0.0 {
+        let mut_v = base - params.ctx_active_threshold_relief
+        if mut_v < 0.05 {
+            mut_v = 0.05
+        }
+        return mut_v
+    }
+    base
+}
+
+pub fn unified_context_rival_margin(params: UnifiedScoringParams, base: f64, context_terms: bool, context_delta: f64) -> f64 {
+    if context_terms && context_delta >= params.ctx_active_min_delta && params.ctx_active_margin_relief > 0.0 {
+        let mut_v = base - params.ctx_active_margin_relief
+        if mut_v < 0.01 {
+            mut_v = 0.01
+        }
+        return mut_v
+    }
+    base
 }
 
 pub struct UnifiedCtxGate {
@@ -552,6 +656,7 @@ pub struct UnifiedCandidateScore {
     pub ctx_known: bool
     pub ctx_floor: bool
     pub ctx_gated: bool
+    pub ctx_active_relief: bool
     pub ctx_gate_rule: str
     pub spatial_term: f64
     pub word_prior: f64
@@ -999,6 +1104,12 @@ pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext,
     let fb = feedback_lookup(k, typed.lc.clone(), cand.lc.clone())
     let mut_feedback = fb.adjustment
     let total = mut_ctx.term + mut_spatial + mut_prior + mut_class + mut_personal + mut_feedback
+    let context_delta = mut_ctx.term - ctx.typed_ctx_term
+    let base_threshold = unified_accept_threshold_with(ctx.params, typed, cand, cls)
+    let mut_threshold = unified_context_threshold(ctx.params, base_threshold, ctx.context_terms, context_delta)
+    let base_margin = unified_rival_margin_with(ctx.params, typed, cls)
+    let mut_rival_margin = unified_context_rival_margin(ctx.params, base_margin, ctx.context_terms, context_delta)
+    let mut_ctx_active_relief = mut_threshold != base_threshold || mut_rival_margin != base_margin
     UnifiedCandidateScore {
         class: cls
         edits: edits
@@ -1010,6 +1121,7 @@ pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext,
         ctx_known: mut_ctx.known
         ctx_floor: mut_ctx.floor_hit
         ctx_gated: mut_ctx_gated
+        ctx_active_relief: mut_ctx_active_relief
         ctx_gate_rule: mut_ctx_gate_rule
         spatial_term: mut_spatial
         word_prior: mut_prior
@@ -1018,8 +1130,8 @@ pub fn unified_score_candidate_for_source(k: Keyboard, ctx: UnifiedScoreContext,
         feedback_term: mut_feedback
         total: total
         delta: total - ctx.typed_score
-        threshold: unified_accept_threshold_with(ctx.params, typed, cand, cls)
-        rival_margin: unified_rival_margin_with(ctx.params, typed, cls)
+        threshold: mut_threshold
+        rival_margin: mut_rival_margin
     }
 }
 
@@ -1069,6 +1181,7 @@ fn unified_log_candidate(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typed
         kb.logging.flag("cand_ctx_known", sc.ctx_known),
         kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
         kb.logging.flag("ctx_gated", sc.ctx_gated),
+        kb.logging.flag("ctx_active_relief", sc.ctx_active_relief),
         kb.logging.text("ctx_gate_rule", sc.ctx_gate_rule.clone()),
         kb.logging.text("family", "scoring"),
         kb.logging.text("decision", gate),
@@ -1128,6 +1241,7 @@ pub fn log_unified_scoring_decision(mut k: Keyboard, ctx: UnifiedScoreContext, t
         kb.logging.flag("cand_ctx_known", sc.ctx_known),
         kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
         kb.logging.flag("ctx_gated", sc.ctx_gated),
+        kb.logging.flag("ctx_active_relief", sc.ctx_active_relief),
         kb.logging.text("ctx_gate_rule", sc.ctx_gate_rule.clone()),
         kb.logging.flag("threshold_ok", threshold_ok),
         kb.logging.flag("rival_ok", rival_ok),
@@ -1202,6 +1316,7 @@ fn log_unified_calibration(mut k: Keyboard, ctx: UnifiedScoreContext, typed: Typ
         kb.logging.flag("cand_ctx_known", sc.ctx_known),
         kb.logging.flag("cand_ctx_floor", sc.ctx_floor),
         kb.logging.flag("ctx_gated", sc.ctx_gated),
+        kb.logging.flag("ctx_active_relief", sc.ctx_active_relief),
         kb.logging.text("ctx_gate_rule", sc.ctx_gate_rule.clone()),
         kb.logging.flag("threshold_ok", threshold_ok),
         kb.logging.flag("rival_ok", rival_ok),
@@ -1251,6 +1366,7 @@ fn pick_correction_unified(mut k: Keyboard, typed: TypedWord, typed_lc: str, can
         ctx_known: false
         ctx_floor: false
         ctx_gated: false
+        ctx_active_relief: false
         ctx_gate_rule: "inactive"
         spatial_term: 0.0
         word_prior: 0.0

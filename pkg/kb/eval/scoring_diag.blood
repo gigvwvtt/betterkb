@@ -16,6 +16,7 @@ pub struct ExtScoringSample {
     pub has_candidate: bool,
     pub has_runner: bool,
     pub ctx_terms: bool,
+    pub ctx_active_relief: bool,
     pub q6_model: bool,
     pub typed_ctx_known: bool,
     pub cand_ctx_known: bool,
@@ -51,6 +52,7 @@ pub fn empty_ext_scoring_sample() -> ExtScoringSample {
         has_candidate: false
         has_runner: false
         ctx_terms: false
+        ctx_active_relief: false
         q6_model: false
         typed_ctx_known: false
         cand_ctx_known: false
@@ -87,6 +89,7 @@ fn ext_scoring_copy_with_group(s: ExtScoringSample, family: str, split: str) -> 
         has_candidate: s.has_candidate
         has_runner: s.has_runner
         ctx_terms: s.ctx_terms
+        ctx_active_relief: s.ctx_active_relief
         q6_model: s.q6_model
         typed_ctx_known: s.typed_ctx_known
         cand_ctx_known: s.cand_ctx_known
@@ -123,6 +126,7 @@ fn ext_scoring_sample_from_fields(fields: Map<str, str>, scope: str, lang: str, 
     s.has_candidate = kb.log_analysis.fbool(fields.clone(), "has_candidate")
     s.has_runner = kb.log_analysis.fbool(fields.clone(), "has_runner")
     s.ctx_terms = kb.log_analysis.fbool(fields.clone(), "context_terms")
+    s.ctx_active_relief = kb.log_analysis.fbool(fields.clone(), "ctx_active_relief")
     s.q6_model = kb.log_analysis.fbool(fields.clone(), "q6_model")
     if s.has_candidate {
         s.typed_ctx_known = kb.log_analysis.fbool(fields.clone(), "typed_ctx_known")
@@ -312,6 +316,7 @@ pub fn ext_scoring_diag_lines(samples: Vec<ExtScoringSample>, scope_label: str) 
         let cand_rows: u64 = 0
         let accepted_rows: u64 = 0
         let ctx_rows: u64 = 0
+        let relief_rows: u64 = 0
         let q6_rows: u64 = 0
         let typed_floor: u64 = 0
         let cand_floor: u64 = 0
@@ -377,6 +382,9 @@ pub fn ext_scoring_diag_lines(samples: Vec<ExtScoringSample>, scope_label: str) 
             if s.q6_model {
                 q6_rows += 1
             }
+            if s.ctx_active_relief {
+                relief_rows += 1
+            }
             if !s.has_candidate {
                 continue
             }
@@ -429,7 +437,7 @@ pub fn ext_scoring_diag_lines(samples: Vec<ExtScoringSample>, scope_label: str) 
             let gc: u64 = gates.lookup(gk.clone()) ?? 0
             gate_text.push("${gk}:${gc},")
         }
-        out.push("ext_scoring_diag scope=${scope_label} lang=${k_lang} family=${k_family} split=${k_split} outcome=${k_outcome} rows=${rows} cand=${cand_rows} accepted=${accepted_rows} ctx_terms=${ctx_rows} q6_model=${q6_rows} typed_floor=${typed_floor} cand_floor=${cand_floor} typed_oov=${typed_oov} cand_oov=${cand_oov} pass_margin=${pass_margin} pass_rival=${pass_rival} gates=\"${gate_text}\"")
+        out.push("ext_scoring_diag scope=${scope_label} lang=${k_lang} family=${k_family} split=${k_split} outcome=${k_outcome} rows=${rows} cand=${cand_rows} accepted=${accepted_rows} ctx_terms=${ctx_rows} ctx_active_relief=${relief_rows} q6_model=${q6_rows} typed_floor=${typed_floor} cand_floor=${cand_floor} typed_oov=${typed_oov} cand_oov=${cand_oov} pass_margin=${pass_margin} pass_rival=${pass_rival} gates=\"${gate_text}\"")
         out.push(" mean_margin=${ext_scoring_mean(sum_margin, cand_rows)} min_margin=${ext_scoring_fixed(min_margin)} max_margin=${ext_scoring_fixed(max_margin)}")
         out.push(" mean_threshold=${ext_scoring_mean(sum_threshold, cand_rows)} mean_rival=${ext_scoring_mean(sum_rival, cand_rows)} mean_gap=${ext_scoring_mean(sum_gap, cand_rows)}")
         out.push(" mean_typed=${ext_scoring_mean(sum_typed_score, cand_rows)} mean_cand=${ext_scoring_mean(sum_cand_score, cand_rows)}")

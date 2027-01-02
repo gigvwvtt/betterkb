@@ -286,13 +286,25 @@ enabled, structured events flow through `kb.logging`:
   `context_terms`, `typed`, `cand`, `typed_ctx_logp`, `cand_ctx_logp`,
   `typed_ctx_prob`, `cand_ctx_prob`, `typed_ctx_lift`, `cand_ctx_lift`,
   `typed_ctx_term`, `cand_ctx_term`, `typed_ctx_known`, `cand_ctx_known`,
-  `typed_ctx_floor`, `cand_ctx_floor`, `ctx_gated`, `spatial`, `word_prior`,
-  `class_prior`, `personal`, `typed_no_error_score`, `candidate_score`,
-  `margin`, `threshold`, `rival_margin`, `correction_class`, `edits`,
-  `typed_class`, `cand_type`, `accepted` and `gate`. `ctx_gated=true` means an
-  iteration 4 report-only context gate changed `cand_ctx_term` (negative clamp
-  or auxiliary-channel neutralization to the typed no-error term); default
-  variants log `ctx_gated=false`. The
+  `typed_ctx_floor`, `cand_ctx_floor`, `ctx_gated`, `ctx_active_relief`,
+  `spatial`, `word_prior`, `class_prior`, `personal`, `typed_no_error_score`,
+  `candidate_score`, `margin`, `threshold`, `rival_margin`,
+  `correction_class`, `edits`, `typed_class`, `cand_type`, `accepted` and
+  `gate`. `ctx_gated=true` means an iteration 4 report-only context gate changed
+  `cand_ctx_term` (negative clamp or auxiliary-channel neutralization to the
+  typed no-error term); default variants log `ctx_gated=false`.
+  `ctx_active_relief=true` means an iteration 6 combo applied its report-only
+  acceptance-threshold or rival-margin relief because context terms were
+  active and the candidate context delta met `ctx_active_min_delta` (default
+  `-1000.0`, `0.0` for non-negative-support `_sup_` variants); variants without
+  that relief, or below the delta threshold, log `ctx_active_relief=false`. The
+  `ext_scoring_diag` lines count these rows in `ctx_active_relief=<n>`, the
+  `autocorrect_scoring_variant_params` line records
+  `ctx_active_threshold_relief`, `ctx_active_margin_relief` and
+  `ctx_active_min_delta`, and the
+  candidate audit emits `dimension=ctx_relief` (`active`/`inactive`) plus
+  `dimension=evidence_guard` with the terminal guard reason so activation is
+  measurable per outcome. The
   per-word `src=autocorrect ev=scoring_decision` summary repeats the fields
   for the selected or top candidate plus `source`, `runner`, `runner_score`,
   `has_runner`, `accepted=true|false` and the selected/kept `gate` reason

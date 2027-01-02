@@ -32,7 +32,8 @@ fn csa_test_unified_lines() -> Vec<str> {
     let lines: Vec<str> = []
     lines.push("lvl=debug src=autocorrect ev=decision typed=\"превет\" cand=\"привет\" known=false accepted=true gate=\"accepted\" pipeline=\"unified_scoring\" stage=\"unified\"")
     lines.push("lvl=debug src=autocorrect ev=candidate_trace cand=\"привет\" verdict=\"accepted\" reason=\"accepted\" source=\"tier1\"")
-    lines.push("lvl=debug src=autocorrect ev=calibration mode=\"unified\" source=\"tier1\" typed=\"превет\" known=false len=6 typed_class=\"unknown\" cand=\"привет\" cand_type=\"plain\" correction_class=\"missed_tap\" candidate_score=0.9 typed_no_error_score=0.1 margin=0.8 threshold=0.32 rival_margin=0.05 has_runner=true runner_score=0.6 spatial=-0.1 word_prior=0.5 class_prior=-0.08 personal=0.0 feedback=0.0 context_terms=true typed_ctx_term=0.0 cand_ctx_term=0.2 cand_ctx_lift=0.3 typed_ctx_lift=0.0 cand_ctx_logp=-1.0 typed_ctx_logp=-2.0 edit_cost=8 accepted=true gate=\"accepted\"")
+    lines.push("lvl=debug src=autocorrect ev=evidence_guard variant=\"unified\" source=\"tier1\" reason=\"short_oov_keep\" rejected=true")
+    lines.push("lvl=debug src=autocorrect ev=calibration mode=\"unified\" source=\"tier1\" typed=\"превет\" known=false len=6 typed_class=\"unknown\" cand=\"привет\" cand_type=\"plain\" correction_class=\"missed_tap\" candidate_score=0.9 typed_no_error_score=0.1 margin=0.8 threshold=0.32 rival_margin=0.05 has_runner=true runner_score=0.6 spatial=-0.1 word_prior=0.5 class_prior=-0.08 personal=0.0 feedback=0.0 context_terms=true ctx_active_relief=true typed_ctx_term=0.0 cand_ctx_term=0.2 cand_ctx_lift=0.3 typed_ctx_lift=0.0 cand_ctx_logp=-1.0 typed_ctx_logp=-2.0 edit_cost=8 accepted=true gate=\"accepted\"")
     lines
 }
 
@@ -63,6 +64,7 @@ test "candidate score audit parser covers unified and legacy fields without raw 
     assert unified.context_lift > 0.29 && unified.context_lift < 0.31
     assert unified.spatial < -0.09 && unified.spatial > -0.11
     assert unified.cand_cost == 8u64 && unified.context_active
+    assert unified.ctx_active_relief && unified.evidence_guard == "short_oov_keep"
     assert unified.word_prior > 0.49 && unified.class_prior < -0.07
     assert unified.feedback == 0.0 && unified.personal == 0.0
 
@@ -106,6 +108,8 @@ test "candidate score audit aggregation is dev-val only counts-only and determin
     assert lines.contains("dimension=spatial bucket=neg_small")
     assert lines.contains("dimension=cand_cost bucket=cost_7_8")
     assert lines.contains("dimension=context_band bucket=positive")
+    assert lines.contains("dimension=ctx_relief bucket=active")
+    assert lines.contains("dimension=evidence_guard bucket=short_oov_keep")
     assert lines.contains("dimension=length_cost bucket=len_6_7__cost_7_8")
     assert lines.contains("dimension=context_spatial bucket=positive__near")
     assert lines.contains("dimension=length_class bucket=len_6_7__same_length")

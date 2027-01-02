@@ -576,7 +576,7 @@ fn eval_external_command(args: Vec<str>, start: u64) -> u8 needs { std.sys.Env, 
         } else if flag == "--autocorrect-scoring-variant" {
             let v = kb.text.lower(args[i + 1].clone().trim())
             if !kb.keyboard.unified_variant_valid(v.clone()) {
-                std.sys.Stdio.eprintln("eval external: --autocorrect-scoring-variant expects default|base|lift_lo|lift_hi|lift_margin|lift_spatial|lift_thresh|old_fix|raw_s035|raw_s050|raw_s070|raw_s085|raw_c035_s050|lift_s050|ctxclip_mild_s040|ctxclip_strong_s020|ctxclip_strong_s040|ctxaux_s020|ctxcombo_s020|ctxcombo_s040|evshort2|evshort3|evshort3_far10l7|evshort3_far8l5|evfar10l7|evfar8l5")
+                std.sys.Stdio.eprintln("eval external: --autocorrect-scoring-variant expects default|base|lift_lo|lift_hi|lift_margin|lift_spatial|lift_thresh|old_fix|raw_s035|raw_s050|raw_s070|raw_s085|raw_c035_s050|lift_s050|ctxclip_mild_s040|ctxclip_strong_s020|ctxclip_strong_s040|ctxaux_s020|ctxcombo_s020|ctxcombo_s040|evshort2|evshort3|evshort3_far10l7|evshort3_far8l5|evfar10l7|evfar8l5|combo_raw035_ev2|combo_raw040_ctxrel15_mrel04_ev2|combo_raw045_ctxrel15_mrel04_ev2|combo_raw045_ctxrel20_mrel06_ev2|combo_raw040_ctxrel15_mrel04_sup_ev2|combo_raw045_ctxrel15_mrel04_sup_ev2|combo_raw045_ctxrel20_mrel06_sup_ev2")
                 return 2
             }
             scoring_variant = v
