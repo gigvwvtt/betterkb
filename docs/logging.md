@@ -792,7 +792,7 @@ Fields are key=value only, newline-sanitized and bounded to 280 characters;
 typed input, dictionary words, clipboard content and passwords are never
 logged. Grep `ev=variant.final.` (or `variant.final.` in metrics snapshots)
 for navigation/render reasons, palette cache hits/misses, theme sync/change,
-home search/readiness/collapse/test-input transitions, tuning presets/editor/
+home search/readiness/collapse/test-input transitions, home test completion persistence (`ev=variant.final.home.test_persist` with `action=save|clear`, bounded `source=`, `reason=`, `persisted=` fields; never typed text), tuning presets/editor/
 tuner, appearance keys/font/size/preview, sound/vibration test results,
 language/phonetic/one-handed, dictionary tab/filter/add/block/unblock/forget/
 swipe/refresh, local frequency-list picker/import/apply/remove
