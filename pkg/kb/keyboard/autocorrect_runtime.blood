@@ -1,0 +1,199 @@
+namespace kb.keyboard
+
+// Opt-in runtime scoring mode, unified variant and safety guard configuration.
+// Defaults keep the production Legacy path with the "default" variant and the
+// "off" guard. Validation and fallbacks are centralized here so persisted
+// state, FFI/JNI setters and debug UI share one safe contract.
+
+pub const AUTOCORRECT_SCORING_MODE_DEFAULT: str = "legacy"
+pub const AUTOCORRECT_SCORING_VARIANT_DEFAULT: str = "default"
+pub const AUTOCORRECT_RUNTIME_GUARD_DEFAULT: str = "off"
+
+pub fn normalize_autocorrect_scoring_mode(raw: str) -> AutocorrectScoringMode {
+    match parse_autocorrect_scoring_mode(raw) {
+        .Some(mode) => mode
+        .None => .Legacy
+    }
+}
+
+pub fn normalize_autocorrect_scoring_variant(raw: str) -> str {
+    let name = kb.text.lower(raw.trim())
+    if unified_variant_valid(name.clone()) {
+        name
+    } else {
+        AUTOCORRECT_SCORING_VARIANT_DEFAULT
+    }
+}
+
+pub fn normalize_autocorrect_runtime_guard(raw: str) -> str {
+    autocorrect_guard_normalize(raw)
+}
+
+fn log_runtime_config(mut k: Keyboard, field: str, ok: bool, changed: bool, reason: str, gate: str) {
+    if !kb.logging.Log.wants(k.log, .Debug) {
+        return
+    }
+    log_event(mut k, .Debug, "autocorrect", "runtime_config", [
+        kb.logging.text("field", field),
+        kb.logging.flag("ok", ok),
+        kb.logging.flag("changed", changed),
+        kb.logging.text("mode", autocorrect_scoring_name(k.autocorrect_scoring)),
+        kb.logging.text("variant", normalize_autocorrect_scoring_variant(k.autocorrect_scoring_variant.clone())),
+        kb.logging.text("guard", normalize_autocorrect_runtime_guard(k.autocorrect_guard.clone())),
+        kb.logging.text("gate", gate),
+        kb.logging.text("reason", reason),
+    ])
+}
+
+/// Switch the runtime scoring path between Legacy and Unified. Unknown mode
+/// ids are rejected without changing the current config.
+pub fn set_autocorrect_scoring_mode(mut k: Keyboard, raw: str) -> bool {
+    let mode = match parse_autocorrect_scoring_mode(raw) {
+        .Some(v) => v
+        .None => {
+            kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.unknown")
+            log_runtime_config(mut k, "mode", false, false, "unknown_value", "config")
+            return false
+        }
+    }
+    let changed = k.autocorrect_scoring != mode
+    k.autocorrect_scoring = mode
+    if changed {
+        refresh_candidates(mut k)
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.set")
+    log_runtime_config(mut k, "mode", true, changed, "applied", "config")
+    true
+}
+
+/// Select the unified scoring variant. Unknown ids are rejected; persisted
+/// loading falls back to "default".
+pub fn set_autocorrect_scoring_variant(mut k: Keyboard, raw: str) -> bool {
+    let name = kb.text.lower(raw.trim())
+    if !unified_variant_valid(name.clone()) {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.unknown")
+        log_runtime_config(mut k, "variant", false, false, "unknown_value", "config")
+        return false
+    }
+    let changed = k.autocorrect_scoring_variant != name
+    k.autocorrect_scoring_variant = name
+    if changed {
+        refresh_candidates(mut k)
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.set")
+    log_runtime_config(mut k, "variant", true, changed, "applied", "config")
+    true
+}
+
+/// Select the opt-in safety guard preset. Unknown ids are rejected;
+/// persisted loading falls back to "off".
+pub fn set_autocorrect_guard_preset(mut k: Keyboard, raw: str) -> bool {
+    if !autocorrect_guard_valid(raw.clone()) {
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.unknown")
+        log_runtime_config(mut k, "guard", false, false, "unknown_value", "config")
+        return false
+    }
+    let guard = autocorrect_guard_normalize(raw)
+    let changed = k.autocorrect_guard != guard
+    k.autocorrect_guard = guard
+    if changed {
+        refresh_candidates(mut k)
+    }
+    kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.set")
+    log_runtime_config(mut k, "guard", true, changed, "applied", "config")
+    true
+}
+
+/// Restore the production Legacy default configuration. Used by release
+/// builds to ignore persisted experiment overrides and by tests/reset paths.
+pub fn reset_autocorrect_runtime_config(mut k: Keyboard) {
+    let changed = k.autocorrect_scoring != .Legacy
+        || k.autocorrect_scoring_variant != AUTOCORRECT_SCORING_VARIANT_DEFAULT
+        || k.autocorrect_guard != AUTOCORRECT_RUNTIME_GUARD_DEFAULT
+    k.autocorrect_scoring = .Legacy
+    k.autocorrect_scoring_variant = AUTOCORRECT_SCORING_VARIANT_DEFAULT.clone()
+    k.autocorrect_guard = AUTOCORRECT_RUNTIME_GUARD_DEFAULT.clone()
+    if changed {
+        refresh_candidates(mut k)
+        kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.reset")
+        log_runtime_config(mut k, "reset", true, true, "reset", "config")
+    }
+}
+
+/// Deterministic persistence lines for non-default runtime scoring config.
+/// Default state writes no lines.
+pub fn autocorrect_runtime_persistence_lines(k: Keyboard) -> str {
+    let out = ""
+    if k.autocorrect_scoring != .Legacy {
+        out.push("scoring\tmode\t")
+        out.push(autocorrect_scoring_name(k.autocorrect_scoring))
+        out.push("\n")
+    }
+    let variant = normalize_autocorrect_scoring_variant(k.autocorrect_scoring_variant.clone())
+    if variant != AUTOCORRECT_SCORING_VARIANT_DEFAULT {
+        out.push("scoring\tvariant\t")
+        out.push(variant)
+        out.push("\n")
+    }
+    let guard = normalize_autocorrect_runtime_guard(k.autocorrect_guard.clone())
+    if guard != AUTOCORRECT_RUNTIME_GUARD_DEFAULT {
+        out.push("scoring\tguard\t")
+        out.push(guard)
+        out.push("\n")
+    }
+    out
+}
+
+/// Apply one persisted `scoring` line. Unknown values fall back to the safe
+/// defaults (Legacy / "default" / "off") and emit a debug-only reason.
+pub fn apply_persisted_scoring_line(mut k: Keyboard, fields: [str]) -> bool {
+    if fields.len() < 3 || fields[0] != "scoring" {
+        return false
+    }
+    let field = fields[1]
+    let raw = fields[2]
+    if field == "mode" {
+        let mode = match parse_autocorrect_scoring_mode(raw.clone()) {
+            .Some(v) => v
+            .None => {
+                let changed = k.autocorrect_scoring != .Legacy
+                k.autocorrect_scoring = .Legacy
+                kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.fallback")
+                log_runtime_config(mut k, "mode", true, changed, "unknown_fallback", "state_load")
+                return true
+            }
+        }
+        let changed = k.autocorrect_scoring != mode
+        k.autocorrect_scoring = mode
+        log_runtime_config(mut k, "mode", true, changed, "persisted", "state_load")
+        return true
+    }
+    if field == "variant" {
+        let name = kb.text.lower(raw.trim())
+        let valid = unified_variant_valid(name.clone())
+        let variant = if valid { name } else { AUTOCORRECT_SCORING_VARIANT_DEFAULT.clone() }
+        let changed = k.autocorrect_scoring_variant != variant
+        k.autocorrect_scoring_variant = variant
+        if !valid {
+            kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.fallback")
+            log_runtime_config(mut k, "variant", true, changed, "unknown_fallback", "state_load")
+        } else {
+            log_runtime_config(mut k, "variant", true, changed, "persisted", "state_load")
+        }
+        return true
+    }
+    if field == "guard" {
+        let valid = autocorrect_guard_valid(raw.clone())
+        let guard = autocorrect_guard_normalize(raw)
+        let changed = k.autocorrect_guard != guard
+        k.autocorrect_guard = guard
+        if !valid {
+            kb.logging.Metrics.increment(mut k.log.metrics, "autocorrect.runtime_config.fallback")
+            log_runtime_config(mut k, "guard", true, changed, "unknown_fallback", "state_load")
+        } else {
+            log_runtime_config(mut k, "guard", true, changed, "persisted", "state_load")
+        }
+        return true
+    }
+    false
+}

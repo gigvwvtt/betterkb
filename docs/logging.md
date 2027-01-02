@@ -710,6 +710,14 @@ events without changing existing e2e log strings:
   `tuning.feature.unknown`, `tuning.feature_profile`,
   `tuning.feature_profile.unknown`, `tuning.tuner.accept`,
   `tuning.tuner.reject`, `tuning.tuner.clamp`. Details: [tuning.md](tuning.md).
+- `src=autocorrect ev=runtime_config` (debug only, release-silent) -
+  opt-in runtime scoring/guard configuration changes and persisted fallbacks:
+  `field` (`mode`/`variant`/`guard`/`reset`), `ok`, `changed`, `mode`
+  (`legacy`/`unified`), `variant`, `guard`, `gate` (`config`/`state_load`) and
+  `reason` (`applied`/`persisted`/`unknown_value`/`unknown_fallback`/`reset`).
+  Metrics `autocorrect.runtime_config.set`, `.unknown`, `.fallback` and
+  `.reset`. No user text is logged; disabled debug logs and release builds
+  emit no line or metric. Details: [tuning.md](tuning.md).
 - IME input-view lifecycle (debug only, `betterkb.session`):
   `ime.input_view action=create|recreate|reuse|attach|skip parent=<type> detach=none|removed|failed elapsed_ms=<n> reason=<source>`
   records view creation, framework reuse, stale-parent detach in

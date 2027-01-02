@@ -94,6 +94,78 @@ pub fn bkb_apply_autocorrect_profile(h: u64, id_raw: [u8]) -> u64 {
     })
 }
 
+/// Switch the runtime autocorrect scoring path (legacy/unified). Returns 1
+/// when the mode id is known and applied.
+@export("bkb_set_autocorrect_scoring_mode")
+pub fn bkb_set_autocorrect_scoring_mode(h: u64, mode_raw: [u8]) -> u64 {
+    let mode = match utf8_arg(mode_raw) {
+        .Some(v) => v
+        .None => return 0,
+    }
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.set_autocorrect_scoring_mode(mut e.k, mode.clone()) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+/// Select the unified scoring variant. Returns 1 when the variant id is valid
+/// and applied; unknown ids are rejected.
+@export("bkb_set_autocorrect_scoring_variant")
+pub fn bkb_set_autocorrect_scoring_variant(h: u64, variant_raw: [u8]) -> u64 {
+    let variant = match utf8_arg(variant_raw) {
+        .Some(v) => v
+        .None => return 0,
+    }
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.set_autocorrect_scoring_variant(mut e.k, variant.clone()) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+/// Select the opt-in safety guard preset. Returns 1 when the guard id is
+/// known and applied; unknown ids are rejected.
+@export("bkb_set_autocorrect_guard")
+pub fn bkb_set_autocorrect_guard(h: u64, guard_raw: [u8]) -> u64 {
+    let guard = match utf8_arg(guard_raw) {
+        .Some(v) => v
+        .None => return 0,
+    }
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        if kb.keyboard.set_autocorrect_guard_preset(mut e.k, guard.clone()) {
+            1
+        } else {
+            0
+        }
+    })
+}
+
+/// Restore the production Legacy scoring mode, default variant and off guard.
+@export("bkb_reset_autocorrect_runtime_config")
+pub fn bkb_reset_autocorrect_runtime_config(h: u64) -> u64 {
+    if h == 0 {
+        return 0
+    }
+    std.hot.with_box_mut<Engine, u64>(h, |mut e| -> u64 {
+        kb.keyboard.reset_autocorrect_runtime_config(mut e.k)
+        1
+    })
+}
+
 /// Apply one calibration preset (strict/balanced/relaxed). Returns 1 when
 /// the preset id is known. Boolean preset keys are applied through settings.
 @export("bkb_apply_tuning_preset")
