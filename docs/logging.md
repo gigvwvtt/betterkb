@@ -156,7 +156,9 @@ The existing `perf` JSON field keeps its ABI and meaning. When debug logging is
 enabled, structured events flow through `kb.logging`:
 
 - `src=candidates ev=refresh` — gate, typed word, limit, expanded, raw/corr/
-  rerank/candidate counts, candidate list, perf components.
+  rerank/candidate counts, visible `split` suggestion count (`split=`), candidate
+  list, perf components. When a missing-space split stays in the strip, metric
+  `candidates.split_shown` counts the refresh (debug only).
 - `src=autocorrect ev=decision` — typed word, known flag, typed/candidate
   counts, max distance, candidate, cost, gate reason (`known_common`,
   `count_gate`, `confidence_gate`, `blocked`, `same`, `prefix_drop_guard`, ...)
@@ -174,7 +176,9 @@ enabled, structured events flow through `kb.logging`:
   selected candidate both changes length and needs at least two edits
   (metric `autocorrect.guard.short_length_edit`). `context_resolved` marks an
   accepted OOV correction whose rival-margin abstention was resolved by strong
-  next-word context.
+  next-word context. `same_length_neighbor` and `split` mark accepted fallback
+  paths; rejected split/neighbor decisions keep the last candidate and reason
+  instead of a stale tier-1 candidate.
 - `src=typing ev=tap` / `ev=commit` — key label, touch offsets, word, language/
   mode/shift, commit trigger (`space`/`punct`), autocorrect from/to, candidates.
 - `src=autocorrect ev=calibration` — typed word, known flag, bucket
@@ -197,11 +201,23 @@ enabled, structured events flow through `kb.logging`:
   `autocorrect.deep_search` and `autocorrect.feature.deep_scan.enabled|disabled`
   count the path. Only emitted at debug level.
 - `src=autocorrect ev=neighbor_search` — bounded same-length one-edit
-  dictionary neighbor fallback used when tier 1 accepted nothing: `typed`,
-  `hits`, `cand`, `accepted`, and `gate` (`same_length_neighbor`,
-  `no_neighbor`, `neighbor_rejected`); metrics
-  `autocorrect.neighbor_search` and `autocorrect.neighbor_search.accepted`
-  count searches and accepted fallbacks. Silent when logging is off.
+  dictionary neighbor fallback used when tier 1, deep scan and split found
+  nothing: `lang`, `typed`, `hits`, `cand` (the accepted or rejected attempted
+  neighbor), `accepted`, `gate` (`same_length_neighbor`, `no_neighbor`,
+  `neighbor_rejected`), and `reason` (`accepted`, `no_candidate` or the
+  `keep_reason_name` gate such as `blocked`/`rank_gate`). Metrics
+  `autocorrect.neighbor_search`, `autocorrect.neighbor_search.accepted` and
+  `autocorrect.neighbor_search.rejected` count searches, accepted fallbacks
+  and rejected neighbor attempts (`hits > 0`). Silent when logging is off.
+- `src=autocorrect ev=split_search` — bounded RU missing-space split fallback
+  (clean concatenations and one extra character at the join): `lang`, `typed`,
+  `hits` (bounded raw split candidates), `cand` (attempted/accepted split),
+  `accepted`, `gate` (`split`, `no_split`, `split_rejected`), and `reason`
+  (`accepted`, `no_candidate` or the rejection gate such as `phrase_guard`,
+  `rank_gate`, `blocked`). Metrics `autocorrect.split_search`,
+  `autocorrect.split_search.accepted` and `autocorrect.split_search.rejected`
+  count the path. Suggestion refresh logs the visible split count and
+  `candidates.split_shown`. Silent when logging is off and in release.
 - `src=autocorrect ev=context_resolution` — next-word context resolved an OOV
   rival-margin abstention: `typed`, `original` (top candidate before context),
   `cand` (chosen candidate), `accepted_count`, `accepted=true` and
